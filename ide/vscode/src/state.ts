@@ -6,6 +6,7 @@ export interface HostState {
   catalog?: Catalog;
   filters: Filters;
   checked: Set<string>;
+  exporting?: boolean;
   lastExportDir?: string;
   lastPromptPath?: string;
   bundlePaths?: string[];

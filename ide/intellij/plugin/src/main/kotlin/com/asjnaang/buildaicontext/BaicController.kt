@@ -36,6 +36,8 @@ class BaicController(private val project: Project) {
     val state = HostState()
     @Volatile var lastExport: ExportResult? = null
         private set
+    @Volatile var exporting = false
+        private set
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     @Volatile private var exportWhenReady = false
     @Volatile private var scanning = false
@@ -107,6 +109,7 @@ class BaicController(private val project: Project) {
     }
 
     fun exportSelection() {
+        if (exporting) return
         val catalog: Catalog = state.catalog ?: run {
             scanProject(thenExport = true)
             return
@@ -130,7 +133,14 @@ class BaicController(private val project: Project) {
         if (includeSecretFiles && !confirmSecrets()) includeSecretFiles = false
         val output = settings.outputDir.trim().ifEmpty { null }
         val graph = settings.writeGraph.takeIf { it == "txt" || it == "json" }
+        exporting = true
+        notifyChanged()
         ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Build AI Context: Export", true) {
+            override fun onFinished() {
+                exporting = false
+                notifyChanged()
+            }
+
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
                 indicator.text = "Writing bundles…"

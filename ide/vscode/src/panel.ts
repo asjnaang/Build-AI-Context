@@ -69,8 +69,22 @@ body {
   color: var(--vscode-foreground);
   background: var(--vscode-sideBar-background);
 }
-.wrap { padding: 10px 12px 16px; box-sizing: border-box; }
-.meta { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 8px 0; }
+#root {
+  min-height: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+#root > * { flex: none; }
+#root > [data-section="files"] { flex: 1 1 auto; min-height: 100px; display: flex; flex-direction: column; }
+#options[open] { max-height: 36vh; overflow: auto; }
+[hidden] { display: none !important; }
+summary { cursor: pointer; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.meta { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 0; }
 .hint { color: var(--vscode-descriptionForeground); font-size: 12px; }
 .primary {
   width: 100%;
@@ -84,7 +98,7 @@ body {
 }
 .primary:disabled { opacity: .55; cursor: default; }
 .primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
-.actions { display: flex; gap: 12px; margin: 8px 0 12px; align-items: center; flex-wrap: wrap; }
+.actions { display: flex; gap: 12px; margin: 0; align-items: center; flex-wrap: wrap; }
 .link {
   background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground);
   cursor: pointer; font: inherit;
@@ -92,10 +106,10 @@ body {
 .label {
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-widget-border);
-  padding-top: 10px; margin: 4px 0 8px;
+  padding-top: 6px; margin: 0 0 4px;
 }
-.option { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
-.option.wrap { align-items: flex-start; }
+.option { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0; }
+.option.categories { align-items: flex-start; }
 input[type="search"], input:not([type="checkbox"]), select {
   width: 100%; box-sizing: border-box;
   background: var(--vscode-input-background); color: var(--vscode-input-foreground);
@@ -103,7 +117,11 @@ input[type="search"], input:not([type="checkbox"]), select {
   border-radius: 4px; padding: 6px 8px; font: inherit;
 }
 select { width: auto; min-width: 88px; }
-.tree { max-height: 42vh; overflow: auto; padding-bottom: 8px; }
+.tree { flex: 1; overflow: auto; min-height: 0; }
+.file-name, .dir > summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file input { flex: none; }
+.file:hover { background: var(--vscode-list-hoverBackground); }
+#options input:not([type="checkbox"]) { margin-top: 4px; }
 .file, .chip { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .file { margin: 3px 0 3px 2px; }
 .dir { margin: 2px 0 2px 6px; }
@@ -117,7 +135,7 @@ select { width: auto; min-width: 88px; }
 </style>
 </head>
 <body>
-<div class="wrap" id="root">${panelMarkup(snapshot)}</div>
+<div id="root">${panelMarkup(snapshot)}</div>
 <script nonce="${n}">
 const vscode = acquireVsCodeApi();
 const root = document.getElementById('root');
@@ -154,8 +172,26 @@ window.addEventListener('message', (event) => {
   if (data?.type !== 'snapshot') return;
   const active = document.activeElement;
   const keep = active && (active.id === 'search' || active.id === 'keywords' || active.id === 'paths' || active.id === 'excludePaths' || active.id === 'extraFormats') ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
+  const activePath = active?.dataset.path;
+  const activeId = active?.id;
+  const scroll = root.querySelector('.tree')?.scrollTop ?? 0;
+  const optionsScroll = document.getElementById('options')?.scrollTop ?? 0;
+  const disclosures = new Map(Array.from(root.querySelectorAll('details'), (el) => [
+    el.dataset.path ? 'path:' + el.dataset.path : el.id, el.open
+  ]));
   root.innerHTML = data.markup;
+  for (const el of root.querySelectorAll('details')) {
+    const key = el.dataset.path ? 'path:' + el.dataset.path : el.id;
+    if (disclosures.has(key)) el.open = disclosures.get(key);
+  }
+  root.querySelector('.tree').scrollTop = scroll;
+  document.getElementById('options').scrollTop = optionsScroll;
   bind();
+  if (!keep && activePath) {
+    root.querySelector('input[data-path="' + CSS.escape(activePath) + '"]')?.focus({ preventScroll: true });
+  } else if (!keep && activeId) {
+    document.getElementById(activeId)?.focus({ preventScroll: true });
+  }
   if (keep) {
     const el = document.getElementById(keep.id);
     if (el) { el.value = keep.value; el.focus(); try { el.setSelectionRange(keep.start, keep.end); } catch (_) {} }

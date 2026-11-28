@@ -107,7 +107,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   };
 
-  const exportCmd = async () => {
+  const runExport = async () => {
     if (!requireTrusted()) return;
     const root = workspaceRoot();
     if (!root) {
@@ -171,26 +171,39 @@ export function activate(context: vscode.ExtensionContext): void {
           );
           recordExport(state, result);
           refreshAll();
-          const pick = await vscode.window.showInformationMessage(
+          void vscode.window.showInformationMessage(
             `Exported ${result.filesExported} files to ${result.outputDir}`,
             "Open folder",
             "Open Agent Contract",
             "Copy path",
-          );
-          if (pick === "Open folder") {
-            await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(result.outputDir));
-          } else if (pick === "Open Agent Contract") {
-            const doc = await vscode.workspace.openTextDocument(result.promptPath);
-            await vscode.window.showTextDocument(doc);
-          } else if (pick === "Copy path") {
-            await vscode.env.clipboard.writeText(result.outputDir);
-          }
+          ).then(async (pick) => {
+            if (pick === "Open folder") {
+              await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(result.outputDir));
+            } else if (pick === "Open Agent Contract") {
+              const doc = await vscode.workspace.openTextDocument(result.promptPath);
+              await vscode.window.showTextDocument(doc);
+            } else if (pick === "Copy path") {
+              await vscode.env.clipboard.writeText(result.outputDir);
+            }
+          });
         } catch (err) {
           if (err instanceof EngineCanceled) return;
           throw err;
         }
       },
     );
+  };
+
+  const exportCmd = async () => {
+    if (state.exporting) return;
+    state.exporting = true;
+    refreshAll();
+    try {
+      await runExport();
+    } finally {
+      state.exporting = false;
+      refreshAll();
+    }
   };
 
   const toggleSetting = async (key: string) => {

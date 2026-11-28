@@ -29,6 +29,7 @@ import javax.swing.JTree
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.tree.DefaultTreeModel
+import javax.swing.tree.TreePath
 
 class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleToolWindowPanel(true, true) {
     private val controller = project.getService(BaicController::class.java)
@@ -42,7 +43,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private val treeModel = DefaultTreeModel(treeRoot)
     private val tree: CheckboxTree
     private lateinit var summaryLabel: JLabel
-    private lateinit var lastExportLabel: JLabel
+    private lateinit var resultPanel: JPanel
     private lateinit var exportButton: JButton
     private lateinit var selectAllBox: JCheckBox
     private var rebuilding = false
@@ -102,6 +103,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         listen(nameField) { controller.state.setNameFilters(nameField.text.orEmpty()) }
         listen(pathField) { controller.state.setPaths(pathField.text.orEmpty()) }
         searchField.emptyText.text = "Search files…"
+        searchField.accessibleContext.accessibleName = "Search files"
         listen(searchField) { controller.state.searchQuery = searchField.text.orEmpty() }
         formatBox = JComboBox(arrayOf("All formats"))
         formatBox.addActionListener {
@@ -161,6 +163,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
         listen(taskField) { BaicSettings.getInstance().state.task = taskField.text.orEmpty() }
         val filters = panel {
+            row("Package") { cell(transportBox) }
             row("Task") { cell(taskField).align(AlignX.FILL) }
             row { cell(forceBundleBox) }
             row { cell(forceIgnoredBox) }
@@ -177,16 +180,15 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             maximumSize = Dimension(Int.MAX_VALUE, 220)
             isVisible = false
         }
-        val filtersButton = JButton("Selection  Expand ▾").apply {
+        val filtersButton = JButton("Export options").apply {
             addActionListener {
                 filtersScroll.isVisible = !filtersScroll.isVisible
-                text = if (filtersScroll.isVisible) "Selection  Collapse ▴" else "Selection  Expand ▾"
+                text = if (filtersScroll.isVisible) "Hide export options" else "Export options"
                 parent?.revalidate()
             }
         }
 
         summaryLabel = JLabel("Cataloging this project…")
-        lastExportLabel = JLabel("No export yet")
 
         val header = column().apply {
             border = JBUI.Borders.empty(10, 12, 4, 12)
@@ -199,15 +201,6 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(stretch(exportButton))
             add(Box.createVerticalStrut(6))
             add(stretch(selectAllBox))
-            add(
-                stretch(
-                    JPanel(FlowLayout(FlowLayout.LEFT, 12, 0)).apply {
-                        isOpaque = false
-                        add(ActionLink("Refresh") { controller.scanProject() })
-                        add(ActionLink("Restore gzip") { controller.restoreFromDisk() })
-                    },
-                ),
-            )
         }
 
         val files = JPanel(BorderLayout()).apply {
@@ -216,24 +209,21 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(JBScrollPane(tree), BorderLayout.CENTER)
         }
 
-        val lastExportRow = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
+        resultPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
             isOpaque = false
-            add(lastExportLabel)
-            add(ActionLink("Open folder") { controller.openLastExport() })
-            add(ActionLink("baic_prompt.md") { controller.openLastPrompt() })
+            add(ActionLink("Open prompt") { controller.openLastPrompt() })
+            add(ActionLink("Reveal output") { controller.openLastExport() })
         }
         val south = column().apply {
-            border = JBUI.Borders.empty(4, 12, 10, 12)
-            add(sectionLabel("Options"))
-            add(stretch(optionRow("Package", transportBox)))
+            border = JBUI.Borders.empty(6, 12, 10, 12)
+            add(stretch(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
+                isOpaque = false
+                add(ActionLink("Refresh") { controller.scanProject() })
+                add(ActionLink("Restore gzip") { controller.restoreFromDisk() })
+            }))
             add(stretch(filtersButton))
             add(stretch(filtersScroll))
-            add(JLabel("Paths, keywords and CLI overrides expand here").apply {
-                foreground = UIUtil.getContextHelpForeground()
-                alignmentX = Component.LEFT_ALIGNMENT
-            })
-            add(sectionLabel("Last export"))
-            add(stretch(lastExportRow))
+            add(stretch(resultPanel))
         }
 
         val wrapper = JPanel(BorderLayout())
@@ -313,6 +303,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             val (included, oversized) = controller.state.visibleFiles()
             val oversizedSet = oversized.map { it.relPath }.toSet()
             val all = included + oversized
+            val expanded = tree.getExpandedDescendants(TreePath(treeRoot.path))
+                ?.toList().orEmpty()
+                .map { path -> path.path.drop(1).joinToString("/") { it.toString() } }
             val newRoot = CheckedTreeNode("files")
             val dirNodes = HashMap<String, CheckedTreeNode>()
             dirNodes[""] = newRoot
@@ -345,6 +338,10 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 treeRoot.add(newRoot.getChildAt(0) as CheckedTreeNode)
             }
             treeModel.reload()
+            for (dir in expanded) {
+                val node = dirNodes[dir] ?: continue
+                tree.expandPath(TreePath(node.path))
+            }
             updateSummary()
         } finally {
             rebuilding = false
@@ -357,11 +354,11 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
 
     private fun updateSummary() {
         val catalog = controller.state.catalog
-        lastExportLabel.text = controller.lastExport?.let { "Last: ${java.io.File(it.outputDir).name}" } ?: "No export yet"
+        resultPanel.isVisible = controller.lastExport != null
         if (catalog == null) {
-            summaryLabel.text = "Cataloging this project… Export waits for the catalog."
-            exportButton.text = "Export 0 files"
-            exportButton.isEnabled = true
+            summaryLabel.text = "Cataloging this project…"
+            exportButton.text = if (controller.exporting) "Exporting…" else "Export when ready"
+            exportButton.isEnabled = !controller.exporting
             selectAllBox.isSelected = false
             return
         }
@@ -371,8 +368,12 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         val transport = if (BaicSettings.getInstance().state.transport == "text") "text" else "gzip"
         val large = if (oversized.isEmpty()) "" else "<br>${oversized.size} large files start unchecked"
         summaryLabel.text = "<html>${visible.size} results · $selected selected · $transport$large</html>"
-        exportButton.text = "Export $selected files"
-        exportButton.isEnabled = selected > 0
+        exportButton.text = when {
+            controller.exporting -> "Exporting…"
+            selected == 1 -> "Export 1 file"
+            else -> "Export $selected files"
+        }
+        exportButton.isEnabled = selected > 0 && !controller.exporting
         selectAllBox.isSelected = controller.state.allResultsChecked()
     }
 

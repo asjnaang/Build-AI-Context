@@ -34,8 +34,8 @@ test("export-first panel lists search, format, export, files, options, last expo
     "meta",
     "export",
     "selectAll",
-    "actions",
     "files",
+    "actions",
     "options",
     "lastExport",
   ]);
@@ -45,8 +45,8 @@ test("export-first panel lists search, format, export, files, options, last expo
   assert.match(html, /Select all results/);
   assert.match(html, /Restore gzip/);
   assert.match(html, />Files</);
-  assert.match(html, />Options</);
-  assert.match(html, /Last export/);
+  assert.match(html, /<summary>Export options<\/summary>/);
+  assert.doesNotMatch(html, /No export yet/);
   assert.equal(snap.transportLabel, "gzip");
   assert.ok(snap.selectedCount > 0);
   assert.ok(html.includes("README.md"));
@@ -62,4 +62,17 @@ test("select-all checkbox reflects whether every visible result is checked", asy
   const none = panelSnapshot(state, settings);
   assert.equal(none.selectAllChecked, false);
   assert.match(panelMarkup(none), /Export 0 files/);
+});
+
+test("export progress disables duplicate submission and success offers output actions", async () => {
+  const state = createState();
+  applyScan(state, await scan(root, { includeSecretFiles: false }));
+  state.exporting = true;
+  assert.match(panelMarkup(panelSnapshot(state, settings)), /id="export" disabled>Exporting…/);
+  state.exporting = false;
+  state.lastExportDir = "/tmp/example";
+  state.lastPromptPath = "/tmp/example/baic_prompt.md";
+  const html = panelMarkup(panelSnapshot(state, settings));
+  assert.match(html, />Reveal output</);
+  assert.match(html, />Open prompt</);
 });
