@@ -15,7 +15,7 @@ class BaicSettings : PersistentStateComponent<BaicSettings.State> {
         var includeSecretFiles: Boolean = false,
         var projectOverview: Boolean = false,
         var writeGraph: String = "off",
-        var updateGitignore: Boolean = false,
+        var updateGitignore: Boolean = true,
         var outputDir: String = "",
         var transport: String = "tar-gz",
         var forceBundle: Boolean = false,

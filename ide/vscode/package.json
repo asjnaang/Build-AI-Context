@@ -273,7 +273,8 @@
         },
         "baic.updateGitignore": {
           "type": "boolean",
-          "default": false
+          "default": true,
+          "description": "When .gitignore already exists, add .gen_files/** and remove older export ignore lines. The CLI does this on every export. Off leaves .gitignore unchanged."
         },
         "baic.transport": {
           "type": "string",
