@@ -58,10 +58,25 @@ test("select-all checkbox reflects whether every visible result is checked", asy
   applyScan(state, catalog);
   const all = panelSnapshot(state, settings);
   assert.equal(all.selectAllChecked, true);
+  assert.equal(all.selectAllMixed, false);
+  state.checked.delete(state.checked.values().next().value!);
+  assert.equal(panelSnapshot(state, settings).selectAllMixed, true);
   state.checked.clear();
   const none = panelSnapshot(state, settings);
   assert.equal(none.selectAllChecked, false);
   assert.match(panelMarkup(none), /Export 0 files/);
+});
+
+test("empty states offer the action that fits the catalog and filters", async () => {
+  const state = createState();
+  assert.match(panelMarkup(panelSnapshot(state, settings, "noFolder")), /data-action="openWorkspace"/);
+  assert.match(panelMarkup(panelSnapshot(state, settings, "retry")), /Refresh the catalog to try again/);
+  applyScan(state, await scan(root, { includeSecretFiles: false }));
+  state.searchQuery = "unmatched-file";
+  const html = panelMarkup(panelSnapshot(state, settings));
+  assert.match(html, /data-action="clearSearch"/);
+  assert.match(html, /No files match your search and format/);
+  assert.match(html, /id="selectAll"\s+disabled/);
 });
 
 test("export progress disables duplicate submission and success offers output actions", async () => {

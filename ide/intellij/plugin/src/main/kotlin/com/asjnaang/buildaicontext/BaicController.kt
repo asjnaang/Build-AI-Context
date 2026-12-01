@@ -40,7 +40,8 @@ class BaicController(private val project: Project) {
         private set
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     @Volatile private var exportWhenReady = false
-    @Volatile private var scanning = false
+    @Volatile var scanning = false
+        private set
 
     fun addListener(listener: () -> Unit) {
         listeners.add(listener)
@@ -61,11 +62,13 @@ class BaicController(private val project: Project) {
             if (scanning) return
             scanning = true
         }
+        notifyChanged()
         val settings = BaicSettings.getInstance().state
         ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Build AI Context: Catalog", true) {
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
                 indicator.text = "Loading catalog…"
+                var completed = false
                 try {
                     val catalog = scan(
                         root,
@@ -80,28 +83,23 @@ class BaicController(private val project: Project) {
                     if (indicator.isCanceled) return
                     state.maxFileLines = settings.maxFileLines
                     state.applyScan(catalog)
+                    completed = true
+                } catch (_: EngineCanceled) {
+                    // Cancellation leaves the previous catalog available.
+                } catch (err: Exception) {
+                    ApplicationManager.getApplication().invokeLater {
+                        Messages.showErrorDialog(project, err.message ?: err.toString(), "Catalog failed")
+                    }
+                } finally {
                     val shouldExport = synchronized(this@BaicController) {
                         scanning = false
-                        val queued = exportWhenReady
+                        val queued = completed && exportWhenReady
                         exportWhenReady = false
                         queued
                     }
                     notifyChanged()
                     if (shouldExport) {
                         ApplicationManager.getApplication().invokeLater { exportSelection() }
-                    }
-                } catch (_: EngineCanceled) {
-                    synchronized(this@BaicController) {
-                        scanning = false
-                        exportWhenReady = false
-                    }
-                } catch (err: Exception) {
-                    synchronized(this@BaicController) {
-                        scanning = false
-                        exportWhenReady = false
-                    }
-                    ApplicationManager.getApplication().invokeLater {
-                        Messages.showErrorDialog(project, err.message ?: err.toString(), "Catalog failed")
                     }
                 }
             }

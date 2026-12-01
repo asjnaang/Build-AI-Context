@@ -10,6 +10,8 @@ export type PanelMessage =
   | { type: "export" }
   | { type: "restore" }
   | { type: "refresh" }
+  | { type: "clearSearch" }
+  | { type: "openWorkspace" }
   | { type: "transport"; value: string }
   | { type: "keywords"; value: string }
   | { type: "paths"; value: string }
@@ -116,7 +118,9 @@ input[type="search"], input:not([type="checkbox"]), select {
   border: 1px solid var(--vscode-input-border, var(--vscode-widget-border));
   border-radius: 4px; padding: 6px 8px; font: inherit;
 }
-select { width: auto; min-width: 88px; }
+select { width: auto; min-width: 88px; max-width: 60%; }
+.link:hover { text-decoration: underline; }
+.file:focus-within, .dir > summary:focus-visible { background: var(--vscode-list-hoverBackground); }
 .tree { flex: 1; overflow: auto; min-height: 0; }
 .file-name, .dir > summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file input { flex: none; }
@@ -144,7 +148,9 @@ function bind() {
   const search = document.getElementById('search');
   search?.addEventListener('input', (e) => send({ type: 'search', value: e.target.value }));
   document.getElementById('format')?.addEventListener('change', (e) => send({ type: 'format', value: e.target.value }));
-  document.getElementById('selectAll')?.addEventListener('change', (e) => send({ type: 'selectAll', checked: e.target.checked }));
+  const selectAll = document.getElementById('selectAll');
+  selectAll.indeterminate = selectAll.hasAttribute('data-mixed');
+  selectAll.addEventListener('change', (e) => send({ type: 'selectAll', checked: e.target.checked }));
   document.getElementById('export')?.addEventListener('click', () => send({ type: 'export' }));
   document.getElementById('refresh')?.addEventListener('click', () => send({ type: 'refresh' }));
   document.getElementById('restore')?.addEventListener('click', () => send({ type: 'restore' }));
@@ -167,13 +173,19 @@ function bind() {
   });
 }
 bind();
+let filterKey = JSON.stringify([document.getElementById('search').value, document.getElementById('format').value]);
 window.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type !== 'snapshot') return;
   const active = document.activeElement;
   const keep = active && (active.id === 'search' || active.id === 'keywords' || active.id === 'paths' || active.id === 'excludePaths' || active.id === 'extraFormats') ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
   const activePath = active?.dataset.path;
+  const activeFolder = active?.closest('summary')?.parentElement.dataset.path;
+  const activeAction = active?.dataset.action;
   const activeId = active?.id;
+  const nextFilterKey = JSON.stringify([data.snapshot.searchQuery, data.snapshot.formatFilter]);
+  const filterChanged = filterKey !== nextFilterKey;
+  filterKey = nextFilterKey;
   const scroll = root.querySelector('.tree')?.scrollTop ?? 0;
   const optionsScroll = document.getElementById('options')?.scrollTop ?? 0;
   const disclosures = new Map(Array.from(root.querySelectorAll('details'), (el) => [
@@ -182,13 +194,18 @@ window.addEventListener('message', (event) => {
   root.innerHTML = data.markup;
   for (const el of root.querySelectorAll('details')) {
     const key = el.dataset.path ? 'path:' + el.dataset.path : el.id;
-    if (disclosures.has(key)) el.open = disclosures.get(key);
+    if ((!el.dataset.path || !filterChanged) && disclosures.has(key)) el.open = disclosures.get(key);
   }
-  root.querySelector('.tree').scrollTop = scroll;
+  root.querySelector('.tree').scrollTop = filterChanged ? 0 : scroll;
   document.getElementById('options').scrollTop = optionsScroll;
   bind();
   if (!keep && activePath) {
     root.querySelector('input[data-path="' + CSS.escape(activePath) + '"]')?.focus({ preventScroll: true });
+  } else if (activeFolder) {
+    root.querySelector('details[data-path="' + CSS.escape(activeFolder) + '"] > summary')?.focus({ preventScroll: true });
+  } else if (activeAction) {
+    const action = root.querySelector('[data-action="' + CSS.escape(activeAction) + '"]');
+    (action ?? (activeAction === 'clearSearch' ? document.getElementById('search') : null))?.focus({ preventScroll: true });
   } else if (!keep && activeId) {
     document.getElementById(activeId)?.focus({ preventScroll: true });
   }

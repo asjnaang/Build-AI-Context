@@ -5,6 +5,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.ui.CheckboxTree
 import com.intellij.ui.CheckedTreeNode
 import com.intellij.ui.SimpleTextAttributes
+import com.intellij.util.ui.ThreeStateCheckBox
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextField
@@ -45,7 +46,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private lateinit var summaryLabel: JLabel
     private lateinit var resultPanel: JPanel
     private lateinit var exportButton: JButton
-    private lateinit var selectAllBox: JCheckBox
+    private lateinit var selectAllBox: ThreeStateCheckBox
+    private lateinit var clearFiltersLink: ActionLink
+    private var appliedSearch = "" to ""
     private var rebuilding = false
 
     init {
@@ -68,6 +71,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
         tree.model = treeModel
         tree.isRootVisible = false
+        tree.accessibleContext.accessibleName = "Files for export"
 
         setContent(buildUi())
         controller.addListener { reload() }
@@ -115,12 +119,19 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         exportButton = JButton("Export").apply {
             addActionListener { controller.exportSelection() }
         }
-        selectAllBox = JCheckBox("Select all results").apply {
+        selectAllBox = ThreeStateCheckBox("Select all results").apply {
+            setThirdStateEnabled(false)
             addActionListener {
                 if (rebuilding) return@addActionListener
-                controller.state.setResultsChecked(isSelected)
+                controller.state.setResultsChecked(state == ThreeStateCheckBox.State.SELECTED)
                 reload()
             }
+        }
+        clearFiltersLink = ActionLink("Clear filters") {
+            controller.state.searchQuery = ""
+            controller.state.formatFilter = ""
+            reload()
+            searchField.requestFocusInWindow()
         }
 
         val settings = BaicSettings.getInstance().state
@@ -201,6 +212,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(stretch(exportButton))
             add(Box.createVerticalStrut(6))
             add(stretch(selectAllBox))
+            add(stretch(clearFiltersLink))
         }
 
         val files = JPanel(BorderLayout()).apply {
@@ -248,12 +260,12 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private fun optionRow(label: String, field: JComponent): JPanel =
         JPanel(BorderLayout(8, 0)).apply {
             isOpaque = false
-            add(JLabel(label), BorderLayout.WEST)
+            add(JLabel(label).apply { labelFor = field }, BorderLayout.WEST)
             add(field, BorderLayout.EAST)
         }
 
     private fun sectionLabel(text: String): JLabel =
-        JLabel(text.uppercase()).apply {
+        JLabel(text).apply {
             font = font.deriveFont(font.size2D - 1f)
             foreground = UIUtil.getContextHelpForeground()
             border = JBUI.Borders.empty(10, 0, 6, 0)
@@ -303,10 +315,19 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             val (included, oversized) = controller.state.visibleFiles()
             val oversizedSet = oversized.map { it.relPath }.toSet()
             val all = included + oversized
+            val search = controller.state.searchQuery to controller.state.formatFilter
+            val filterChanged = search != appliedSearch
+            val filtering = search.first.isNotEmpty() || search.second.isNotEmpty()
+            appliedSearch = search
+            clearFiltersLink.isVisible = filtering
+            val selectedFile = (tree.lastSelectedPathComponent as? CheckedTreeNode)?.userObject as? FileRow
+            val scrollPane = tree.parent?.parent as? JBScrollPane
+            val scrollPosition = scrollPane?.viewport?.viewPosition
             val expanded = tree.getExpandedDescendants(TreePath(treeRoot.path))
                 ?.toList().orEmpty()
                 .map { path -> path.path.drop(1).joinToString("/") { it.toString() } }
             val newRoot = CheckedTreeNode("files")
+            var selectedNode: CheckedTreeNode? = null
             val dirNodes = HashMap<String, CheckedTreeNode>()
             dirNodes[""] = newRoot
             fun dirNode(dir: String): CheckedTreeNode {
@@ -331,6 +352,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                     ),
                 )
                 node.isChecked = file.relPath in controller.state.checked
+                if (file.relPath == selectedFile?.relPath) selectedNode = node
                 dirNode(dir).add(node)
             }
             treeRoot.removeAllChildren()
@@ -338,9 +360,19 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 treeRoot.add(newRoot.getChildAt(0) as CheckedTreeNode)
             }
             treeModel.reload()
-            for (dir in expanded) {
+            val directoriesToExpand = when {
+                filterChanged && filtering -> dirNodes.keys
+                filterChanged || expanded.isEmpty() -> dirNodes.keys.filter { '/' !in it }
+                else -> expanded
+            }
+            for (dir in directoriesToExpand) {
+                if (dir.isEmpty()) continue
                 val node = dirNodes[dir] ?: continue
                 tree.expandPath(TreePath(node.path))
+            }
+            if (!filterChanged) {
+                selectedNode?.let { tree.selectionPath = TreePath(it.path) }
+                scrollPosition?.let { scrollPane.viewport.viewPosition = it }
             }
             updateSummary()
         } finally {
@@ -356,25 +388,39 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         val catalog = controller.state.catalog
         resultPanel.isVisible = controller.lastExport != null
         if (catalog == null) {
-            summaryLabel.text = "Cataloging this project…"
-            exportButton.text = if (controller.exporting) "Exporting…" else "Export when ready"
-            exportButton.isEnabled = !controller.exporting
-            selectAllBox.isSelected = false
+            val loading = controller.scanning
+            summaryLabel.text = if (loading) "Cataloging this project…" else "Catalog unavailable"
+            tree.emptyText.text = if (loading) "Files will appear here when cataloging finishes." else "Refresh the catalog to try again."
+            exportButton.text = if (controller.exporting) "Exporting…" else if (loading) "Export when ready" else "Export"
+            exportButton.isEnabled = loading && !controller.exporting
+            selectAllBox.state = ThreeStateCheckBox.State.NOT_SELECTED
+            selectAllBox.isEnabled = false
             return
         }
         val (included, oversized) = controller.state.visibleFiles()
         val visible = (included + oversized).mapTo(HashSet()) { it.relPath }
         val selected = controller.state.checked.count { it in visible }
         val transport = if (BaicSettings.getInstance().state.transport == "text") "text" else "gzip"
-        val large = if (oversized.isEmpty()) "" else "<br>${oversized.size} large files start unchecked"
+        val large = if (oversized.isEmpty()) "" else "<br>${oversized.size} large files"
         summaryLabel.text = "<html>${visible.size} results · $selected selected · $transport$large</html>"
+        tree.emptyText.text = if (clearFiltersLink.isVisible) {
+            "No files match your search and format."
+        } else {
+            "No supported files match the current options."
+        }
         exportButton.text = when {
             controller.exporting -> "Exporting…"
             selected == 1 -> "Export 1 file"
             else -> "Export $selected files"
         }
         exportButton.isEnabled = selected > 0 && !controller.exporting
-        selectAllBox.isSelected = controller.state.allResultsChecked()
+        val checked = visible.count { it in controller.state.checked }
+        selectAllBox.isEnabled = visible.isNotEmpty()
+        selectAllBox.state = when {
+            checked == 0 -> ThreeStateCheckBox.State.NOT_SELECTED
+            checked == visible.size -> ThreeStateCheckBox.State.SELECTED
+            else -> ThreeStateCheckBox.State.DONT_CARE
+        }
     }
 
     private data class FileRow(

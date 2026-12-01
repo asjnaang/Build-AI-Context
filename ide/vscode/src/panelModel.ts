@@ -26,6 +26,7 @@ export type PanelCategory = {
 
 export type PanelSnapshot = {
   catalogReady: boolean;
+  catalogStatus: "loading" | "retry" | "noFolder";
   exporting: boolean;
   searchQuery: string;
   formatFilter: string;
@@ -36,6 +37,7 @@ export type PanelSnapshot = {
   transport: string;
   transportLabel: string;
   selectAllChecked: boolean;
+  selectAllMixed: boolean;
   files: FileTreeEntry[];
   categories: PanelCategory[];
   keywords: string;
@@ -63,7 +65,11 @@ function attr(value: string): string {
   return escapeHtml(value);
 }
 
-export function panelSnapshot(state: HostState, settings: PanelSettings): PanelSnapshot {
+export function panelSnapshot(
+  state: HostState,
+  settings: PanelSettings,
+  catalogStatus: PanelSnapshot["catalogStatus"] = "loading",
+): PanelSnapshot {
   const results = searchResults(state);
   const selected = selectionFiles(state);
   const oversized = results.filter((file) => file.lineCount >= state.maxFileLines && state.maxFileLines > 0);
@@ -81,7 +87,9 @@ export function panelSnapshot(state: HostState, settings: PanelSettings): PanelS
       count,
       checked: categoryChecked(state, id),
     }));
+  const checkedCount = results.filter((file) => state.checked.has(file.relPath)).length;
   return {
+    catalogStatus,
     catalogReady: Boolean(state.catalog),
     exporting: state.exporting === true,
     searchQuery: state.searchQuery,
@@ -92,7 +100,8 @@ export function panelSnapshot(state: HostState, settings: PanelSettings): PanelS
     oversizedCount: oversized.length,
     transport,
     transportLabel: transport === "tar-gz" ? "gzip" : "text",
-    selectAllChecked: results.length > 0 && results.every((file) => state.checked.has(file.relPath)),
+    selectAllChecked: results.length > 0 && checkedCount === results.length,
+    selectAllMixed: checkedCount > 0 && checkedCount < results.length,
     files: visibleFileTree(state),
     categories,
     keywords: state.filters.keywords.join(" "),
@@ -107,16 +116,16 @@ export function panelSnapshot(state: HostState, settings: PanelSettings): PanelS
     manifestPath: state.manifestPath,
     status: state.catalog
       ? `${results.length} results · ${selected.length} selected · ${transport === "tar-gz" ? "gzip" : "text"}`
-      : "Cataloging this folder…",
+      : { loading: "Cataloging this folder…", retry: "Catalog unavailable", noFolder: "No folder open" }[catalogStatus],
   };
 }
 
-function renderTree(entries: FileTreeEntry[], depth = 0): string {
+function renderTree(entries: FileTreeEntry[], filtering: boolean, depth = 0): string {
   return entries
     .map((entry) => {
       if (entry.kind === "dir") {
-        const open = depth === 0 ? " open" : "";
-        return `<details class="dir" data-path="${attr(entry.relPath)}"${open}><summary>${escapeHtml(entry.name)}</summary>${renderTree(entry.children, depth + 1)}</details>`;
+        const open = filtering || depth === 0 ? " open" : "";
+        return `<details class="dir" data-path="${attr(entry.relPath)}"${open}><summary>${escapeHtml(entry.name)}</summary>${renderTree(entry.children, filtering, depth + 1)}</details>`;
       }
       const large = entry.oversized ? ` <span class="warning">large</span>` : "";
       return `<label class="file"><input type="checkbox" data-path="${attr(entry.relPath)}" ${entry.checked ? "checked" : ""}/> <span class="file-name" title="${attr(entry.relPath)}">${escapeHtml(entry.name)}</span>${large}</label>`;
@@ -149,26 +158,38 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
     snapshot.catalogReady && snapshot.oversizedCount > 0
       ? `<div class="hint">${snapshot.oversizedCount} large files start unchecked</div>`
       : "";
+  const filtering = Boolean(snapshot.searchQuery || snapshot.formatFilter);
+  const empty = snapshot.catalogReady
+    ? filtering ? "No files match your search and format." : "No supported files match the current options."
+    : {
+        loading: "Files will appear here when cataloging finishes.",
+        retry: "Refresh the catalog to try again.",
+        noFolder: "Open a folder to choose files for export.",
+      }[snapshot.catalogStatus];
+  const canExport = snapshot.catalogReady ? snapshot.selectedCount > 0 : snapshot.catalogStatus === "loading";
+  const openFolder = snapshot.catalogStatus === "noFolder"
+    ? `<button type="button" class="link" data-action="openWorkspace">Open folder</button>`
+    : "";
   return `
 <section data-section="search"><input id="search" type="search" aria-label="Search files" placeholder="Search files…" value="${attr(snapshot.searchQuery)}" /></section>
 <section data-section="format" class="option"><label for="format">File format</label><select id="format">${formats}</select></section>
 <section data-section="meta" class="meta" role="status">${escapeHtml(snapshot.status)}${oversized}</section>
-<section data-section="export"><button type="button" class="primary" id="export" ${snapshot.exporting || (snapshot.selectedCount === 0 && snapshot.catalogReady) ? "disabled" : ""}>${snapshot.exporting ? "Exporting…" : snapshot.catalogReady ? `Export ${snapshot.selectedCount} ${snapshot.selectedCount === 1 ? "file" : "files"}` : "Export when ready"}</button></section>
-<section data-section="selectAll" class="actions"><label><input type="checkbox" id="selectAll" ${snapshot.selectAllChecked ? "checked" : ""}/> Select all results</label></section>
-<section data-section="files"><h2 class="label">Files</h2><div class="tree">${snapshot.files.length ? renderTree(snapshot.files) : `<div class="hint">${snapshot.catalogReady ? "No files match." : "Open a trusted folder."}</div>`}</div></section>
+<section data-section="export"><button type="button" class="primary" id="export" ${snapshot.exporting || !canExport ? "disabled" : ""}>${snapshot.exporting ? "Exporting…" : snapshot.catalogReady ? `Export ${snapshot.selectedCount} ${snapshot.selectedCount === 1 ? "file" : "files"}` : canExport ? "Export when ready" : "Export"}</button></section>
+<section data-section="selectAll" class="actions"><label><input type="checkbox" id="selectAll" ${snapshot.selectAllChecked ? "checked" : ""} ${snapshot.selectAllMixed ? "data-mixed" : ""} ${snapshot.resultCount === 0 ? "disabled" : ""}/> Select all results</label>${filtering ? `<button type="button" class="link" data-action="clearSearch">Clear filters</button>` : ""}</section>
+<section data-section="files"><h2 class="label">Files</h2><div class="tree">${snapshot.files.length ? renderTree(snapshot.files, filtering) : `<div class="hint">${empty}</div>${openFolder}`}</div></section>
 <section data-section="actions" class="actions"><button type="button" class="link" id="refresh">Refresh</button><button type="button" class="link" id="restore">Restore gzip</button></section>
 <details data-section="options" id="options"><summary>Export options</summary>
-  <div class="option"><span>Package</span><select id="transport"><option value="tar-gz"${snapshot.transport === "tar-gz" ? " selected" : ""}>gzip</option><option value="text"${snapshot.transport === "text" ? " selected" : ""}>text</option></select></div>
+  <div class="option"><label for="transport">Package</label><select id="transport"><option value="tar-gz"${snapshot.transport === "tar-gz" ? " selected" : ""}>gzip</option><option value="text"${snapshot.transport === "text" ? " selected" : ""}>text</option></select></div>
   <div class="option categories"><span>Categories</span><div class="chips">${categories}</div></div>
-  <label class="field-label">Content keywords / paths</label>
-  <input id="keywords" placeholder="Keywords" value="${attr(snapshot.keywords)}" />
-  <input id="paths" placeholder="Paths" value="${attr(snapshot.paths)}" />
-  <details class="advanced" id="advanced"><summary>Advanced: ignored paths, large files, extra formats, safety, output</summary>
+  <div class="field-label">Content keywords and paths</div>
+  <input id="keywords" aria-label="Content keywords" placeholder="Keywords" value="${attr(snapshot.keywords)}" />
+  <input id="paths" aria-label="Explicit paths" placeholder="Paths" value="${attr(snapshot.paths)}" />
+  <details class="advanced" id="advanced"><summary>Advanced options</summary>
     <label class="chip"><input type="checkbox" id="forceBundle" ${snapshot.forceBundle ? "checked" : ""}/> Include large files</label>
     <label class="chip"><input type="checkbox" id="forceIgnored" ${snapshot.forceIgnored ? "checked" : ""}/> Include ignored paths</label>
     <label class="chip"><input type="checkbox" id="split" ${snapshot.split ? "checked" : ""}/> Split gzip</label>
-    <input id="excludePaths" placeholder="Exclude paths" value="${attr(snapshot.excludePaths)}" />
-    <input id="extraFormats" placeholder="Extra formats (.sqlite3)" value="${attr(snapshot.extraFormats)}" />
+    <input id="excludePaths" aria-label="Exclude paths" placeholder="Exclude paths" value="${attr(snapshot.excludePaths)}" />
+    <input id="extraFormats" aria-label="Extra formats" placeholder="Extra formats (.sqlite3)" value="${attr(snapshot.extraFormats)}" />
   </details>
 </details>
 <section data-section="lastExport" class="actions"${last ? "" : " hidden"}>${last}</section>

@@ -44,7 +44,13 @@ export function activate(context: vscode.ExtensionContext): void {
     excludePaths: cfg().get<string>("excludePaths") ?? "",
     forceIncludeFormats: cfg().get<string>("forceIncludeFormats") ?? "",
   });
-  const snapshot = () => panelSnapshot(state, panelSettings());
+  let activeScans = 0;
+  let attemptedScan = false;
+  const snapshot = () => panelSnapshot(
+    state,
+    panelSettings(),
+    !workspaceRoot() ? "noFolder" : activeScans || !attemptedScan ? "loading" : "retry",
+  );
   let panelView: BaicPanelView;
   const refreshAll = () => panelView?.refresh();
 
@@ -84,6 +90,9 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     readMaxFileLines();
+    activeScans++;
+    attemptedScan = true;
+    refreshAll();
     await vscode.window.withProgress(
       {
         location: quiet ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification,
@@ -98,12 +107,14 @@ export function activate(context: vscode.ExtensionContext): void {
           });
           if (token.isCancellationRequested) return;
           applyScan(state, catalog);
-          refreshAll();
         } catch (err) {
           if (err instanceof EngineCanceled) return;
           throw err;
         }
       },
+    ).then(
+      () => { activeScans--; refreshAll(); },
+      (err) => { activeScans--; refreshAll(); throw err; },
     );
   };
 
@@ -218,6 +229,14 @@ export function activate(context: vscode.ExtensionContext): void {
         state.searchQuery = message.value;
         refreshAll();
         return;
+      case "clearSearch":
+        state.searchQuery = "";
+        state.formatFilter = "";
+        refreshAll();
+        break;
+      case "openWorkspace":
+        void vscode.commands.executeCommand("vscode.openFolder");
+        break;
       case "format":
         state.formatFilter = message.value;
         refreshAll();
