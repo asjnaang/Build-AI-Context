@@ -247,7 +247,8 @@
         },
         "baic.outputDir": {
           "type": "string",
-          "default": ""
+          "default": "",
+          "description": "Empty writes under .gen_files/exported_sources_{project}_{timestamp}, the same folder as the baic CLI. Reveal output opens that folder."
         },
         "baic.redact": {
           "type": "boolean",

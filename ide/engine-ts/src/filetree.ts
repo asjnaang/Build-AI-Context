@@ -2,6 +2,9 @@ import { basename } from "node:path";
 import { loadPolicy } from "./policy.ts";
 import type { SourceFile } from "./types.ts";
 
+/** Same directory the CLI uses for every generated export, filetree, and graph. */
+export const GENERATED_FILES_DIR = ".gen_files";
+
 export function generateTimestamp(): string {
   const now = new Date();
   const y = now.getUTCFullYear();

@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { packChunks, renderChunkBlock, splitIntoChunks } from "./chunk.ts";
 import {
   extractTimestampFromDirName,
+  GENERATED_FILES_DIR,
   generateFiletree,
   generateTimestamp,
   sanitizeOutputDirName,
@@ -26,7 +27,7 @@ function throwIfCanceled(isCanceled?: () => boolean): void {
 }
 
 function resolveOutputDir(root: string, outputDir?: string): string {
-  if (!outputDir) return join(root, sanitizeOutputDirName(root));
+  if (!outputDir) return join(root, GENERATED_FILES_DIR, sanitizeOutputDirName(root));
   return isAbsolute(outputDir) ? outputDir : join(root, outputDir);
 }
 
@@ -300,11 +301,17 @@ export async function exportCatalog(
   };
 }
 
+function generatedFilesDir(root: string): string {
+  const output = join(root, GENERATED_FILES_DIR);
+  mkdirSync(output, { recursive: true });
+  return output;
+}
+
 export function writeStandaloneFiletree(catalog: Catalog, shouldUpdateGitignore = true): string {
   const timestamp = generateTimestamp();
   const folderName = basename(catalog.workspace).replaceAll(" ", "_");
   const name = `${folderName}_file_tree_${timestamp}.txt`;
-  const path = join(catalog.workspace, name);
+  const path = join(generatedFilesDir(catalog.workspace), name);
   writeFileSync(path, generateFiletree(catalog.files, catalog.workspace), "utf8");
   if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name);
   return path;
@@ -318,7 +325,7 @@ export function writeStandaloneGraph(
   const timestamp = generateTimestamp();
   const folderName = basename(catalog.workspace).replaceAll(" ", "_");
   const name = `${folderName}_code_graph_${timestamp}.${format}`;
-  const path = join(catalog.workspace, name);
+  const path = join(generatedFilesDir(catalog.workspace), name);
   writeFileSync(path, generateGraph(catalog.files, catalog.workspace, format), "utf8");
   if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name);
   return path;

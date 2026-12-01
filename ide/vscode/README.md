@@ -35,7 +35,7 @@ That writes `ide/vscode/build-ai-context-0.1.0.vsix`. In VS Code: Command Palett
 
 This Host covers the same workflow as the `baic` CLI: catalog, search and file-format filtering, selection by category / path / content keyword, gzip or text transport, restore, redact, secret skip, oversized-file handling, filetree, code graph, and project overview.
 
-Settings live under **Build AI Context** (`baic.*`). For sample projects, set `baic.updateGitignore` to `false` and `baic.outputDir` outside the project tree.
+Settings live under **Build AI Context** (`baic.*`). An empty `baic.outputDir` writes under `.gen_files/`, the same folder as the CLI, and **Reveal output** opens it. For sample projects, set `baic.updateGitignore` to `false` and `baic.outputDir` outside the project tree.
 
 ## Privacy
 

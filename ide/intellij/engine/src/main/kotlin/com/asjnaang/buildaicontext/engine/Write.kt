@@ -8,6 +8,20 @@ private fun throwIfCanceled(isCanceled: () -> Boolean) {
     if (isCanceled()) throw EngineCanceled()
 }
 
+private fun resolveOutputDir(root: String, outputDir: String?): Path {
+    if (!outputDir.isNullOrBlank()) {
+        val requested = Path.of(outputDir)
+        return if (requested.isAbsolute) requested else Path.of(root).resolve(requested)
+    }
+    return Path.of(root).resolve(GENERATED_FILES_DIR).resolve(sanitizeOutputDirName(root))
+}
+
+private fun generatedFilesDir(root: String): Path {
+    val output = Path.of(root).resolve(GENERATED_FILES_DIR)
+    Files.createDirectories(output)
+    return output
+}
+
 fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions): ExportResult {
     throwIfCanceled(options.isCanceled)
     val policy = loadPolicy()
@@ -24,12 +38,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     if (transport == "tar-gz" && options.redact) {
         throw IllegalArgumentException("--redact requires --transport text")
     }
-    val outDirEarly = if (!options.outputDir.isNullOrBlank()) {
-        val requested = Path.of(options.outputDir)
-        if (requested.isAbsolute) requested else Path.of(root).resolve(requested)
-    } else {
-        Path.of(root).resolve(sanitizeOutputDirName(root))
-    }
+    val outDirEarly = resolveOutputDir(root, options.outputDir)
     Files.createDirectories(outDirEarly)
     val timestampEarly = extractTimestampFromDirName(outDirEarly.fileName.toString())
     val folderNameEarly = Path.of(root).fileName.toString().replace(" ", "_")
@@ -122,12 +131,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     val (packedBundles, packedSkipped) = packChunks(chunks, maxLines, options.redact)
     val skippedDuringPack = skippedDuringSplit + packedSkipped
 
-    val outDir = if (!options.outputDir.isNullOrBlank()) {
-        val requested = Path.of(options.outputDir)
-        if (requested.isAbsolute) requested else Path.of(root).resolve(requested)
-    } else {
-        Path.of(root).resolve(sanitizeOutputDirName(root))
-    }
+    val outDir = resolveOutputDir(root, options.outputDir)
     Files.createDirectories(outDir)
     val timestamp = extractTimestampFromDirName(outDir.fileName.toString())
     val filetreeContent = generateFiletree(catalog.files, root)
@@ -286,7 +290,7 @@ fun writeStandaloneFiletree(catalog: Catalog, shouldUpdateGitignore: Boolean = t
     val timestamp = generateTimestamp()
     val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
     val name = "${folderName}_file_tree_$timestamp.txt"
-    val path = Path.of(catalog.workspace).resolve(name)
+    val path = generatedFilesDir(catalog.workspace).resolve(name)
     Files.writeString(path, generateFiletree(catalog.files, catalog.workspace))
     if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
     return path.toString()
@@ -296,7 +300,7 @@ fun writeStandaloneGraph(catalog: Catalog, format: String, shouldUpdateGitignore
     val timestamp = generateTimestamp()
     val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
     val name = "${folderName}_code_graph_$timestamp.$format"
-    val path = Path.of(catalog.workspace).resolve(name)
+    val path = generatedFilesDir(catalog.workspace).resolve(name)
     Files.writeString(path, generateGraph(catalog.files, catalog.workspace, format))
     if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
     return path.toString()
