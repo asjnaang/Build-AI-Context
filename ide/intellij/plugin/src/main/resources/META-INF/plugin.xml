@@ -1,7 +1,7 @@
 <idea-plugin url="https://github.com/asjnaang/Build-AI-Context">
     <id>com.asjnaang.buildaicontext</id>
     <name>Build AI Context</name>
-    <vendor url="https://github.com/asjnaang/Build-AI-Context">ASJN</vendor>
+    <vendor email="android12@duck.com" url="https://github.com/asjnaang/Build-AI-Context">asjnaang</vendor>
     <description><![CDATA[Export files as AI-readable text bundles.
 <p>Choose files in the AI Context tool window, then Export. Cataloging is automatic. No Python required.</p>
 <p>gzip (tar-gz) is the default, matching the <code>baic</code> CLI. Export writes bundles, a manifest, and
@@ -19,6 +19,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="AI Context"
                     anchor="right"
+                    icon="/icons/baic.svg"
                     factoryClass="com.asjnaang.buildaicontext.BaicToolWindowFactory"/>
         <applicationConfigurable parentId="tools"
                                  id="com.asjnaang.buildaicontext.settings"

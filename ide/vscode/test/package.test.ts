@@ -8,6 +8,8 @@ import { denyUntrustedWrite } from "../src/trust.ts";
 const pkg = JSON.parse(
   readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"),
 ) as {
+  publisher: string;
+  author: { name: string; email: string };
   capabilities?: { untrustedWorkspaces?: { supported?: unknown }; virtualWorkspaces?: { supported?: unknown } };
   contributes?: {
     commands?: Array<{ command: string; enablement?: string }>;
@@ -17,6 +19,28 @@ const pkg = JSON.parse(
     walkthroughs?: unknown;
   };
 };
+
+test("both IDE packages use the same publisher contact and branded artwork", () => {
+  const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
+  const vendor = read("../../intellij/plugin/src/main/resources/META-INF/plugin.xml");
+  const gradle = read("../../intellij/plugin/build.gradle.kts");
+  assert.equal(pkg.publisher, pkg.author.name);
+  assert.ok(vendor.includes(`email="${pkg.author.email}"`));
+  assert.ok(vendor.includes(`>${pkg.publisher}</vendor>`));
+  assert.ok(gradle.includes(`name = "${pkg.publisher}"`));
+  assert.ok(gradle.includes(`email = "${pkg.author.email}"`));
+
+  const removeSize = (svg: string) => svg.replace(/ width="\d+" height="\d+" viewBox=/, " viewBox=");
+  const logo = removeSize(read("../media/icon-color.svg"));
+  for (const name of ["pluginIcon.svg", "pluginIcon_dark.svg"]) {
+    assert.equal(removeSize(read(`../../intellij/plugin/src/main/resources/META-INF/${name}`)), logo);
+  }
+  const mark = removeSize(read("../media/icon.svg"));
+  for (const [name, stroke] of [["baic.svg", "#6C707E"], ["baic_dark.svg", "#A8ADBD"]]) {
+    const icon = read(`../../intellij/plugin/src/main/resources/icons/${name}`);
+    assert.equal(removeSize(icon).replaceAll(stroke, "currentColor"), mark);
+  }
+});
 
 test("restricted mode and virtual workspaces cannot write", () => {
   assert.equal(pkg.capabilities?.virtualWorkspaces?.supported, false);

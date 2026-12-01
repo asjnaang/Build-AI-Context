@@ -60,7 +60,8 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         vendor {
-            name = "ASJN"
+            name = "asjnaang"
+            email = "android12@duck.com"
             url = "https://github.com/asjnaang/Build-AI-Context"
         }
         changeNotes.set(

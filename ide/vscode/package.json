@@ -4,6 +4,10 @@
   "description": "Export a workspace into AI-readable text bundles without Python. gzip default, restore, no upload.",
   "version": "0.1.0",
   "publisher": "asjnaang",
+  "author": {
+    "name": "asjnaang",
+    "email": "android12@duck.com"
+  },
   "license": "MIT",
   "icon": "media/icon.png",
   "pricing": "Free",
@@ -73,6 +77,7 @@
         {
           "type": "webview",
           "id": "baic.panel",
+          "icon": "media/icon.svg",
           "name": "AI Context"
         }
       ]

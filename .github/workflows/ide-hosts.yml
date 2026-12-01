@@ -8,6 +8,7 @@ on:
       - "tests/test_policy_lock.py"
       - ".github/workflows/ide-hosts.yml"
   pull_request:
+  workflow_dispatch:
 
 jobs:
   policy-and-engine:
@@ -36,7 +37,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
-          path: ide/vscode/*.vsix
+          path: ide/vscode/build-ai-context-*.vsix
+          if-no-files-found: error
 
   intellij-engine:
     runs-on: ubuntu-latest
@@ -56,4 +58,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: intellij-plugin-zip
-          path: ide/intellij/plugin/build/distributions/plugin-0.1.0.zip
+          path: ide/intellij/plugin/build/distributions/plugin-*.zip
+          if-no-files-found: error
