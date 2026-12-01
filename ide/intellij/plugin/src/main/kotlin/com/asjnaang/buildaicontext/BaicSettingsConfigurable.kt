@@ -69,7 +69,7 @@ class BaicSettingsConfigurable : Configurable {
                 cell(projectOverview)
             }
             row {
-                cell(updateGitignore)
+                cell(updateGitignore).comment("When .gitignore exists, ignore .gen_files the same way the CLI does.")
             }
         }
         panel = ui
