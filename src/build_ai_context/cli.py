@@ -157,7 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="Optional output directory. Defaults to a timestamped folder under the current directory.",
+        help="Optional output directory. Defaults to .gen_files/exported_sources_{project}_{timestamp}.",
     )
     parser.add_argument(
         "--non-interactive",

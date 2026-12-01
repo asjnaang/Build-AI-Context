@@ -3,42 +3,33 @@ package com.asjnaang.buildaicontext.engine
 import java.nio.file.Files
 import java.nio.file.Path
 
+private val LEGACY_PATTERNS = setOf(
+    "exported_sources**",
+    "exported_sources*",
+    "exported_sources*/",
+    "*_file_tree_*.txt",
+    "*_code_graph_*.txt",
+    "*_code_graph_*.json",
+    ".gapply-logs",
+    ".gapply-logs*",
+    "git_commit_exports",
+    "git_commit_exports/",
+)
+
+// Match the CLI: leave a missing .gitignore alone, and collapse legacy output rules into one .gen_files rule.
 @Suppress("UNUSED_PARAMETER")
 fun updateGitignore(root: String, filetreeName: String = "") {
     val gitignorePath = Path.of(root).resolve(".gitignore")
-    val existing = if (Files.isRegularFile(gitignorePath)) {
-        splitLines(Files.readString(gitignorePath)).toMutableList()
-    } else {
-        mutableListOf()
-    }
+    if (!Files.isRegularFile(gitignorePath)) return
 
-    val additions = ArrayList<String>()
-    val hasExported = existing.any { "exported_sources" in it && !it.trimStart().startsWith("#") }
-    val hasFiletree = existing.any { "_file_tree_" in it && !it.trimStart().startsWith("#") }
-    val hasGraphTxt = existing.any { "*_code_graph_*.txt" in it && !it.trimStart().startsWith("#") }
-    val hasGraphJson = existing.any { "*_code_graph_*.json" in it && !it.trimStart().startsWith("#") }
-
-    if (!hasExported) {
-        additions.add("# Ignore exported source bundles")
-        additions.add("exported_sources*/")
+    val original = Files.readString(gitignorePath)
+    val lines = splitLines(original).filter { it.trim() !in LEGACY_PATTERNS }.toMutableList()
+    val generatedPattern = "$GENERATED_FILES_DIR/**"
+    if (lines.none { it.trim() == generatedPattern }) {
+        if (lines.isNotEmpty() && lines.last().isNotBlank()) lines.add("")
+        lines.add("# Generated files created by build")
+        lines.add(generatedPattern)
     }
-    if (!hasFiletree) {
-        additions.add("# Ignore filetree files (all timestamps)")
-        additions.add("*_file_tree_*.txt")
-    }
-    if (!hasGraphTxt) {
-        additions.add("# Ignore code graph files (all timestamps)")
-        additions.add("*_code_graph_*.txt")
-    }
-    if (!hasGraphJson) {
-        additions.add("# Ignore JSON code graph files (all timestamps)")
-        additions.add("*_code_graph_*.json")
-    }
-
-    if (additions.isNotEmpty()) {
-        val newLines = ArrayList<String>()
-        if (existing.isNotEmpty() && existing.last().isNotBlank()) newLines.add("")
-        newLines.addAll(additions)
-        Files.writeString(gitignorePath, (existing + newLines).joinToString("\n") + "\n")
-    }
+    val updated = lines.joinToString("\n") + "\n"
+    if (updated != original) Files.writeString(gitignorePath, updated)
 }

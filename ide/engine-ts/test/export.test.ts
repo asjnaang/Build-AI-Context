@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { updateGitignore } from "../src/gitignore.ts";
 import { scan } from "../src/scan.ts";
 import { select } from "../src/select.ts";
-import { exportCatalog } from "../src/write.ts";
+import { exportCatalog, writeStandaloneFiletree, writeStandaloneGraph } from "../src/write.ts";
 import type { SourceFile } from "../src/types.ts";
 
 function tempWorkspace(): string {
@@ -49,6 +50,8 @@ test("checked oversized file is written when skip is disabled", async () => {
 test("canceled export does not patch gitignore", async () => {
   const dir = tempWorkspace();
   try {
+    const original = "*.pyc\nexported_sources*/\n";
+    writeFileSync(path.join(dir, ".gitignore"), original);
     const catalog = await scan(dir, { includeSecretFiles: false });
     const selection = select(catalog, { categories: [], paths: [], nameFilters: [], keywords: [] });
     await exportCatalog(catalog, selection, {
@@ -65,15 +68,19 @@ test("canceled export does not patch gitignore", async () => {
         /* canceled */
       },
     );
-    assert.equal(existsSync(path.join(dir, ".gitignore")), false);
+    assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), original);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("successful export patches gitignore only after bundles exist", async () => {
+test("default export writes under .gen_files and ignores that folder like the CLI", async () => {
   const dir = tempWorkspace();
   try {
+    writeFileSync(
+      path.join(dir, ".gitignore"),
+      "*.pyc\nexported_sources*/\n*_file_tree_*.txt\n*_code_graph_*.txt\n*_code_graph_*.json\n",
+    );
     const catalog = await scan(dir, { includeSecretFiles: false });
     const selection = select(catalog, { categories: [], paths: [], nameFilters: [], keywords: [] });
     const result = await exportCatalog(catalog, selection, {
@@ -82,9 +89,41 @@ test("successful export patches gitignore only after bundles exist", async () =>
       projectOverview: false,
       updateGitignore: true,
     });
+    const project = path.basename(dir);
+    assert.equal(path.dirname(result.outputDir), path.join(dir, ".gen_files"));
+    assert.match(path.basename(result.outputDir), new RegExp(`^exported_sources_${project}_\\d{8}T\\d{6}Z$`));
+    assert.ok(existsSync(path.join(result.outputDir, "baic_prompt.md")));
     assert.ok(existsSync(result.bundlePaths[0]));
-    const gi = readFileSync(path.join(dir, ".gitignore"), "utf8");
-    assert.ok(gi.includes("exported_sources*/"));
+    assert.equal(existsSync(path.join(dir, path.basename(result.outputDir))), false);
+    const lines = readFileSync(path.join(dir, ".gitignore"), "utf8").split("\n");
+    assert.ok(lines.includes("*.pyc"));
+    assert.equal(lines.filter((line) => line === ".gen_files/**").length, 1);
+    assert.equal(lines.includes("exported_sources*/"), false);
+    assert.equal(lines.includes("*_file_tree_*.txt"), false);
+    assert.equal(lines.includes("*_code_graph_*.txt"), false);
+    assert.equal(lines.includes("*_code_graph_*.json"), false);
+
+    const tree = writeStandaloneFiletree(catalog, true);
+    const graph = writeStandaloneGraph(catalog, "txt", true);
+    assert.equal(path.dirname(tree), path.join(dir, ".gen_files"));
+    assert.equal(path.dirname(graph), path.join(dir, ".gen_files"));
+    assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8").split("\n").filter((line) => line === ".gen_files/**").length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("gitignore update does not create a file and is idempotent", () => {
+  const dir = tempWorkspace();
+  try {
+    updateGitignore(dir, "unused");
+    assert.equal(existsSync(path.join(dir, ".gitignore")), false);
+    writeFileSync(path.join(dir, ".gitignore"), "*.pyc\n");
+    updateGitignore(dir, "unused");
+    const first = readFileSync(path.join(dir, ".gitignore"), "utf8");
+    updateGitignore(dir, "unused");
+    assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), first);
+    assert.equal(first.split("\n").filter((line) => line === ".gen_files/**").length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

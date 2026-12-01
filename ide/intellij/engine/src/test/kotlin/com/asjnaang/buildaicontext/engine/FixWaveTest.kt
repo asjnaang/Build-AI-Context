@@ -37,6 +37,8 @@ class FixWaveTest {
     @Test
     fun canceledExportDoesNotPatchGitignore(@TempDir dir: Path) {
         Files.writeString(dir.resolve("small.py"), "print(1)\n")
+        val original = "*.pyc\nexported_sources*/\n"
+        Files.writeString(dir.resolve(".gitignore"), original)
         val catalog = scan(dir.toString(), ScanOptions(includeSecretFiles = false))
         val selection = select(catalog, Filters())
         assertThrows<EngineCanceled> {
@@ -53,12 +55,16 @@ class FixWaveTest {
                 ),
             )
         }
-        assertFalse(Files.exists(dir.resolve(".gitignore")))
+        assertEquals(original, Files.readString(dir.resolve(".gitignore")))
     }
 
     @Test
-    fun successfulExportPatchesGitignoreAfterBundles(@TempDir dir: Path) {
+    fun defaultExportWritesUnderGenFilesAndIgnoresThatFolder(@TempDir dir: Path) {
         Files.writeString(dir.resolve("small.py"), "print(1)\n")
+        Files.writeString(
+            dir.resolve(".gitignore"),
+            "*.pyc\nexported_sources*/\n*_file_tree_*.txt\n*_code_graph_*.txt\n*_code_graph_*.json\n",
+        )
         val catalog = scan(dir.toString(), ScanOptions(includeSecretFiles = false))
         val result = exportCatalog(
             catalog,
@@ -71,9 +77,25 @@ class FixWaveTest {
                 transport = "text",
             ),
         )
+        val output = Path.of(result.outputDir)
+        assertEquals(dir.resolve(".gen_files"), output.parent)
+        assertTrue(output.fileName.toString().matches(Regex("exported_sources_${Regex.escape(dir.fileName.toString())}_\\d{8}T\\d{6}Z")))
+        assertTrue(Files.exists(output.resolve("baic_prompt.md")))
         assertTrue(Files.exists(Path.of(result.bundlePaths[0])))
-        val gi = Files.readString(dir.resolve(".gitignore"))
-        assertTrue(gi.contains("exported_sources*/"))
+        assertFalse(Files.exists(dir.resolve(output.fileName)))
+        val lines = Files.readString(dir.resolve(".gitignore")).lines()
+        assertTrue(lines.contains("*.pyc"))
+        assertEquals(1, lines.count { it == ".gen_files/**" })
+        assertFalse(lines.contains("exported_sources*/"))
+        assertFalse(lines.contains("*_file_tree_*.txt"))
+        assertFalse(lines.contains("*_code_graph_*.txt"))
+        assertFalse(lines.contains("*_code_graph_*.json"))
+
+        val tree = Path.of(writeStandaloneFiletree(catalog, true))
+        val graph = Path.of(writeStandaloneGraph(catalog, "txt", true))
+        assertEquals(dir.resolve(".gen_files"), tree.parent)
+        assertEquals(dir.resolve(".gen_files"), graph.parent)
+        assertEquals(1, Files.readString(dir.resolve(".gitignore")).lines().count { it == ".gen_files/**" })
     }
 
     @Test

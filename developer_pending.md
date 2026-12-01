@@ -25,7 +25,7 @@ npm --prefix ide/vscode run package
 | VS Code | Extensions → `…` → **Install from VSIX…** → `ide/vscode/build-ai-context-0.1.0.vsix`; reload | Open and trust a project. Open **AI Context** in the Activity Bar. Search/filter, then **Export N files**. |
 | Android Studio | Settings → Plugins → gear → **Install Plugin from Disk…** → `ide/intellij/plugin/build/distributions/plugin-0.1.0.zip`; restart | Open a project. Open **AI Context** on the right. Search/filter, then **Export N files**. |
 
-The same VSIX and ZIP install on Windows. Use a project copy when testing Export: it creates `exported_sources_*` and may update `.gitignore` unless `baic.updateGitignore` / the matching setting is off. `ide/testdata/workspaces/small-py` is a quick check; `~/WORK/Samples` has realistic Android projects. Keep sample git trees clean: set output under `~/WORK/Samples/outputs` and disable gitignore updates.
+The same VSIX and ZIP install on Windows. Use a project copy when testing Export: with no output folder set, it writes `.gen_files/exported_sources_*` and, when `.gitignore` already exists, adds `.gen_files/**` unless `baic.updateGitignore` / the matching setting is off. `ide/testdata/workspaces/small-py` is a quick check; `~/WORK/Samples` has realistic Android projects. Keep sample git trees clean: set output under `~/WORK/Samples/outputs` and disable gitignore updates.
 
 ### Local results (2026-11-15)
 

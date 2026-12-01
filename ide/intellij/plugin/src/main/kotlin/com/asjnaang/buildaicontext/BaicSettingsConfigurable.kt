@@ -33,7 +33,7 @@ class BaicSettingsConfigurable : Configurable {
                 cell(maxFileLines).align(AlignX.FILL)
             }
             row("Output directory:") {
-                cell(outputDir).align(AlignX.FILL).comment("Empty uses exported_sources_{project}_{timestamp} under the project.")
+                cell(outputDir).align(AlignX.FILL).comment("Empty uses .gen_files/exported_sources_{project}_{timestamp}, the same folder as the baic CLI.")
             }
             row("Write graph:") {
                 cell(writeGraph)

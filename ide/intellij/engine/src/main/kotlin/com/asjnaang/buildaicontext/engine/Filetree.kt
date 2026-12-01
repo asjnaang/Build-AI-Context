@@ -5,6 +5,9 @@ import java.time.Clock
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+/** Same directory the CLI uses for every generated export, filetree, and graph. */
+const val GENERATED_FILES_DIR = ".gen_files"
+
 private val TIMESTAMP_FMT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
 

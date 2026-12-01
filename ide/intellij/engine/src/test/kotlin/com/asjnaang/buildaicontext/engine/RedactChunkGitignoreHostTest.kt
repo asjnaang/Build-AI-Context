@@ -91,16 +91,22 @@ class ChunkTest {
 
 class GitignoreTest {
     @Test
-    fun updateGitignoreWritesPatterns(@TempDir dir: Path) {
+    fun updateGitignoreMatchesCli(@TempDir dir: Path) {
         updateGitignore(dir.toString(), "proj_file_tree_TIMESTAMP.txt")
+        assertFalse(Files.exists(dir.resolve(".gitignore")))
+        Files.writeString(
+            dir.resolve(".gitignore"),
+            "*.pyc\nexported_sources*/\n*_file_tree_*.txt\n*_code_graph_*.txt\n*_code_graph_*.json\n",
+        )
+        updateGitignore(dir.toString(), "unused")
         val text = Files.readString(dir.resolve(".gitignore"))
-        assertTrue(text.contains("exported_sources*/"))
-        assertTrue(text.contains("*_file_tree_*.txt"))
-        assertTrue(text.contains("*_code_graph_*.txt"))
-        assertTrue(text.contains("*_code_graph_*.json"))
-        updateGitignore(dir.toString(), "proj_file_tree_TIMESTAMP.txt")
-        val again = Files.readString(dir.resolve(".gitignore"))
-        assertEquals(text, again)
+        val lines = text.lines()
+        assertTrue(lines.contains("*.pyc"))
+        assertEquals(1, lines.count { it == ".gen_files/**" })
+        assertFalse(lines.contains("exported_sources*/"))
+        assertFalse(lines.contains("*_file_tree_*.txt"))
+        updateGitignore(dir.toString(), "unused")
+        assertEquals(text, Files.readString(dir.resolve(".gitignore")))
     }
 }
 
