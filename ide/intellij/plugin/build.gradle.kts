@@ -43,11 +43,12 @@ intellijPlatform {
     }
     pluginConfiguration {
         id = "com.asjnaang.buildaicontext"
-        name = "Build AI Context"
+        name = "Build AI Context (baic)"
         version.set(providers.gradleProperty("version"))
         description.set(
             """
             Export files as AI-readable text bundles.
+            <p>Search this plugin as <code>baic</code> or <code>build-ai-context</code>. The CLI package is <code>build-ai-context</code>; the short command is <code>baic</code>.</p>
             <p>Choose files in the AI Context tool window, then Export. Cataloging is automatic. No Python required.</p>
             <p>gzip (tar-gz) is the default, matching the <code>baic</code> CLI. Export writes bundles, a manifest, and
             <code>baic_prompt.md</code>. Restore unpacks a gzip export.</p>

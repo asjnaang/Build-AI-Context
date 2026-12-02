@@ -2,8 +2,8 @@ Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code extension id)
 
 - Problem and cause. The Visual Studio Marketplace already has an extension named `build-ai-context`, owned by another publisher, so this package could not be uploaded under that name.
-- Fix. The VS Code extension id is `baic` (`asjnaang.baic`). The display name stays Build AI Context. The CLI and PyPI package stay `build-ai-context`. The extension description and the VS Code README say that.
-- Verification. VS Code host tests and a packaged VSIX whose manifest name is `baic`.
+- Fix. The VS Code extension id is `baic` (`asjnaang.baic`). Both IDE listing titles are `Build AI Context (baic)`. Descriptions and the VS Code keywords include `baic` and `build-ai-context`. The CLI and PyPI package stay `build-ai-context`.
+- Verification. VS Code host tests and a packaged VSIX whose manifest name is `baic` and whose display name is `Build AI Context (baic)`. Android Studio plugin build.
 - Commit. This change.
 
 Where: developer-tooling · agent

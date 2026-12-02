@@ -7,7 +7,7 @@
 
 | Host | Identity |
 | --- | --- |
-| VS Code / Open VSX | publisher `asjnaang`, name `baic`, displayName `Build AI Context`, version `0.1.0`, engines `vscode ^1.90.0`, MIT, package script `vsce package`. The CLI and PyPI package stay `build-ai-context`. The Marketplace id is `baic` because another publisher already owns the extension name `build-ai-context`. |
+| VS Code / Open VSX | publisher `asjnaang`, name `baic`, displayName `Build AI Context (baic)`, version `0.1.0`, engines `vscode ^1.90.0`, MIT, package script `vsce package`. The CLI and PyPI package stay `build-ai-context`. The Marketplace id is `baic` because another publisher already owns the extension name `build-ai-context`. |
 | IntelliJ | plugin id `com.asjnaang.buildaicontext`, vendor ASJN, platform IC 2024.3.6, `pluginSinceBuild` 243, `untilBuild` null, Gradle IntelliJ Platform Plugin 2.x, `./gradlew :plugin:buildPlugin` |
 
 ---
