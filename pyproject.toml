@@ -9,9 +9,6 @@ description = "Package source files for AI agents as readable or compressed text
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
-authors = [
-    { name = "ASJN" }
-]
 keywords = [
     "code",
     "export",
@@ -58,6 +55,17 @@ Homepage = "https://github.com/asjnaang/build-ai-context"
 Documentation = "https://github.com/asjnaang/build-ai-context#readme"
 Repository = "https://github.com/asjnaang/build-ai-context"
 Issues = "https://github.com/asjnaang/build-ai-context/issues"
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "LICENSE",
+    "README.md",
+    "pyproject.toml",
+    "src/build_ai_context",
+    "ide/policy/policy.json",
+    "prompts/baic_prompt_text.md",
+    "prompts/baic_prompt_gzip.md",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/build_ai_context"]
