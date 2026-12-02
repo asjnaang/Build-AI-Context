@@ -117,3 +117,11 @@ Scope: product-only (Android Studio gzip transport)
 - Fix. Write capped gzip parts with reassembly metadata for files that span parts.
 - Verification. The Kotlin regression test produced multiple capped parts and restored identical bytes from an oversized file.
 - Commit. Honor split gzip in the JetBrains engine.
+
+Where: product · agent
+Scope: product-only (JetBrains publishing status)
+
+- Problem and cause. A missing publishing credential failed silently, and an HTTP redirect could count as an accepted upload.
+- Fix. Report the missing environment secret and require an HTTP success status.
+- Verification. actionlint passed. A local stub verified missing credentials, redirect rejection, and a successful upload response.
+- Commit. Require an accepted response for JetBrains uploads.
