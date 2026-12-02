@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code extension id)
+
+- Problem and cause. The Visual Studio Marketplace already has an extension named `build-ai-context`, owned by another publisher, so this package could not be uploaded under that name.
+- Fix. The VS Code extension id is `baic` (`asjnaang.baic`). The display name stays Build AI Context. The CLI and PyPI package stay `build-ai-context`. The extension description and the VS Code README say that.
+- Verification. VS Code host tests and a packaged VSIX whose manifest name is `baic`.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code and Android Studio export panels)
 
 - Problem and cause. The Android Studio export control was a flat full-width field, the format row and status lines were clipped to one locked height, and the file list could not be collapsed the way export options can.

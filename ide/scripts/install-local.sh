@@ -12,7 +12,7 @@ if [[ $# -ne 2 ]]; then
 fi
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-vsix="$repo_dir/ide/vscode/build-ai-context-0.1.0.vsix"
+vsix="$repo_dir/ide/vscode/baic-0.1.0.vsix"
 zip="$repo_dir/ide/intellij/plugin/build/distributions/plugin-0.1.0.zip"
 code_bin=${CODE_BIN:-/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code}
 profile=$1
@@ -25,7 +25,7 @@ plugin_dir="$android_config/plugins/plugin"
 }
 
 "$code_bin" --install-extension "$vsix" --profile "$profile" --force
-"$code_bin" --list-extensions --profile "$profile" | grep -Fxqi 'asjnaang.build-ai-context'
+"$code_bin" --list-extensions --profile "$profile" | grep -Fxqi 'asjnaang.baic'
 
 if [[ -d $plugin_dir ]]; then
   backup_dir="$HOME/Library/Caches/build-ai-context/plugin-backups/$(date -u +%Y%m%dT%H%M%SZ)"

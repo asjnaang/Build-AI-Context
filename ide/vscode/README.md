@@ -8,9 +8,13 @@ The **AI Context** view is one export-first panel: search, file format, **Export
 
 gzip (tar-gz) is the default. Export writes bundles, a manifest, and `baic_prompt.md`. Restore unpacks a previous gzip export. The Host stays on your machine: it reads a trusted workspace and writes the folder you choose.
 
+## Name
+
+The product is **Build AI Context**. This VS Code extension’s id is `baic` (`asjnaang.baic`). The command-line tool and the PyPI package stay `build-ai-context`, and that package’s short command is also `baic`. The Marketplace id is `baic` because another publisher already owns the extension name `build-ai-context`.
+
 ## Install
 
-Marketplace listing (after the first publish): `asjnaang.build-ai-context`.
+Marketplace listing (after the first publish): `asjnaang.baic`.
 
 Until that listing is live, package from this repository:
 
@@ -18,7 +22,7 @@ Until that listing is live, package from this repository:
 npm --prefix ide/vscode run package
 ```
 
-That writes `ide/vscode/build-ai-context-0.1.0.vsix`. In VS Code: Command Palette → **Extensions: Install from VSIX…** → select the VSIX → reload.
+That writes `ide/vscode/baic-0.1.0.vsix`. In VS Code: Command Palette → **Extensions: Install from VSIX…** → select the VSIX → reload.
 
 ## Use
 

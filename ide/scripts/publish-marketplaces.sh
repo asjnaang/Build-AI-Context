@@ -202,7 +202,7 @@ run_wizard() {
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_FILE="${ENV_FILE:-$REPO_ROOT/ide/.publish.env}"
-VSIX="$REPO_ROOT/ide/vscode/build-ai-context-0.1.0.vsix"
+VSIX="$REPO_ROOT/ide/vscode/baic-0.1.0.vsix"
 ZIP="$REPO_ROOT/ide/intellij/plugin/build/distributions/plugin-0.1.0.zip"
 SCREENSHOT="$REPO_ROOT/docs/ide-plugins/media/marketplace-1200x760.png"
 
@@ -244,12 +244,12 @@ step "New extension → Visual Studio Code → upload:"
 note "$VSIX"
 step "Confirm MIT license, repository https://github.com/asjnaang/Build-AI-Context, and the README screenshot."
 step "Publish. Malware scan runs before the listing goes live."
-open_url "https://marketplace.visualstudio.com/items?itemName=asjnaang.build-ai-context"
-pause "Marketplace item asjnaang.build-ai-context is up (or submitted)?"
+open_url "https://marketplace.visualstudio.com/items?itemName=asjnaang.baic"
+pause "Marketplace item asjnaang.baic is up (or submitted)?"
 
 # ── Stage 4 ──────────────────────────────────────────────────────────────
 stage "Open VSX publisher agreement"
-say "Open VSX is for Cursor / VSCodium. Use the same id: publisher asjnaang, name build-ai-context."
+say "Open VSX is for Cursor / VSCodium. Use the same id: publisher asjnaang, name baic."
 open_url "https://accounts.eclipse.org/user/register"
 step "Create or sign in to an Eclipse account. Set GitHub Username to the same GitHub account you will use on Open VSX."
 open_url "https://open-vsx.org"
@@ -274,8 +274,8 @@ fi
 if confirm "Also store OVSX_PAT as a GitHub Actions secret for later CI?"; then
   set_secret OVSX_PAT "$OVSX_PAT"
 fi
-open_url "https://open-vsx.org/extension/asjnaang/build-ai-context"
-pause "Open VSX listing asjnaang.build-ai-context is up, or you skipped CLI publish?"
+open_url "https://open-vsx.org/extension/asjnaang/baic"
+pause "Open VSX listing asjnaang.baic is up, or you skipped CLI publish?"
 
 # ── Stage 6 ──────────────────────────────────────────────────────────────
 stage "JetBrains vendor (irreversible ID)"
