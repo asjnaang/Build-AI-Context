@@ -69,3 +69,11 @@ Scope: product-only (VS Code panel layout)
 - Fix. Lay out the sections in document order and bound the scrollable file list.
 - Verification. Installed VSIX tested at 340 and 720 pixels with 83 files and all four expansion combinations. Selection persisted and the Export action produced a gzip package.
 - Commit. Prevent overlap between VS Code Files and Export options.
+
+Where: product · agent
+Scope: product-only (IDE scan snapshots)
+
+- Problem and cause. IDE scanners reopened files for classification or decoding. Kotlin assigned one permission mode to all files.
+- Fix. Calculate text, size, hash and binary classification from a single byte snapshot. Capture POSIX permission bits when the filesystem provides them.
+- Verification. TypeScript and Kotlin engine suites passed, including a POSIX executable-mode test.
+- Commit. Reuse byte snapshots in IDE scanners.
