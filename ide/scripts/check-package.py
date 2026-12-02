@@ -37,7 +37,7 @@ def main():
         if args.archive.suffix == ".vsix":
             manifest = json.loads(archive.read("extension/package.json"))
             identity = (manifest["publisher"], manifest["name"], manifest["version"])
-            if identity != ("asjnaang", "baic", args.version) or "email" in manifest["author"]:
+            if identity != ("asjnaang", "baic", args.version) or manifest.get("author") != {"name": "Build AI Context"}:
                 raise ValueError("Unexpected VS Code identity, version or contact metadata")
         else:
             descriptors = []
@@ -49,10 +49,13 @@ def main():
             if len(descriptors) != 1:
                 raise ValueError("Expected one JetBrains plugin descriptor")
             descriptor = descriptors[0]
+            vendor = descriptor.find("vendor")
             if (
                 descriptor.findtext("id") != "com.asjnaang.buildaicontext"
                 or descriptor.findtext("version") != args.version
-                or descriptor.find("vendor").get("email") is not None
+                or vendor is None
+                or vendor.text != "Build AI Context"
+                or vendor.get("email") is not None
             ):
                 raise ValueError("Unexpected JetBrains identity, version or contact metadata")
 

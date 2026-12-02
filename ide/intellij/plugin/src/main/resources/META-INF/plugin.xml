@@ -1,7 +1,7 @@
 <idea-plugin url="https://github.com/asjnaang/Build-AI-Context">
     <id>com.asjnaang.buildaicontext</id>
     <name>Build AI Context (baic)</name>
-    <vendor url="https://github.com/asjnaang/Build-AI-Context">asjnaang</vendor>
+    <vendor>Build AI Context</vendor>
     <description><![CDATA[Export files as AI-readable text bundles.
 <p>Search this plugin as <code>baic</code> or <code>build-ai-context</code>. The CLI package is <code>build-ai-context</code>; the short command is <code>baic</code>.</p>
 <p>Choose files in the AI Context tool window, then Export. Cataloging is automatic. No Python required.</p>
@@ -21,55 +21,55 @@
         <toolWindow id="Build AI Context"
                     anchor="right"
                     icon="/icons/baic.svg"
-                    factoryClass="com.asjnaang.buildaicontext.BaicToolWindowFactory"/>
+                    factoryClass="com.buildaicontext.BaicToolWindowFactory"/>
         <applicationConfigurable parentId="tools"
-                                 id="com.asjnaang.buildaicontext.settings"
-                                 instance="com.asjnaang.buildaicontext.BaicSettingsConfigurable"
+                                 id="com.buildaicontext.settings"
+                                 instance="com.buildaicontext.BaicSettingsConfigurable"
                                  displayName="Build AI Context"/>
         <notificationGroup id="Build AI Context" displayType="BALLOON"/>
     </extensions>
 
     <actions>
-        <action id="com.asjnaang.buildaicontext.Export"
-                class="com.asjnaang.buildaicontext.BaicExportAction"
+        <action id="com.buildaicontext.Export"
+                class="com.buildaicontext.BaicExportAction"
                 text="Build AI Context: Export"
                 description="Export the current AI Context selection">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <action id="com.asjnaang.buildaicontext.Restore"
-                class="com.asjnaang.buildaicontext.BaicRestoreAction"
+        <action id="com.buildaicontext.Restore"
+                class="com.buildaicontext.BaicRestoreAction"
                 text="Build AI Context: Restore gzip"
                 description="Restore sources from a gzip export">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <action id="com.asjnaang.buildaicontext.Scan"
-                class="com.asjnaang.buildaicontext.BaicScanAction"
+        <action id="com.buildaicontext.Scan"
+                class="com.buildaicontext.BaicScanAction"
                 text="Build AI Context: Refresh catalog"
                 description="Reload the file catalog">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <action id="com.asjnaang.buildaicontext.Refresh"
-                class="com.asjnaang.buildaicontext.BaicRefreshAction"
+        <action id="com.buildaicontext.Refresh"
+                class="com.buildaicontext.BaicRefreshAction"
                 text="Refresh"
                 description="Rescan the project"/>
-        <action id="com.asjnaang.buildaicontext.Clear"
-                class="com.asjnaang.buildaicontext.BaicClearAction"
+        <action id="com.buildaicontext.Clear"
+                class="com.buildaicontext.BaicClearAction"
                 text="Clear"
                 description="Reset filters and default file checks"/>
-        <action id="com.asjnaang.buildaicontext.GenerateFiletree"
-                class="com.asjnaang.buildaicontext.BaicGenerateFiletreeAction"
+        <action id="com.buildaicontext.GenerateFiletree"
+                class="com.buildaicontext.BaicGenerateFiletreeAction"
                 text="Build AI Context: Generate Filetree"
                 description="Write a filetree next to the project">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <action id="com.asjnaang.buildaicontext.GenerateGraph"
-                class="com.asjnaang.buildaicontext.BaicGenerateGraphAction"
+        <action id="com.buildaicontext.GenerateGraph"
+                class="com.buildaicontext.BaicGenerateGraphAction"
                 text="Build AI Context: Generate Code Graph"
                 description="Write a code graph next to the project">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <action id="com.asjnaang.buildaicontext.AddToContext"
-                class="com.asjnaang.buildaicontext.BaicAddToContextAction"
+        <action id="com.buildaicontext.AddToContext"
+                class="com.buildaicontext.BaicAddToContextAction"
                 text="Add to AI Context"
                 description="Add the current file or path to the AI Context selection">
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
