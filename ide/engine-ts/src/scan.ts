@@ -52,15 +52,6 @@ function shouldSkipByPrefix(relPath: string, prefixes: string[]): boolean {
   return prefixes.some((prefix) => rel.startsWith(prefix));
 }
 
-function isProbablyBinary(absPath: string): boolean {
-  try {
-    const fd = readFileSync(absPath);
-    return fd.subarray(0, 4096).includes(0);
-  } catch {
-    return true;
-  }
-}
-
 export function splitLines(text: string): string[] {
   if (text.length === 0) return [];
   const lines = text.split(/\r\n|\n|\r/);
@@ -84,10 +75,6 @@ function decodeText(buf: Buffer): string {
     /* latin-1 never fails */
   }
   return buf.toString("latin1");
-}
-
-function readTextLines(absPath: string): string[] {
-  return splitLines(decodeText(readFileSync(absPath)));
 }
 
 export function sha256OfLines(lines: string[]): string {
@@ -205,18 +192,16 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
     }
     if (!category) category = "config_docs";
     let snapshotBytes: Buffer;
-    let sizeBytes = 0;
     let mode = 0o644;
     try {
       snapshotBytes = readFileSync(abs);
       const st = statSync(abs);
-      sizeBytes = st.size;
-      mode = st.mode & 0o7777;
+      mode = st.mode & 0o777;
     } catch {
       bump("read_error");
       continue;
     }
-    const binary = forceFormat ? isProbablyBinary(abs) || suffix === ".sqlite3" : isProbablyBinary(abs);
+    const binary = snapshotBytes.subarray(0, 4096).includes(0) || (forceFormat && suffix === ".sqlite3");
     if (binary && !forceFormat) {
       bump("binary");
       continue;
@@ -237,11 +222,11 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
       relPath: rel,
       category,
       lineCount: lines.length,
-      sizeBytes,
+      sizeBytes: snapshotBytes.length,
       sha256: sha256OfBytes(snapshotBytes),
       lines,
       snapshotBytes,
-      mode: mode || 0o644,
+      mode,
       encoding: binary ? "binary" : "text",
     });
   }

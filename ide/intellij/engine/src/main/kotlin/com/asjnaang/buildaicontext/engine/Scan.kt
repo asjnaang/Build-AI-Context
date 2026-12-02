@@ -7,6 +7,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 
 fun detectCategory(filePath: String): String? {
@@ -137,29 +138,31 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("read_error")
             continue
         }
-        val binary = if (forceFormat) isProbablyBinary(abs) || suffix == ".sqlite3" else isProbablyBinary(abs)
+        val binary = snapshotBytes.take(4096).any { it == 0.toByte() } ||
+            (forceFormat && suffix == ".sqlite3")
         if (binary && !forceFormat) {
             bump("binary")
             continue
         }
-        val lines = if (binary) emptyList() else try {
-            readTextLines(abs)
-        } catch (_: Exception) {
-            if (!forceFormat) {
-                bump("read_error")
-                continue
+        val lines = if (binary) emptyList() else decodeTextLines(snapshotBytes)
+        val mode = try {
+            val permissions = Files.getPosixFilePermissions(abs)
+            PosixFilePermission.entries.foldIndexed(0) { index, bits, permission ->
+                if (permission in permissions) bits or (1 shl (8 - index)) else bits
             }
-            emptyList()
+        } catch (_: UnsupportedOperationException) {
+            420
+        } catch (_: java.io.IOException) {
+            bump("read_error")
+            continue
         }
-        val sizeBytes = snapshotBytes.size.toLong()
-        val mode = 420
         files.add(
             SourceFile(
                 absPath = abs.toAbsolutePath().normalize().toString(),
                 relPath = rel,
                 category = category,
                 lineCount = lines.size,
-                sizeBytes = sizeBytes,
+                sizeBytes = snapshotBytes.size.toLong(),
                 sha256 = sha256OfBytes(snapshotBytes),
                 lines = lines,
                 snapshotBytes = snapshotBytes,
@@ -191,20 +194,7 @@ private fun shouldSkipByPrefix(relPath: String, prefixes: List<String>): Boolean
     return prefixes.any { relPath.startsWith(it) }
 }
 
-private fun isProbablyBinary(abs: Path): Boolean {
-    return try {
-        Files.newInputStream(abs).use { input ->
-            val buf = ByteArray(4096)
-            val n = input.read(buf)
-            if (n <= 0) false else buf.copyOf(n).any { it == 0.toByte() }
-        }
-    } catch (_: Exception) {
-        true
-    }
-}
-
-private fun readTextLines(abs: Path): List<String> {
-    val bytes = Files.readAllBytes(abs)
+private fun decodeTextLines(bytes: ByteArray): List<String> {
     val tries = listOf(StandardCharsets.UTF_8, Charset.forName("ISO-8859-1"))
     for (cs in tries) {
         try {
