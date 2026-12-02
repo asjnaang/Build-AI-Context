@@ -61,3 +61,11 @@ Scope: product-only (package metadata and export manifests)
 - Fix. Remove the packaged contact address and use the project directory name in portable manifests.
 - Verification. Archive scan, VS Code and engine tests, and the Python exporter suite passed.
 - Commit. Keep personal metadata out of IDE packages and export manifests.
+
+Where: product · agent
+Scope: product-only (VS Code panel layout)
+
+- Problem and cause. The Files container could shrink below its contents and overlap the controls beneath it.
+- Fix. Lay out the sections in document order and bound the scrollable file list.
+- Verification. Installed VSIX tested at 340 and 720 pixels with 83 files and all four expansion combinations. Selection persisted and the Export action produced a gzip package.
+- Commit. Prevent overlap between VS Code Files and Export options.
