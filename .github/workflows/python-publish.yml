@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - "pyproject.toml"
+      - ".github/workflows/python-publish.yml"
+      - ".github/scripts/release_state.py"
   workflow_dispatch:
 
 permissions:
@@ -38,10 +40,15 @@ jobs:
   test:
     needs: decide
     if: needs.decide.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python-version: ["3.9", "3.12"]
+        include:
+          # ubuntu-latest (26.04) has no Python 3.9 build; 24.04 still does.
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

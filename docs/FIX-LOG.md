@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (PyPI release workflow)
+
+- Problem and cause. The first automated 1.1.0 release stopped before publishing: `ubuntu-latest` is now Ubuntu 26.04, and `actions/setup-python` has no Python 3.9 build for it. A change to the workflow alone also did not start a release run, because only `pyproject.toml` triggered it.
+- Fix. The Python 3.9 test job runs on `ubuntu-24.04`; 3.12 stays on `ubuntu-latest`. Changes to `python-publish.yml` or `release_state.py` also start the workflow, which publishes only versions PyPI does not have.
+- Verification. The setup-python manifest lists Python 3.9.25 for Ubuntu 22.04 and 24.04 only. actionlint and zizmor report no findings. Merging this change reruns the 1.1.0 release.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (PyPI, VS Code and JetBrains release workflows)
 
 - Problem and cause. Every PyPI release run since 1.0.10 failed with `400 File already exists`: each version was uploaded by hand before the GitHub release triggered the workflow, which also authenticated with a long-lived API token. IDE packages published only from a manually pushed `ide-v*` tag.
