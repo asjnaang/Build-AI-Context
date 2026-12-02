@@ -18,6 +18,33 @@
 | Shared defaults still have two sources | Python constants mirror fields in `ide/policy/policy.json`. The lock test compares selected fields. The schemas, prompt resources, author metadata, and settings defaults also pass through host-specific build paths. Give each common value one owning source and verify what lands in installed artifacts. |
 | CI misses common inputs and has a stale artifact path | The IDE push path filter watches one Python source file and omits `prompts/**`. The VS Code artifact glob expects `build-ai-context-*.vsix`, while packaging emits `baic-*.vsix`. Test and publish from clean builds so stale files cannot satisfy the check. |
 
+## Product contract and additional findings
+
+A user selects workspace files, reviews what will be included, and exports an AI-readable package with a manifest and prompt. Text transport supports readable chunks and redaction. Gzip transport supports byte-preserving restore. File trees, graphs and overview output describe the exported project. Keep package metadata, generated export metadata and the user's deliberately selected file contents distinct when verifying privacy.
+
+| Entry point | Behavior to preserve |
+| --- | --- |
+| Installed Python wheel | Both console commands, interactive and scripted export, tree and graph commands, restore, header maintenance, task/clipboard input, exit status, and optional graph support. Keep the public Python imports for CodeExporter, ExportConfig and ExportResult. |
+| VS Code | Activity-bar view, command palette and Explorer actions feed the same selection. Keep workspace trust, progress/cancellation, workspace settings, file opening and native notifications in the extension. |
+| Android Studio and IntelliJ | One platform plugin provides the tool window, native actions, project settings and background tasks. Keep UI dispatch and content disposal in the plugin. Both IDEs should exercise the same project workflow. |
+
+| Additional issue | Evidence and acceptance |
+| --- | --- |
+| Broken reference-fixture generation | A clean temporary run of ide/testdata/generate_goldens.py exited 1 after a successful CLI export. It missed the real output under .gen_files. Its default transport is gzip while its comparison expects a text bundle, and it writes into an existing golden directory. Generate explicit transport cases into empty temporary directories, check the exact inventory, and require two independent runs to agree before updating references. |
+| Private machine paths in shareable manifests | Python writing.py and both IDE writers serialize the workspace root into project_root. Existing fixture normalization masks that value. Emit a portable project name and relative paths, keep old manifests readable, and inspect raw exports before normalization. Scan published archives separately. |
+| Restore can report incomplete results | Kotlin Gzip.kt reads the first payload record and does not verify the recorded hashes; it writes directly into the destination. The TS restore stages files but removes an existing destination first. Require full validated restoration or an explicit error with the prior destination intact. Include multi-payload input, interrupted writes and previous-version exports. |
+| Filesystem metadata and snapshots differ | Kotlin Scan.kt records decimal 420 (0644) for every file and reopens files to decode text after hashing the snapshot. Neither IDE restore applies the stored permission bits, while Python does. Derive text, byte counts and hashes from one snapshot. Verify regular and executable files through all writer/reader pairs on POSIX, with explicit Windows expectations. |
+| Python has two export coordinators | cli.py calls scan, selection and writing directly; CodeExporter.export performs its own sequencing. Preserve interactive prompts in the CLI and route the accepted request and public library call through one coordinator. Compare artifacts and failure behavior through both public entry points. |
+| IntelliJ panel listener lifetime | BaicPanel registers a capturing reload callback in the project controller. BaicController only exposes registration and BaicToolWindowFactory installs no matching content disposer. Bind subscription lifetime to the content. Recreate the panel in one project and verify a single live callback and cancellation on project close. |
+
+## Delivery priorities and ownership checks
+
+1. Establish trustworthy comparisons first. Repair the fixture generator, capture existing artifacts from released packages, and retain an independent expected file list and digests. Never bless differences merely by regenerating fixtures.
+2. Close release and user-data issues in small slices. Prioritize restore integrity, portable manifests, package privacy and VS Code layout. Use synthetic data and workspace copies for destructive-path tests. Deliver the release pipeline as soon as these package checks pass, independently of the engine migration.
+3. Consolidate Python export sequencing and shared policy first. These changes give the CLI, library and IDEs a common behavioral reference before deciding runtime distribution.
+4. Prototype one engine operation end to end across all installed hosts. Require an offline install/run with the advertised dependencies and an explicit support matrix. Migrate the remaining operations incrementally. Keep only one production implementation for each migrated rule.
+5. Enforce ownership in CI. Keep host SDK imports out of the engine, have each host translate its native events into the same request types, and test the same operation through all supported entry points. Track any remaining duplicate rule by operation, current callers and removal condition. Compare fixtures, installed UI behavior and performance against the baseline at each cutover.
+
 ## Ownership and interfaces
 
 - **Shared engine** owns workspace rules, selection, redaction, export planning, filetree, graph, output formats, manifests, compression and restore validation. Use explicit request and result types. Keep paths, progress and cancellation explicit. Keep machine-local state within the running operation.
