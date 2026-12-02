@@ -1,4 +1,20 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (PyPI, VS Code and JetBrains release workflows)
+
+- Problem and cause. Every PyPI release run since 1.0.10 failed with `400 File already exists`: each version was uploaded by hand before the GitHub release triggered the workflow, which also authenticated with a long-lived API token. IDE packages published only from a manually pushed `ide-v*` tag.
+- Fix. Both workflows run on pushes to `main`. `.github/scripts/release_state.py` publishes a version only when its release tag is missing and the store does not list it; a version the store already has is only tagged. PyPI publishes only when `pyproject.toml` changes, never for `.devN`, and fails for a version lower than the newest on PyPI. IDE packages publish only when `ide/` changes. PyPI and VS Code use Trusted Publishing; JetBrains keeps its token in a `main`-only environment. Actions are pinned to commit SHAs and Dependabot updates them.
+- Verification. `release_state.py` against the live stores: VS Code and JetBrains 0.1.2 → publish; PyPI 1.0.21 → publish, 1.0.20 → tag only, 1.0.19 → error, 1.0.22.dev1 → skip. actionlint and zizmor report no findings. Local build plus `twine check --strict` pass for 1.0.21.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: all-users (Python 3.9, which `requires-python` allows)
+
+- Problem and cause. `icons.py` used a `str | None` annotation evaluated at import time, and `.gitignore` updates called `Path.write_text(newline=...)`, which arrived in Python 3.10. On 3.9 the test suite could not collect, and `.gitignore` updates raised `TypeError`.
+- Fix. Postponed annotations in `icons.py`; the `.gitignore` writer opens the file with `newline="\n"`.
+- Verification. Full test suite on Python 3.9 and 3.12: 340 passed, 1 skipped. The release workflow now tests both versions before publishing.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code and Android Studio tool-window titles)
 
 - Problem and cause. The open panel in both IDEs was titled AI Context.
@@ -45,3 +61,83 @@ Scope: developer-tooling-only (VS Code and Android Studio export panels)
 - Fix. Keep tree position and disclosure state during updates, collapse export options, and show in-panel progress and result actions in both IDEs.
 - Verification. VS Code host and engine tests, Kotlin engine tests, and both packages. The installed VSIX exported filtered files and all restored files matched the source bytes.
 - Commit. This change.
+
+Where: product · agent
+Scope: product-only (CLI fixture generation and IDE releases)
+
+- Problem and cause. The fixture generator used the default transport and searched the old output location. IDE CI used a stale VSIX name and omitted shared inputs.
+- Fix. Generate text fixtures in an explicit output directory and find standalone artifacts under the workspace output directory. Watch shared inputs and use the current VSIX name in CI.
+- Verification. Two clean generations match. Workflow syntax passes actionlint. Existing reference differences remain tracked in the implementation plan.
+- Commit. Repair IDE fixture generation and artifact discovery.
+
+Where: product · agent
+Scope: product-only (package metadata and export manifests)
+
+- Problem and cause. IDE metadata included an email address. Export manifests from all three engines included the absolute workspace root.
+- Fix. Remove the packaged contact address and use the project directory name in portable manifests.
+- Verification. Archive scan, VS Code and engine tests, and the Python exporter suite passed.
+- Commit. Keep personal metadata out of IDE packages and export manifests.
+
+Where: product · agent
+Scope: product-only (VS Code panel layout)
+
+- Problem and cause. The Files container could shrink below its contents and overlap the controls beneath it.
+- Fix. Lay out the sections in document order and bound the scrollable file list.
+- Verification. Installed VSIX tested at 340 and 720 pixels with 83 files and all four expansion combinations. Selection persisted and the Export action produced a gzip package.
+- Commit. Prevent overlap between VS Code Files and Export options.
+
+Where: product · agent
+Scope: product-only (IDE scan snapshots)
+
+- Problem and cause. IDE scanners reopened files for classification or decoding. Kotlin assigned one permission mode to all files.
+- Fix. Calculate text, size, hash and binary classification from a single byte snapshot. Capture POSIX permission bits when the filesystem provides them.
+- Verification. TypeScript and Kotlin engine suites passed, including a POSIX executable-mode test.
+- Commit. Reuse byte snapshots in IDE scanners.
+
+Where: product · agent
+Scope: product-only (CLI and IDE restore)
+
+- Problem and cause. Kotlin restored one payload and skipped hash validation. Force restore could replace an existing directory before staging completed.
+- Fix. Verify all Kotlin payloads and restore recorded modes. Stage output before moving an existing destination aside in all three restore paths.
+- Verification. Kotlin hash rejection and multipart restore tests, TypeScript engine suite, and Python failed-stage regression passed.
+- Commit. Validate and stage gzip restores across hosts.
+
+Where: product · agent
+Scope: product-only (IntelliJ tool-window lifecycle)
+
+- Problem and cause. The project controller kept the panel reload callback for the full project lifetime.
+- Fix. Associate panel disposal with tool-window content and unsubscribe the callback when the panel is disposed.
+- Verification. IntelliJ plugin compilation and packaging passed. Panel recreation has yet to be tested in the IDE.
+- Commit. Dispose IntelliJ tool-window subscriptions with content.
+
+Where: product · agent
+Scope: product-only (CLI gzip split packing)
+
+- Problem and cause. The splitter produced an underfilled tail and extra payloads on compressible inputs.
+- Fix. Balance packed groups within the existing byte cap. Use gzip level 4 for split members, with one compression per member.
+- Verification. All eight split performance tests and the full Python suite passed.
+- Commit. Balance gzip split payloads within the size limit.
+
+Where: product · agent
+Scope: product-only (IDE export options)
+
+- Problem and cause. The panels exposed different option groups, and the Android Studio panel could put lower controls beyond the visible area.
+- Fix. Use the same task and file filters in both panels. Provide a real Advanced options button and a scrollable panel in Android Studio.
+- Verification. Local UI checks opened and closed the disclosures in both hosts. Android Studio reached and edited the bottom field via scrolling. VS Code's filename filter narrowed the 83-file workspace to 11 results.
+- Commit. Align IDE export controls and disclosures.
+
+Where: product · agent
+Scope: product-only (Android Studio gzip transport)
+
+- Problem and cause. Enabling split gzip set a manifest flag while the writer still produced a single payload.
+- Fix. Write capped gzip parts with reassembly metadata for files that span parts.
+- Verification. The Kotlin regression test produced multiple capped parts and restored identical bytes from an oversized file.
+- Commit. Honor split gzip in the JetBrains engine.
+
+Where: product · agent
+Scope: product-only (JetBrains publishing status)
+
+- Problem and cause. A missing publishing credential failed silently, and an HTTP redirect could count as an accepted upload.
+- Fix. Report the missing environment secret and require an HTTP success status.
+- Verification. actionlint passed. A local stub verified missing credentials, redirect rejection, and a successful upload response.
+- Commit. Require an accepted response for JetBrains uploads.

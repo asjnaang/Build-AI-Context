@@ -2,11 +2,10 @@
   "name": "baic",
   "displayName": "Build AI Context (baic)",
   "description": "Build AI Context (baic). Search baic or build-ai-context. The CLI and PyPI package stay build-ai-context. Export a workspace into AI-readable text bundles without Python.",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "publisher": "asjnaang",
   "author": {
-    "name": "asjnaang",
-    "email": "android12@duck.com"
+    "name": "Build AI Context"
   },
   "license": "MIT",
   "icon": "media/icon.png",

@@ -12,8 +12,10 @@ if [[ $# -ne 2 ]]; then
 fi
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-vsix="$repo_dir/ide/vscode/baic-0.1.0.vsix"
-zip="$repo_dir/ide/intellij/plugin/build/distributions/plugin-0.1.0.zip"
+vscode_version=$(node -p 'require(process.argv[1]).version' "$repo_dir/ide/vscode/package.json")
+vsix="$repo_dir/ide/vscode/baic-$vscode_version.vsix"
+jetbrains_version=$(sed -n 's/^version=//p' "$repo_dir/ide/intellij/gradle.properties")
+zip="$repo_dir/ide/intellij/plugin/build/distributions/plugin-$jetbrains_version.zip"
 code_bin=${CODE_BIN:-/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code}
 profile=$1
 android_config=$2
@@ -35,7 +37,7 @@ if [[ -d $plugin_dir ]]; then
 fi
 mkdir -p "$android_config/plugins"
 unzip -oq "$zip" -d "$android_config/plugins"
-[[ -f $plugin_dir/lib/plugin-0.1.0.jar ]] || {
+[[ -f $plugin_dir/lib/plugin-$jetbrains_version.jar ]] || {
   echo "Android Studio plugin jar was not installed." >&2
   exit 1
 }

@@ -1,30 +1,42 @@
 name: ide-hosts
 
+# Every PR builds and tests both IDE packages. A push to main that touches ide/
+# publishes each package whose version its store does not have yet; each
+# successful publish is recorded as a vscode-vX.Y.Z or jetbrains-vX.Y.Z tag.
 on:
   push:
+    branches: [main]
     paths:
       - "ide/**"
-      - "src/build_ai_context/constants.py"
-      - "tests/test_policy_lock.py"
       - ".github/workflows/ide-hosts.yml"
+      - ".github/scripts/release_state.py"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide-hosts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   policy-and-engine:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Install Python package and policy test dependency
         run: python -m pip install -e '.[dev]'
-      - name: Policy lock
-        run: PYTHONPATH=src python -m pytest tests/test_policy_lock.py -q
+      - name: Python CLI and policy tests
+        run: python -m pytest tests/ -q
       - name: TypeScript engine
         working-directory: ide/engine-ts
         run: npm ci && npm test
@@ -34,17 +46,26 @@ jobs:
       - name: Package VSIX (artifact only; do not publish)
         working-directory: ide/vscode
         run: npm run package
-      - uses: actions/upload-artifact@v4
+      - name: Validate VSIX
+        id: vsix
+        run: |
+          version=$(node -p 'require("./ide/vscode/package.json").version')
+          package="ide/vscode/baic-$version.vsix"
+          python3 ide/scripts/check-package.py "$package" "$version"
+          echo "path=$package" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vscode-vsix
-          path: ide/vscode/baic-*.vsix
+          path: ${{ steps.vsix.outputs.path }}
           if-no-files-found: error
 
   intellij-engine:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -55,8 +76,109 @@ jobs:
       - name: Package plugin zip (artifact only; do not publish)
         working-directory: ide/intellij
         run: ./gradlew :plugin:buildPlugin --no-daemon
-      - uses: actions/upload-artifact@v4
+      - name: Validate plugin ZIP
+        id: plugin
+        run: |
+          version=$(sed -n 's/^version=//p' ide/intellij/gradle.properties)
+          package="ide/intellij/plugin/build/distributions/plugin-$version.zip"
+          python3 ide/scripts/check-package.py "$package" "$version"
+          echo "path=$package" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: intellij-plugin-zip
-          path: ide/intellij/plugin/build/distributions/plugin-*.zip
+          path: ${{ steps.plugin.outputs.path }}
           if-no-files-found: error
+
+  decide:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      vscode: ${{ steps.vscode.outputs.publish }}
+      vscode_tag_only: ${{ steps.vscode.outputs.tag_only }}
+      vscode_version: ${{ steps.vscode.outputs.version }}
+      vscode_tag: ${{ steps.vscode.outputs.tag }}
+      jetbrains: ${{ steps.jetbrains.outputs.publish }}
+      jetbrains_tag_only: ${{ steps.jetbrains.outputs.tag_only }}
+      jetbrains_version: ${{ steps.jetbrains.outputs.version }}
+      jetbrains_tag: ${{ steps.jetbrains.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: vscode
+        run: python3 .github/scripts/release_state.py vscode
+      - id: jetbrains
+        run: python3 .github/scripts/release_state.py jetbrains
+
+  publish-vscode:
+    needs: [decide, policy-and-engine, intellij-engine]
+    if: needs.decide.outputs.vscode == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: vscode-marketplace
+      url: https://marketplace.visualstudio.com/items?itemName=asjnaang.baic
+    permissions:
+      id-token: write # Marketplace Trusted Publishing; no stored token
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vscode-vsix
+      - name: Publish the tested VSIX
+        env:
+          VERSION: ${{ needs.decide.outputs.vscode_version }}
+        run: npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce publish --oidc --skip-duplicate --packagePath "baic-$VERSION.vsix"
+
+  publish-jetbrains:
+    needs: [decide, policy-and-engine, intellij-engine]
+    if: needs.decide.outputs.jetbrains == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: jetbrains-marketplace
+      url: https://plugins.jetbrains.com/plugin/36665-build-ai-context
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intellij-plugin-zip
+      - name: Submit the tested ZIP to the stable channel
+        env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+          VERSION: ${{ needs.decide.outputs.jetbrains_version }}
+        run: |
+          if [[ -z "$JETBRAINS_MARKETPLACE_TOKEN" ]]; then
+            echo "::error::Set JETBRAINS_MARKETPLACE_TOKEN in the jetbrains-marketplace environment."
+            exit 1
+          fi
+          status=$(printf 'Authorization: Bearer %s\n' "$JETBRAINS_MARKETPLACE_TOKEN" \
+            | curl --silent --show-error --output response.txt --write-out '%{http_code}' \
+              --header @- \
+              --form-string xmlId=com.asjnaang.buildaicontext \
+              --form "file=@plugin-$VERSION.zip" \
+              https://plugins.jetbrains.com/api/updates/upload)
+          if [[ "$status" != 2[0-9][0-9] ]]; then
+            echo "::error::JetBrains Marketplace returned HTTP $status: $(head -c 500 response.txt)"
+            exit 1
+          fi
+
+  tag-ide:
+    needs: [decide, publish-vscode, publish-jetbrains]
+    if: >-
+      always() && needs.decide.result == 'success' && (
+        needs.publish-vscode.result == 'success' || needs.decide.outputs.vscode_tag_only == 'true' ||
+        needs.publish-jetbrains.result == 'success' || needs.decide.outputs.jetbrains_tag_only == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Record each published version as a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VSCODE: ${{ (needs.publish-vscode.result == 'success' || needs.decide.outputs.vscode_tag_only == 'true') && needs.decide.outputs.vscode_tag || '' }}
+          JETBRAINS: ${{ (needs.publish-jetbrains.result == 'success' || needs.decide.outputs.jetbrains_tag_only == 'true') && needs.decide.outputs.jetbrains_tag || '' }}
+        run: |
+          for tag in $VSCODE $JETBRAINS; do
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+            echo "Tagged $tag at $GITHUB_SHA"
+          done

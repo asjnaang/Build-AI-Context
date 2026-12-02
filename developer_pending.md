@@ -2,6 +2,30 @@
 
 The VS Code extension and Android Studio plugin run without Python. The current `0.1.0` packages are local builds of `feat/ide-plugins` until the marketplace listings go live. Visual Studio Marketplace hosts the **VS Code** listing. These packages do not target the full Visual Studio IDE.
 
+## Automated releases
+
+Releases run when changes reach `main`. Bump a version to release it; nothing else is needed.
+
+| Package | Bump | Workflow | Record of a release |
+| --- | --- | --- | --- |
+| PyPI `build-ai-context` | `version` in `pyproject.toml` | `python-publish.yml` | tag `X.Y.Z` and a GitHub release |
+| VS Code `asjnaang.baic` | `version` in `ide/vscode/package.json` | `ide-hosts.yml` | tag `vscode-vX.Y.Z` |
+| JetBrains `com.asjnaang.buildaicontext` | `version` in `ide/intellij/gradle.properties` | `ide-hosts.yml` | tag `jetbrains-vX.Y.Z` |
+
+- `python-publish.yml` runs only when `pyproject.toml` changes. A version already on PyPI is skipped. A `.devN` version is never published. A version lower than the newest on PyPI fails the run.
+- `ide-hosts.yml` builds and tests both IDE packages on every pull request. On `main` it publishes only when `ide/` changed, and only versions whose tag is missing. JetBrains updates go to the stable channel and may wait for moderation.
+- A version that was uploaded by hand is tagged and not uploaded again.
+- A failed publish job leaves no tag. Rerun the failed jobs from the same workflow run.
+
+Credentials: PyPI and the Visual Studio Marketplace use Trusted Publishing, so the repository stores no token for them. JetBrains has no Trusted Publishing, so `JETBRAINS_MARKETPLACE_TOKEN` is a secret of the `jetbrains-marketplace` environment. The `pypi`, `vscode-marketplace` and `jetbrains-marketplace` environments accept deployments from `main` only.
+
+One-time Trusted Publishing settings, both for repository `asjnaang/Build-AI-Context`:
+
+- PyPI: workflow `python-publish.yml`, environment `pypi`.
+- Visual Studio Marketplace: workflow `ide-hosts.yml`, environment `vscode-marketplace`.
+
+See the [VS Code trusted publishing instructions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) and [JetBrains upload API](https://plugins.jetbrains.com/docs/marketplace/plugin-upload.html).
+
 Human publish (accounts, agreements, first JetBrains upload):
 
 ```bash

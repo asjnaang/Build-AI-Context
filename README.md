@@ -45,13 +45,20 @@ baic . --non-interactive --categories python typescript
 pip install build-ai-context
 ```
 
-Or for development:
+For development, install the checkout in a project virtual environment:
 
 ```bash
 git clone https://github.com/asjnaang/build-ai-context
 cd build-ai-context
-pip install -e .
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/baic --version
 ```
+
+Use `.venv/bin/baic` directly or activate the environment with
+`source .venv/bin/activate` so the shell selects this checkout's command.
+If a Python upgrade leaves an existing virtual environment unable to start,
+create a fresh one in a new directory with the current interpreter.
 
 ## Interactive Mode (5 Ways to Select Files)
 

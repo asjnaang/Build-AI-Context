@@ -171,44 +171,53 @@ def restore_export(source: Path, output: Path | None = None, force: bool = False
             restored[name] = data
 
     if output is None:
-        project_name = Path(str(manifest.get("project_root") or "")).name
+        project_name = Path(str(manifest.get("project_root") or "").replace("\\", "/")).name
         if not project_name or project_name in (".", ".."):
             raise RestoreError(
                 "Manifest project_root has no usable project name; pass --restore-output"
             )
-        destination = (Path.cwd() / project_name).resolve()
+        requested = Path.cwd() / project_name
     else:
-        destination = output.expanduser().resolve()
+        requested = output.expanduser().absolute()
+    if requested.is_symlink():
+        raise RestoreError("Restore destination cannot be a symbolic link")
+    destination = requested.resolve()
     source_directory = manifest_path.parent.resolve()
-    if destination == source_directory:
-        raise RestoreError(
-            "Restore output cannot be the export source directory; omit --restore-output "
-            "to use the PROJECT_NAME default or choose another directory"
-        )
-    if destination.exists():
-        if not force:
-            if any(destination.iterdir()) if destination.is_dir() else True:
-                raise RestoreError(f"Output is not empty; use --restore-force: {destination}")
-        elif destination.is_dir():
-            shutil.rmtree(destination)
-        else:
-            destination.unlink()
+    if destination == source_directory or destination in source_directory.parents:
+        raise RestoreError("Restore destination overlaps the export source")
+
     destination.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.restore-", dir=destination.parent))
+    work = Path(tempfile.mkdtemp(prefix=f".{destination.name}.restore-", dir=destination.parent))
+    stage = work / "files"
+    backup = work / "previous"
+    committed = False
     try:
+        stage.mkdir()
         for name, data in restored.items():
             target = stage.joinpath(*_safe_path(name).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-            target.chmod(modes.get(name, 0o644) & 0o777)
-        for name, data in restored.items():
-            target = stage.joinpath(*_safe_path(name).parts)
             if target.read_bytes() != data:
                 raise RestoreError(f"Restored file verification failed: {name}")
+            target.chmod(modes.get(name, 0o644) & 0o777)
+        if destination.is_symlink():
+            raise RestoreError("Restore destination cannot be a symbolic link")
         if destination.exists():
-            destination.rmdir()
-        stage.replace(destination)
+            occupied = not destination.is_dir() or any(destination.iterdir())
+            if not force and occupied:
+                raise RestoreError(f"Output is not empty; use --restore-force: {destination}")
+            destination.rename(backup)
+        try:
+            stage.rename(destination)
+            committed = True
+        except OSError:
+            if backup.exists():
+                try:
+                    backup.rename(destination)
+                except OSError as rollback:
+                    raise RestoreError(f"Previous files are at {backup}") from rollback
+            raise
     finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        if committed or not backup.exists():
+            shutil.rmtree(work)
     return destination, len(restored)

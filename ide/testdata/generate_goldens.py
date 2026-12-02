@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / "ide" / "testdata" / "workspaces" / "small-py"
 GOLDEN = ROOT / "ide" / "testdata" / "golden" / "small-py"
 
-TIMESTAMP_RE = re.compile(r"\d{8}T\d{6}Z")
+TIMESTAMP_RE = re.compile(r"\d{8}T\d{6}(?:Z|[+-]\d{4})?")
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:\+00:00|Z)")
 
 
@@ -45,27 +45,11 @@ def main() -> int:
         tmp_path = Path(tmp)
         dest = tmp_path / "small-py"
         shutil.copytree(WORKSPACE, dest, ignore=shutil.ignore_patterns(".DS_Store"))
-        old_cwd = Path.cwd()
-        import os
-
-        os.chdir(tmp_path)
-        try:
-            code = _run_cli([str(dest), "--all"])
-        finally:
-            os.chdir(old_cwd)
+        export_dir = tmp_path / "export"
+        code = _run_cli([str(dest), "--all", "--transport", "text", "--output-dir", str(export_dir)])
         if code != 0:
             print(f"export failed: {code}", file=sys.stderr)
             return code
-
-        export_dirs = sorted(tmp_path.glob("exported_sources_small-py_*"))
-        if not export_dirs:
-            export_dirs = sorted(dest.glob("exported_sources_small-py_*"))
-        if not export_dirs:
-            export_dirs = sorted(Path.cwd().glob("exported_sources_small-py_*"))
-        if not export_dirs:
-            print("no export directory found", file=sys.stderr)
-            return 1
-        export_dir = export_dirs[-1]
 
         for path in sorted(export_dir.iterdir()):
             if path.is_file():
@@ -74,6 +58,8 @@ def main() -> int:
                 out.write_text(_normalize(path.read_text(encoding="utf-8"), dest), encoding="utf-8")
                 if stable.endswith("_bundle_001_TIMESTAMP.txt"):
                     (GOLDEN / "bundle.txt").write_text(out.read_text(encoding="utf-8"), encoding="utf-8")
+                if stable == "baic_prompt.md":
+                    out.rename(GOLDEN / "prompt.md")
                 if "_manifest_" in stable:
                     (GOLDEN / "manifest.json").write_text(out.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -90,21 +76,21 @@ def main() -> int:
             print(f"graph json failed: {code}", file=sys.stderr)
             return code
 
-        for path in dest.glob("*_file_tree_*.txt"):
+        for path in (dest / ".gen_files").glob("*_file_tree_*.txt"):
             (GOLDEN / "filetree.txt").write_text(
                 _normalize(path.read_text(encoding="utf-8"), dest), encoding="utf-8"
             )
-        for path in dest.glob("*_code_graph_*.txt"):
+        for path in (dest / ".gen_files").glob("*_code_graph_*.txt"):
             (GOLDEN / "graph.txt").write_text(
                 _normalize(path.read_text(encoding="utf-8"), dest), encoding="utf-8"
             )
-        for path in dest.glob("*_code_graph_*.json"):
+        for path in (dest / ".gen_files").glob("*_code_graph_*.json"):
             (GOLDEN / "graph.json").write_text(
                 _normalize(path.read_text(encoding="utf-8"), dest), encoding="utf-8"
             )
 
         index = {
-            "files": sorted(p.name for p in GOLDEN.iterdir() if p.is_file()),
+            "files": sorted(p.name for p in GOLDEN.iterdir() if p.is_file() and p.name != "index.json"),
         }
         (GOLDEN / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 

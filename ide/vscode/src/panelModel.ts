@@ -10,6 +10,7 @@ import {
 
 export type PanelSettings = {
   transport: string;
+  task: string;
   forceBundle: boolean;
   forceIgnored: boolean;
   split: boolean;
@@ -35,12 +36,14 @@ export type PanelSnapshot = {
   selectedCount: number;
   oversizedCount: number;
   transport: string;
+  task: string;
   transportLabel: string;
   selectAllChecked: boolean;
   selectAllMixed: boolean;
   files: FileTreeEntry[];
   categories: PanelCategory[];
   keywords: string;
+  filename: string;
   paths: string;
   forceBundle: boolean;
   forceIgnored: boolean;
@@ -99,12 +102,14 @@ export function panelSnapshot(
     selectedCount: selected.length,
     oversizedCount: oversized.length,
     transport,
+    task: settings.task,
     transportLabel: transport === "tar-gz" ? "gzip" : "text",
     selectAllChecked: results.length > 0 && checkedCount === results.length,
     selectAllMixed: checkedCount > 0 && checkedCount < results.length,
     files: visibleFileTree(state),
     categories,
     keywords: state.filters.keywords.join(" "),
+    filename: state.filters.nameFilters.join(", "),
     paths: state.filters.paths.join(", "),
     forceBundle: settings.forceBundle,
     forceIgnored: settings.forceIgnored,
@@ -180,14 +185,15 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
 <section data-section="actions" class="actions"><button type="button" class="link" id="refresh">Refresh</button><button type="button" class="link" id="restore">Restore gzip</button></section>
 <details data-section="options" id="options"><summary>Export options</summary>
   <div class="option"><label for="transport">Package</label><select id="transport"><option value="tar-gz"${snapshot.transport === "tar-gz" ? " selected" : ""}>gzip</option><option value="text"${snapshot.transport === "text" ? " selected" : ""}>text</option></select></div>
+  <div class="option"><label for="task">Task</label><input id="task" value="${attr(snapshot.task)}" /></div>
   <div class="option categories"><span>Categories</span><div class="chips">${categories}</div></div>
-  <div class="field-label">Content keywords and paths</div>
-  <input id="keywords" aria-label="Content keywords" placeholder="Keywords" value="${attr(snapshot.keywords)}" />
-  <input id="paths" aria-label="Explicit paths" placeholder="Paths" value="${attr(snapshot.paths)}" />
+  <div class="option"><label for="keywords">Keywords</label><input id="keywords" value="${attr(snapshot.keywords)}" /></div>
+  <div class="option"><label for="filename">Filename</label><input id="filename" value="${attr(snapshot.filename)}" /></div>
+  <div class="option"><label for="paths">Paths</label><input id="paths" value="${attr(snapshot.paths)}" /></div>
   <details class="advanced" id="advanced"><summary>Advanced options</summary>
     <label class="chip"><input type="checkbox" id="forceBundle" ${snapshot.forceBundle ? "checked" : ""}/> Include large files</label>
     <label class="chip"><input type="checkbox" id="forceIgnored" ${snapshot.forceIgnored ? "checked" : ""}/> Include ignored paths</label>
-    <label class="chip"><input type="checkbox" id="split" ${snapshot.split ? "checked" : ""}/> Split gzip</label>
+    <label class="chip"><input type="checkbox" id="split" ${snapshot.split ? "checked" : ""}/> Split gzip payloads</label>
     <input id="excludePaths" aria-label="Exclude paths" placeholder="Exclude paths" value="${attr(snapshot.excludePaths)}" />
     <input id="extraFormats" aria-label="Extra formats" placeholder="Extra formats (.sqlite3)" value="${attr(snapshot.extraFormats)}" />
   </details>
