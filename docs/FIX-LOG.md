@@ -45,3 +45,11 @@ Scope: developer-tooling-only (VS Code and Android Studio export panels)
 - Fix. Keep tree position and disclosure state during updates, collapse export options, and show in-panel progress and result actions in both IDEs.
 - Verification. VS Code host and engine tests, Kotlin engine tests, and both packages. The installed VSIX exported filtered files and all restored files matched the source bytes.
 - Commit. This change.
+
+Where: product · agent
+Scope: product-only (CLI fixture generation and IDE releases)
+
+- Problem and cause. The fixture generator used the default transport and searched the old output location. IDE CI used a stale VSIX name and omitted shared inputs.
+- Fix. Generate text fixtures in an explicit output directory and find standalone artifacts under the workspace output directory. Watch shared inputs and use the current VSIX name in CI.
+- Verification. Two clean generations match. Workflow syntax passes actionlint. Existing reference differences remain tracked in the implementation plan.
+- Commit. Repair IDE fixture generation and artifact discovery.
