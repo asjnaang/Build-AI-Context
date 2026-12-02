@@ -1,3 +1,11 @@
+Where: product · agent
+Scope: all-users (CLI `--tree` and `--graph`)
+
+- Problem and cause. `baic --tree` and `baic --graph` always wrote into the project's `.gen_files/` and ignored `--output-dir`, unlike a full export.
+- Fix. Both quick artifacts write to `--output-dir` when it is given, and to `.gen_files/` otherwise.
+- Verification. New CLI test `test_tree_and_graph_honor_output_dir` failed before the fix. Full suite on Python 3.9 and 3.12: 341 passed, 1 skipped. On a Now in Android copy, `--tree --graph --output-dir` wrote both files there and created no `.gen_files/`.
+- Commit. This change.
+
 Where: developer-tooling · agent
 Scope: developer-tooling-only (Python and IDE publication surfaces)
 
