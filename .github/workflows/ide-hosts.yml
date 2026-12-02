@@ -4,7 +4,9 @@ on:
   push:
     paths:
       - "ide/**"
-      - "src/build_ai_context/constants.py"
+      - "src/**"
+      - "prompts/**"
+      - "pyproject.toml"
       - "tests/test_policy_lock.py"
       - ".github/workflows/ide-hosts.yml"
   pull_request:
@@ -37,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
-          path: ide/vscode/build-ai-context-*.vsix
+          path: ide/vscode/baic-*.vsix
           if-no-files-found: error
 
   intellij-engine:
