@@ -1,64 +1,121 @@
-name: Upload Python Package
+name: python-publish
 
+# Publishes to PyPI when a push to main carries a pyproject.toml version that
+# PyPI does not have yet. Dev builds (X.Y.Z.devN) are never published.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "pyproject.toml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: python-publish
+  cancel-in-progress: false
+
 jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.state.outputs.publish }}
+      tag_only: ${{ steps.state.outputs.tag_only }}
+      version: ${{ steps.state.outputs.version }}
+      tag: ${{ steps.state.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install packaging==25.0
+      - id: state
+        run: python .github/scripts/release_state.py pypi
+
   test:
+    needs: decide
+    if: needs.decide.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.x"
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install pytest
-      - name: Run tests
-        run: python -m pytest tests/ -q
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install -e '.[dev]'
+      - run: python -m pytest tests/ -q
 
-  release-build:
+  build:
+    needs: [decide, test]
     runs-on: ubuntu-latest
-    needs: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.x"
-      - name: Build release distributions
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build==1.6.1 twine==7.0.0
+      - run: python -m build
+      - name: Check metadata and version
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
-          python -m pip install --upgrade pip
-          pip install build
-          python -m build
-      - name: Upload distributions
-        uses: actions/upload-artifact@v4
+          python -m twine check --strict dist/*
+          test -f "dist/build_ai_context-$VERSION.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-dists
+          name: python-dists
           path: dist/
+          if-no-files-found: error
 
-  pypi-publish:
+  publish:
+    needs: [decide, build]
     runs-on: ubuntu-latest
-    needs: release-build
-    permissions:
-      id-token: write
     environment:
       name: pypi
-      url: https://pypi.org/project/build-ai-context/
+      url: https://pypi.org/project/build-ai-context/${{ needs.decide.outputs.version }}/
+    permissions:
+      id-token: write # PyPI Trusted Publishing; no stored token
     steps:
-      - name: Retrieve release distributions
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dists
+          name: python-dists
           path: dist/
-      - name: Publish release distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  release:
+    needs: [decide, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          packages-dir: dist/
-          username: __token__
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          name: python-dists
+          path: dist/
+      - name: Tag and create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+  tag-existing:
+    needs: decide
+    if: needs.decide.outputs.tag_only == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Record a version that was uploaded outside this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.decide.outputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"

@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (PyPI, VS Code and JetBrains release workflows)
+
+- Problem and cause. Every PyPI release run since 1.0.10 failed with `400 File already exists`: each version was uploaded by hand before the GitHub release triggered the workflow, which also authenticated with a long-lived API token. IDE packages published only from a manually pushed `ide-v*` tag.
+- Fix. Both workflows run on pushes to `main`. `.github/scripts/release_state.py` publishes a version only when its release tag is missing and the store does not list it; a version the store already has is only tagged. PyPI publishes only when `pyproject.toml` changes, never for `.devN`, and fails for a version lower than the newest on PyPI. IDE packages publish only when `ide/` changes. PyPI and VS Code use Trusted Publishing; JetBrains keeps its token in a `main`-only environment. Actions are pinned to commit SHAs and Dependabot updates them.
+- Verification. `release_state.py` against the live stores: VS Code and JetBrains 0.1.2 → publish; PyPI 1.0.21 → publish, 1.0.20 → tag only, 1.0.19 → error, 1.0.22.dev1 → skip. actionlint and zizmor report no findings. Local build plus `twine check --strict` pass for 1.0.21.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: all-users (Python 3.9, which `requires-python` allows)
 
 - Problem and cause. `icons.py` used a `str | None` annotation evaluated at import time, and `.gitignore` updates called `Path.write_text(newline=...)`, which arrived in Python 3.10. On 3.9 the test suite could not collect, and `.gitignore` updates raised `TypeError`.
