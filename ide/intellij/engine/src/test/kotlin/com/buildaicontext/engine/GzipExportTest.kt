@@ -94,6 +94,31 @@ class GzipExportTest {
     }
 
     @Test
+    fun splitExportReassemblesAnOversizedFile(@TempDir root: Path) {
+        val data = kotlin.random.Random(17).nextBytes(7000)
+        val source = GzipSource("fixture.bin", "config_docs", data.size.toLong(),
+            sha256OfBytes(data), data, 420, "base64")
+        val out = Files.createDirectory(root.resolve("export"))
+        val result = writeGzipExport(out, "workspace", "test", listOf(source),
+            split = true, payloadLimit = 4096)
+        assertTrue(result.payloadPaths.size > 1)
+        assertTrue(result.payloadPaths.all { Files.size(Path.of(it)) <= 4096 })
+
+        val manifest = out.resolve("workspace_manifest_test.json")
+        Files.writeString(manifest, Json.stringify(mapOf(
+            "archive_entries" to result.archiveEntries,
+            "transport" to mapOf(
+                "format" to "tar+gzip+base64",
+                "payloads" to result.payloadRecords,
+                "reassembly" to result.reassembly,
+            ),
+        )))
+        val (dest, count) = restoreExport(manifest, root.resolve("restored"))
+        assertEquals(1, count)
+        assertTrue(Files.readAllBytes(dest.resolve("fixture.bin")).contentEquals(data))
+    }
+
+    @Test
     fun forceIgnoredPathsIncludesGitignoredFile() {
         val dir = Files.createTempDirectory("baic-kt-force-")
         Files.writeString(dir.resolve("keep.py"), "print(0)\n")

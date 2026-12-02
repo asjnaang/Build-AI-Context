@@ -27,6 +27,7 @@ data class GzipWriteResult(
     val payloadRecords: List<Map<String, Any?>>,
     val archiveEntries: List<Map<String, Any?>>,
     val logicalPaths: List<String>,
+    val reassembly: List<Map<String, Any?>>,
 )
 
 private const val BLOCK = 512
@@ -152,46 +153,97 @@ fun writeGzipExport(
     folderName: String,
     timestamp: String,
     sources: List<GzipSource>,
+    split: Boolean = false,
+    payloadLimit: Int = 19_900_000,
+    isCanceled: (() -> Boolean)? = null,
 ): GzipWriteResult {
     val ordered = sources.sortedBy { it.relPath }
-    val archiveBytes = gzipBytes(packUstar(ordered))
-    val archiveName = "${folderName}_context_${timestamp}.tar.gz"
-    val payloadName = "${folderName}_payload_${timestamp}.txt"
-    val (payload, body) = encodePayload(archiveName, archiveBytes)
-    val payloadPath = outputDir.resolve(payloadName)
-    Files.write(payloadPath, payload)
-    val record = linkedMapOf<String, Any?>(
-        "part" to 1,
-        "part_count" to 1,
-        "payload" to payloadName,
-        "payload_size_bytes" to payload.size,
-        "payload_sha256" to sha256(payload),
-        "base64_body_size_bytes" to body.size,
-        "base64_body_sha256" to sha256(body),
-        "archive_name" to archiveName,
-        "archive_size_bytes" to archiveBytes.size,
-        "archive_sha256" to sha256(archiveBytes),
-        "entries" to ordered.map { it.relPath },
-    )
-    val entries = ordered.map { source ->
-        linkedMapOf<String, Any?>(
-            "path" to source.relPath,
-            "category" to source.category,
-            "content_kind" to if (source.encoding == "text") "text" else "binary",
-            "source_format" to if (source.relPath.lowercase().endsWith(".gz")) "gzip" else null,
-            "transport_encoding" to "identity",
-            "size_bytes" to source.sizeBytes,
-            "sha256" to source.sha256,
-            "mode" to source.mode,
-            "payload_part" to 1,
-        )
+    val reassembly = mutableListOf<Map<String, Any?>>()
+    val parts = mutableListOf<Pair<List<GzipSource>, ByteArray>>()
+    val usedNames = ordered.mapTo(mutableSetOf()) { it.relPath }
+    val probe = "${folderName}_context_part_9999999999_of_9999999999_${timestamp}.tar.gz"
+
+    fun collect(group: List<GzipSource>) {
+        if (isCanceled?.invoke() == true) throw EngineCanceled()
+        val archive = gzipBytes(packUstar(group))
+        if (!split || encodePayload(probe, archive).first.size <= payloadLimit) {
+            parts.add(group to archive)
+            return
+        }
+        if (group.size > 1) {
+            val middle = group.size / 2
+            collect(group.subList(0, middle))
+            collect(group.subList(middle, group.size))
+            return
+        }
+        val source = group.single()
+        val chunkSize = payloadLimit / 4
+        if (chunkSize < 1 || source.data.size <= chunkSize) {
+            throw IllegalArgumentException("File cannot fit in a gzip payload: ${source.relPath}")
+        }
+        val key = sha256(source.relPath.toByteArray(Charsets.UTF_8))
+        val pieces = source.data.indices.step(chunkSize).mapIndexed { index, offset ->
+            var name = ".baic-file-parts/$key/$index.part"
+            while (!usedNames.add(name)) name += ".part"
+            val bytes = source.data.copyOfRange(offset, minOf(offset + chunkSize, source.data.size))
+            source.copy(relPath = name, sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes), data = bytes)
+        }
+        reassembly.add(mapOf(
+            "path" to source.relPath, "size_bytes" to source.sizeBytes, "sha256" to source.sha256,
+            "mode" to source.mode, "members" to pieces.map { it.relPath },
+        ))
+        collect(pieces)
     }
-    return GzipWriteResult(
-        payloadPaths = listOf(payloadPath.toString()),
-        payloadRecords = listOf(record),
-        archiveEntries = entries,
-        logicalPaths = ordered.map { it.relPath },
-    )
+
+    // Limit the amount of raw data passed to an individual compression call.
+    if (split && ordered.size > 1 && ordered.sumOf { it.sizeBytes } > payloadLimit * 4L) {
+        var start = 0
+        var bytes = 0L
+        for ((index, source) in ordered.withIndex()) {
+            if (index > start && bytes + source.sizeBytes > payloadLimit * 4L) {
+                collect(ordered.subList(start, index))
+                start = index
+                bytes = 0
+            }
+            bytes += source.sizeBytes
+        }
+        collect(ordered.subList(start, ordered.size))
+    } else {
+        collect(ordered)
+    }
+    val paths = mutableListOf<String>()
+    val records = mutableListOf<Map<String, Any?>>()
+    val entries = mutableListOf<Map<String, Any?>>()
+    for ((index, part) in parts.withIndex()) {
+        if (isCanceled?.invoke() == true) throw EngineCanceled()
+        val (files, archive) = part
+        val number = index + 1
+        val suffix = if (parts.size == 1) "" else
+            "_part_${number.toString().padStart(3, '0')}_of_${parts.size.toString().padStart(3, '0')}"
+        val archiveName = "${folderName}_context${suffix}_${timestamp}.tar.gz"
+        val path = outputDir.resolve("${folderName}_payload${suffix}_${timestamp}.txt")
+        val (payload, body) = encodePayload(archiveName, archive)
+        check(!split || payload.size <= payloadLimit)
+        Files.write(path, payload)
+        paths.add(path.toString())
+        records.add(linkedMapOf(
+            "part" to number, "part_count" to parts.size, "payload" to path.fileName.toString(),
+            "payload_size_bytes" to payload.size, "payload_sha256" to sha256(payload),
+            "base64_body_size_bytes" to body.size, "base64_body_sha256" to sha256(body),
+            "archive_name" to archiveName, "archive_size_bytes" to archive.size,
+            "archive_sha256" to sha256(archive), "entries" to files.map { it.relPath },
+        ))
+        entries.addAll(files.map { source ->
+            linkedMapOf(
+                "path" to source.relPath, "category" to source.category,
+                "content_kind" to if (source.encoding == "text") "text" else "binary",
+                "source_format" to if (source.relPath.lowercase().endsWith(".gz")) "gzip" else null,
+                "transport_encoding" to "identity", "size_bytes" to source.sizeBytes,
+                "sha256" to source.sha256, "mode" to source.mode, "payload_part" to number,
+            )
+        })
+    }
+    return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly)
 }
 
 fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path, Int> {
