@@ -38,7 +38,7 @@ fun loadPromptMd(transport: String = "text", task: String? = null): String {
     }
     var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath()
     while (true) {
-        val candidate = dir.resolve("ide/engine-ts/$name")
+        val candidate = dir.resolve("prompts").resolve(name)
         if (Files.isRegularFile(candidate)) return applyTask(Files.readString(candidate), task)
         dir = dir.parent ?: break
     }

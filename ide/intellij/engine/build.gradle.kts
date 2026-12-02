@@ -28,7 +28,7 @@ tasks.processResources {
     from(rootProject.projectDir.resolve("../policy")) {
         include("policy.json")
     }
-    from(rootProject.projectDir.resolve("../engine-ts")) {
+    from(rootProject.projectDir.resolve("../../prompts")) {
         include("baic_prompt_text.md")
         include("baic_prompt_gzip.md")
     }
