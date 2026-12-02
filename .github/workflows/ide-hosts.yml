@@ -9,7 +9,7 @@ on:
       - "src/**"
       - "prompts/**"
       - "pyproject.toml"
-      - "tests/test_policy_lock.py"
+      - "tests/**"
       - ".github/workflows/ide-hosts.yml"
   pull_request:
   workflow_dispatch:
@@ -30,8 +30,8 @@ jobs:
           node-version: "22"
       - name: Install Python package and policy test dependency
         run: python -m pip install -e '.[dev]'
-      - name: Policy lock
-        run: PYTHONPATH=src python -m pytest tests/test_policy_lock.py -q
+      - name: Python CLI and policy tests
+        run: python -m pytest tests/ -q
       - name: TypeScript engine
         working-directory: ide/engine-ts
         run: npm ci && npm test
