@@ -20,11 +20,13 @@ wheels/
 .installed.cfg
 *.egg
 .env
+native/target/
 
 
 node_modules/
-IntelliJ/
-Vscode/
+/IntelliJ/
+/Vscode/
+ide/.publish.env
 
 # Virtual environments
 .venv/
@@ -35,8 +37,9 @@ env/
 **/.env
 
 # IDE
-.idea/
-.vscode/
+/.idea/
+/.vscode/
+node_modules/
 *.swp
 *.swo
 *~

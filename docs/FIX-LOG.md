@@ -1,0 +1,47 @@
+Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio tool-window titles)
+
+- Problem and cause. The open panel in both IDEs was titled AI Context.
+- Fix. The activity-bar view and the IntelliJ tool window are titled Build AI Context. Marketplace listings stay Build AI Context (baic) so search still finds baic and build-ai-context.
+- Verification. VS Code host tests. Android Studio plugin build includes the tool window id.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code extension id)
+
+- Problem and cause. The Visual Studio Marketplace already has an extension named `build-ai-context`, owned by another publisher, so this package could not be uploaded under that name.
+- Fix. The VS Code extension id is `baic` (`asjnaang.baic`). Both IDE listing titles are `Build AI Context (baic)`. Descriptions and the VS Code keywords include `baic` and `build-ai-context`. The CLI and PyPI package stay `build-ai-context`.
+- Verification. VS Code host tests and a packaged VSIX whose manifest name is `baic` and whose display name is `Build AI Context (baic)`. Android Studio plugin build.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio export panels)
+
+- Problem and cause. The Android Studio export control was a flat full-width field, the format row and status lines were clipped to one locked height, and the file list could not be collapsed the way export options can.
+- Fix. Both panels use the same stack: search, format, status, a filled Export button, select-all, a collapsible Files section, then collapsible export options. The Android Studio header sizes each row to its text, and the format menu stays inside the row.
+- Verification. VS Code panel tests. Android Studio plugin compile.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: developer-tooling-only (CLI and both IDE export packages)
+
+- Problem and cause. `baic_prompt_gzip.md` and `baic_prompt_text.md` were copied into the Python package and `ide/engine-ts`. A prompt edit had to be repeated, and an older `prompt.md` was still sitting beside the copies.
+- Fix. The templates live only in `prompts/`. The CLI resolves that directory in a checkout and ships the same bytes in the wheel. VS Code compile and the IntelliJ engine copy them into package resources. Installed hosts still do not read the repo at runtime.
+- Verification. Prompt path test, Python export tests, TypeScript engine tests (28), VS Code host tests (17), and a clean Kotlin engine test run. A temp project gzip export, text export, restore, `--tree`, and `--graph` matched the shared templates. Two split-performance tests still fail on the parent commit.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio export engines)
+
+- Problem and cause. IDE exports wrote `exported_sources_*` at the project root and appended the old gitignore patterns. The CLI writes under `.gen_files` and ignores that folder, so Reveal opened the wrong place.
+- Fix. Both in-process engines use the CLI output directory and the CLI `.gitignore` update. Reveal opens the directory the engine returns. A set output folder still overrides the default.
+- Verification. TypeScript engine tests (28) and Kotlin engine tests. A temp project exported by the CLI and the TypeScript engine both landed in `.gen_files/exported_sources_{project}_{timestamp}`, kept `*.pyc`, and replaced the legacy ignore lines with one `.gen_files/**` rule.
+- Commit. This change.
+
+Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio export panels)
+
+- Problem and cause. Panel updates could reset the VS Code file tree position, and export controls crowded the file browser.
+- Fix. Keep tree position and disclosure state during updates, collapse export options, and show in-panel progress and result actions in both IDEs.
+- Verification. VS Code host and engine tests, Kotlin engine tests, and both packages. The installed VSIX exported filtered files and all restored files matched the source bytes.
+- Commit. This change.

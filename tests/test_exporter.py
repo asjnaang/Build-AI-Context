@@ -453,6 +453,20 @@ def test_prompt_helpers_select_transport_content_with_one_output_name(tmp_path, 
     assert writing.prompt_output_name_for_transport("tar-gz") == "baic_prompt.md"
 
 
+def test_prompt_templates_resolve_to_the_shared_prompts_directory():
+    from build_ai_context import writing
+
+    root = Path(__file__).resolve().parents[1]
+    for transport, name in (("text", "baic_prompt_text.md"), ("tar-gz", "baic_prompt_gzip.md")):
+        canonical = root / "prompts" / name
+        resolved = writing.prompt_path_for_transport(transport)
+        assert resolved == canonical
+        assert writing.get_baic_prompt_md_content(transport=transport) == canonical.read_text(encoding="utf-8")
+        assert not (root / "src" / "build_ai_context" / name).exists()
+        assert not (root / "ide" / "engine-ts" / name).exists()
+    assert not (root / "ide" / "engine-ts" / "prompt.md").exists()
+
+
 def test_large_pdf_in_tar_gz_is_preserved_and_reported(tmp_path, capsys):
     """Compressed transport reports PDFs over 15 MiB and preserves exact bytes."""
     import base64
@@ -737,10 +751,10 @@ def test_tar_gz_split_creates_bounded_independent_payloads(tmp_path):
     )
 
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["schema_version"] == 4
+    assert manifest["schema_version"] == 5
     assert manifest["transport"]["split"] is True
-    assert manifest["payload_count"] == 2
-    restored = {}
+    assert manifest["payload_count"] == len(manifest["transport"]["payloads"])
+    members = {}
     for expected_part, record in enumerate(manifest["transport"]["payloads"], start=1):
         assert record["part"] == expected_part
         payload = (output / record["payload"]).read_bytes()
@@ -749,7 +763,11 @@ def test_tar_gz_split_creates_bounded_independent_payloads(tmp_path):
         archive_bytes = base64.b64decode(b"".join(body.split()), validate=True)
         with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
             for name in archive.getnames():
-                restored[name] = archive.extractfile(name).read()
+                members[name] = archive.extractfile(name).read()
+    restored = {
+        record["path"]: b"".join(members[name] for name in record["members"])
+        for record in manifest["transport"]["reassembly"]
+    }
     assert restored == {"a.txt": bytes(range(256)) * 20, "b.txt": bytes(reversed(range(256))) * 20}
 
 
