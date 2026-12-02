@@ -77,3 +77,11 @@ Scope: product-only (IDE scan snapshots)
 - Fix. Calculate text, size, hash and binary classification from a single byte snapshot. Capture POSIX permission bits when the filesystem provides them.
 - Verification. TypeScript and Kotlin engine suites passed, including a POSIX executable-mode test.
 - Commit. Reuse byte snapshots in IDE scanners.
+
+Where: product · agent
+Scope: product-only (CLI and IDE restore)
+
+- Problem and cause. Kotlin restored one payload and skipped hash validation. Force restore could replace an existing directory before staging completed.
+- Fix. Verify all Kotlin payloads and restore recorded modes. Stage output before moving an existing destination aside in all three restore paths.
+- Verification. Kotlin hash rejection and multipart restore tests, TypeScript engine suite, and Python failed-stage regression passed.
+- Commit. Validate and stage gzip restores across hosts.

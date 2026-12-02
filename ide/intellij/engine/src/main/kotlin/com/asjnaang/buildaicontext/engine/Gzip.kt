@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -201,45 +202,149 @@ fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path
         if (manifests.size != 1) throw RestoreError("Expected exactly one manifest in $source; found ${manifests.size}")
         manifests[0]
     }
-    @Suppress("UNCHECKED_CAST")
-    val manifest = Json.parse(Files.readString(manifestPath)) as Map<String, Any?>
-    @Suppress("UNCHECKED_CAST")
-    val transport = manifest["transport"] as? Map<String, Any?> ?: emptyMap()
+    val manifest = (Json.parse(Files.readString(manifestPath)) as? Map<*, *>)
+        ?: throw RestoreError("Invalid manifest")
+    val transport = manifest["transport"] as? Map<*, *> ?: emptyMap<Any, Any>()
     if (transport["format"] != "tar+gzip+base64") {
         throw RestoreError("Only tar+gzip+base64 exports can be restored byte-for-byte")
     }
-    @Suppress("UNCHECKED_CAST")
-    val payloads = transport["payloads"] as? List<Map<String, Any?>> ?: throw RestoreError("Manifest payloads missing")
-    val payload = payloads.first()
-    val payloadFile = manifestPath.parent.resolve(payload["payload"] as String)
-    val payloadBytes = Files.readAllBytes(payloadFile)
-    var splitAt = -1
-    var i = 0
-    while (i < payloadBytes.size - 1) {
-        if (payloadBytes[i] == 0x0A.toByte() && payloadBytes[i + 1] == 0x0A.toByte()) {
-            splitAt = i
-            break
+    val entries = restoreRecords(manifest["archive_entries"])
+    val expected = entries.associateBy { restorePath(it["path"]) }
+    if (expected.isEmpty() || expected.size != entries.size) {
+        throw RestoreError("Manifest has no archive entries or contains duplicate paths")
+    }
+    val payloads = restoreRecords(transport["payloads"]).ifEmpty { listOf(transport) }
+        .sortedBy { (it["part"] as? Number)?.toInt() ?: 1 }
+    val physical = linkedMapOf<String, ByteArray>()
+    for ((index, record) in payloads.withIndex()) {
+        if (((record["part"] as? Number)?.toInt() ?: 1) != index + 1 ||
+            ((record["part_count"] as? Number)?.toInt() ?: payloads.size) != payloads.size) {
+            throw RestoreError("Manifest payload parts are inconsistent")
         }
-        i++
+        val payloadName = restorePath(record["payload"])
+        if ('/' in payloadName) throw RestoreError("Invalid payload filename")
+        val payload = Files.readAllBytes(manifestPath.resolveSibling(payloadName))
+        checkRestoreDigest(payload, record, "payload")
+        val text = payload.toString(Charsets.US_ASCII)
+        val separator = text.indexOf("\n\n")
+        if (!text.startsWith("BAIC-ENCODED-CONTEXT-V1\n") || separator < 0) {
+            throw RestoreError("Invalid payload header")
+        }
+        val body = text.substring(separator + 2).filterNot(Char::isWhitespace)
+        checkRestoreDigest(body.toByteArray(Charsets.US_ASCII), record, "base64_body")
+        val encodedArchive = try {
+            Base64.getDecoder().decode(body)
+        } catch (_: IllegalArgumentException) {
+            throw RestoreError("Invalid Base64 body")
+        }
+        checkRestoreDigest(encodedArchive, record, "archive")
+        val part = mutableSetOf<String>()
+        for ((rawName, bytes) in unpackUstar(gunzipBytes(encodedArchive))) {
+            val name = restorePath(rawName)
+            val entry = expected[name] ?: throw RestoreError("Unexpected archive member: $name")
+            if (name in physical) throw RestoreError("Duplicate archive member: $name")
+            checkRestoreDigest(bytes, entry)
+            physical[name] = bytes
+            part.add(name)
+        }
+        val declared = record["entries"] as? List<*> ?: throw RestoreError("Missing payload entries")
+        if (declared.size != part.size || declared.map(::restorePath).toSet() != part) {
+            throw RestoreError("Payload path-set mismatch")
+        }
     }
-    if (splitAt < 0) throw RestoreError("Invalid payload header")
-    val encoded = payloadBytes.copyOfRange(splitAt + 2, payloadBytes.size)
-        .toString(Charsets.US_ASCII)
-        .filter { !it.isWhitespace() }
-    val archiveBytes = Base64.getDecoder().decode(encoded)
-    val tarBytes = gunzipBytes(archiveBytes)
-    val files = unpackUstar(tarBytes)
-    if (Files.exists(output)) {
-        val occupied = if (Files.isDirectory(output)) Files.list(output).use { it.findFirst().isPresent } else true
-        if (!force && occupied) throw RestoreError("Output is not empty; use --restore-force: $output")
-        if (Files.isDirectory(output)) output.toFile().deleteRecursively() else Files.delete(output)
+    if (physical.keys != expected.keys) throw RestoreError("Archive path-set mismatch")
+
+    val consumed = mutableSetOf<String>()
+    val restored = linkedMapOf<String, ByteArray>()
+    val modes = expected.mapValues { (it.value["mode"] as? Number)?.toInt() ?: 420 }.toMutableMap()
+    for (record in restoreRecords(transport["reassembly"])) {
+        val name = restorePath(record["path"])
+        val members = record["members"] as? List<*> ?: throw RestoreError("Missing reassembly members")
+        if (members.isEmpty() || name in restored) throw RestoreError("Invalid reassembly record")
+        val contents = ByteArrayOutputStream()
+        for (rawMember in members) {
+            val member = restorePath(rawMember)
+            if (!consumed.add(member)) throw RestoreError("Duplicate reassembly member")
+            contents.write(physical[member] ?: throw RestoreError("Missing reassembly member"))
+        }
+        val bytes = contents.toByteArray()
+        checkRestoreDigest(bytes, record)
+        restored[name] = bytes
+        modes[name] = (record["mode"] as? Number)?.toInt() ?: 420
     }
-    Files.createDirectories(output)
-    for ((name, data) in files) {
-        if (name.contains("..") || name.startsWith("/")) throw RestoreError("Unsafe archive path: $name")
-        val target = output.resolve(name)
-        Files.createDirectories(target.parent)
-        Files.write(target, data)
+    for ((name, bytes) in physical) {
+        if (name in consumed) continue
+        if (restored.putIfAbsent(name, bytes) != null) throw RestoreError("Duplicate restored file")
     }
-    return output to files.size
+
+    val requested = output.toAbsolutePath().normalize()
+    Files.createDirectories(requested.parent ?: throw RestoreError("Invalid restore destination"))
+    val destination = requested.parent.toRealPath().resolve(requested.fileName)
+    val sourceDirectory = manifestPath.toRealPath().parent
+    if (sourceDirectory.startsWith(destination) || Files.isSymbolicLink(destination)) {
+        throw RestoreError("Restore destination overlaps the source or is a symbolic link")
+    }
+    val staging = Files.createTempDirectory(destination.parent, ".baic-restore-")
+    val backup = staging.resolve("previous")
+    var committed = false
+    try {
+        val next = Files.createDirectory(staging.resolve("files"))
+        val posix = Files.getFileStore(next).supportsFileAttributeView("posix")
+        for ((name, bytes) in restored) {
+            val target = next.resolve(name)
+            Files.createDirectories(target.parent)
+            Files.write(target, bytes)
+            if (posix) {
+                val mode = modes.getValue(name)
+                Files.setPosixFilePermissions(target, PosixFilePermission.entries.filterIndexed { index, _ ->
+                    mode and (1 shl (8 - index)) != 0
+                }.toSet())
+            }
+        }
+        if (Files.exists(destination, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            val occupied = !Files.isDirectory(destination) ||
+                Files.list(destination).use { it.findAny().isPresent }
+            if (!force && occupied) throw RestoreError("Output is not empty: $destination")
+            Files.move(destination, backup)
+        }
+        try {
+            Files.move(next, destination)
+            committed = true
+        } catch (error: java.io.IOException) {
+            if (Files.exists(backup)) {
+                try {
+                    Files.move(backup, destination)
+                } catch (rollback: java.io.IOException) {
+                    error.addSuppressed(rollback)
+                }
+            }
+            throw error
+        }
+    } finally {
+        if (committed || !Files.exists(backup)) staging.toFile().deleteRecursively()
+    }
+    return destination to restored.size
+}
+
+private fun restoreRecords(value: Any?): List<Map<*, *>> {
+    if (value == null) return emptyList()
+    val records = value as? List<*> ?: throw RestoreError("Invalid manifest records")
+    return records.map { it as? Map<*, *> ?: throw RestoreError("Invalid manifest record") }
+}
+
+private fun restorePath(value: Any?): String {
+    val name = value as? String ?: throw RestoreError("Missing archive path")
+    if (name.split('/').any { it.isEmpty() || it == "." || it == ".." } ||
+        '\\' in name || ':' in name || '\u0000' in name) {
+        throw RestoreError("Invalid archive path")
+    }
+    return name
+}
+
+private fun checkRestoreDigest(bytes: ByteArray, record: Map<*, *>, prefix: String = "") {
+    val key = if (prefix.isEmpty()) "" else "${prefix}_"
+    if (bytes.size.toLong() != (record["${key}size_bytes"] as? Number)?.toLong() ||
+        sha256(bytes) != record["${key}sha256"]) {
+        throw RestoreError("Size or SHA-256 mismatch in ${prefix.ifEmpty { "archive entry" }}")
+    }
 }

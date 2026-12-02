@@ -2,6 +2,9 @@ package com.asjnaang.buildaicontext.engine
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 
@@ -34,6 +37,60 @@ class GzipExportTest {
         val (dest, count) = restoreExport(java.nio.file.Path.of(result.outputDir), restored, true)
         assertEquals(1, count)
         assertEquals("print(1)\n", Files.readString(dest.resolve("hello.py")))
+    }
+
+    @Test
+    fun restoreRejectsChangedManifestHashAndPreservesDestination(@TempDir root: Path) {
+        val workspace = Files.createDirectory(root.resolve("workspace"))
+        Files.writeString(workspace.resolve("hello.py"), "print(1)\n")
+        val catalog = scan(workspace.toString())
+        val out = root.resolve("export")
+        exportCatalog(catalog, select(catalog, Filters()), ExportOptions(
+            outputDir = out.toString(), transport = "tar-gz", updateGitignore = false,
+        ))
+        val manifest = Files.list(out).use { paths ->
+            paths.filter { it.fileName.toString().endsWith(".json") }.findFirst().orElseThrow()
+        }
+        val contents = Files.readString(manifest)
+        val hash = Regex("""("payload_sha256"\s*:\s*")[0-9a-f]{64}""")
+        val changed = hash.replace(contents) { it.groupValues[1] + "0".repeat(64) }
+        assertTrue(contents != changed)
+        Files.writeString(manifest, changed)
+        val dest = Files.createDirectory(root.resolve("dest"))
+        val marker = Files.writeString(dest.resolve("keep"), "keep")
+        assertThrows(RestoreError::class.java) { restoreExport(out, dest, true) }
+        assertEquals("keep", Files.readString(marker))
+    }
+
+    @Test
+    fun restoresAllPayloadsAndRecordedMode(@TempDir root: Path) {
+        val out = Files.createDirectory(root.resolve("export"))
+        val files = listOf("first.sh", "second.sh").map { name ->
+            val data = "#!/bin/sh\n# $name\n".toByteArray()
+            GzipSource(name, "shell", data.size.toLong(), sha256OfBytes(data), data, 493, "text")
+        }
+        val parts = files.mapIndexed { index, file ->
+            writeGzipExport(out, "workspace", "part${index + 1}", listOf(file))
+        }
+        val manifest = out.resolve("workspace_manifest_test.json")
+        Files.writeString(manifest, Json.stringify(mapOf(
+            "archive_entries" to parts.flatMap { it.archiveEntries },
+            "transport" to mapOf(
+                "format" to "tar+gzip+base64",
+                "payloads" to parts.mapIndexed { index, part ->
+                    part.payloadRecords.single() + mapOf("part" to index + 1, "part_count" to parts.size)
+                },
+            ),
+        )))
+        val (dest, count) = restoreExport(manifest, root.resolve("restored"))
+        assertEquals(files.size, count)
+        for (file in files) {
+            val target = dest.resolve(file.relPath)
+            assertTrue(Files.readAllBytes(target).contentEquals(file.data))
+            if (Files.getFileStore(target).supportsFileAttributeView("posix")) {
+                assertTrue(Files.isExecutable(target))
+            }
+        }
     }
 
     @Test
