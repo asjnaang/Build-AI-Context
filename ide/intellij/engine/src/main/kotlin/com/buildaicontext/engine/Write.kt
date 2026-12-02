@@ -57,7 +57,10 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 encoding = it.encoding,
             )
         }
-        val gzip = writeGzipExport(outDirEarly, folderNameEarly, timestampEarly, gzipSources)
+        val gzip = writeGzipExport(
+            outDirEarly, folderNameEarly, timestampEarly, gzipSources,
+            split = options.split, isCanceled = options.isCanceled,
+        )
         val warnings = effective.files.filter { maxFileLines > 0 && it.lineCount >= options.maxFileLines }.map {
             mapOf("path" to it.relPath, "reason" to "large_file_warning", "line_count" to it.lineCount, "threshold" to options.maxFileLines)
         }
@@ -101,7 +104,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 "payload_count" to gzip.payloadRecords.size,
                 "payloads" to gzip.payloadRecords,
                 "deterministic" to true,
-                "reassembly" to emptyList<Any?>(),
+                "reassembly" to gzip.reassembly,
             ) + firstPayload.filterKeys { it !in setOf("part", "part_count", "entries") },
         )
         val manifestPath = outDirEarly.resolve("${folderNameEarly}_manifest_$timestampEarly.json")

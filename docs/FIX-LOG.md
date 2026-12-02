@@ -109,3 +109,11 @@ Scope: product-only (IDE export options)
 - Fix. Use the same task and file filters in both panels. Provide a real Advanced options button and a scrollable panel in Android Studio.
 - Verification. Local UI checks opened and closed the disclosures in both hosts. Android Studio reached and edited the bottom field via scrolling. VS Code's filename filter narrowed the 83-file workspace to 11 results.
 - Commit. Align IDE export controls and disclosures.
+
+Where: product · agent
+Scope: product-only (Android Studio gzip transport)
+
+- Problem and cause. Enabling split gzip set a manifest flag while the writer still produced a single payload.
+- Fix. Write capped gzip parts with reassembly metadata for files that span parts.
+- Verification. The Kotlin regression test produced multiple capped parts and restored identical bytes from an oversized file.
+- Commit. Honor split gzip in the JetBrains engine.
