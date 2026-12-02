@@ -37,7 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
-          path: ide/vscode/build-ai-context-*.vsix
+          path: ide/vscode/baic-*.vsix
           if-no-files-found: error
 
   intellij-engine:
