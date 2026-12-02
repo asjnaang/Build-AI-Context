@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (Python and IDE publication surfaces)
+
+- Problem and cause. The source distribution bundled IDE operator material and test fixtures. Public product READMEs repeated publisher identifiers and carried old IDE mockups.
+- Fix. Allowlist Python build inputs, remove the optional Python author, trim product READMEs and VSIX assets, and replace the legacy manual publishing workflow documents with a release operations reference.
+- Verification. Rebuilt the source archive, wheel, and VSIX and checked their contents. Python tests passed with 340 passing and one skipped. VS Code tests passed with 17 passing.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (PyPI release workflow)
 
 - Problem and cause. The first automated 1.1.0 release stopped before publishing: `ubuntu-latest` is now Ubuntu 26.04, and `actions/setup-python` has no Python 3.9 build for it. A change to the workflow alone also did not start a release run, because only `pyproject.toml` triggered it.

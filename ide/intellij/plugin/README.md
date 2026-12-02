@@ -4,30 +4,20 @@ Export the open project into AI-readable text bundles. No Python, Node, or extra
 
 Works in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other IntelliJ Platform IDEs.
 
-![AI Context panel](../../../docs/ide-plugins/media/ui-mockup.png)
-
 The **Build AI Context** tool window is one export-first panel: search, file format, **Export N files**, a checkable file tree, Options, and Last export.
 
 gzip (tar-gz) is the default. Export writes bundles, a manifest, and `baic_prompt.md`. Restore unpacks a previous gzip export. The plugin stays on your machine.
 
-## Name
-
-The product is **Build AI Context**. The plugin title is **Build AI Context (baic)** so Marketplace search finds `baic` and `build-ai-context`. The CLI package stays `build-ai-context`, and its short command is `baic`.
-
 ## Install
 
-JetBrains Marketplace listing (after the first publish): plugin id `com.asjnaang.buildaicontext`.
-
-Until that listing is live, package from this repository:
+See the [JetBrains Marketplace listing](https://plugins.jetbrains.com/plugin/36665-build-ai-context) for availability. You can also build the plugin from a checkout:
 
 ```bash
 cd ide/intellij
 ./gradlew :plugin:buildPlugin
 ```
 
-The zip is `ide/intellij/plugin/build/distributions/plugin-0.1.0.zip`.
-
-In the IDE: **Settings → Plugins** → gear → **Install Plugin from Disk…** → select the zip → restart.
+In the IDE, go to **Settings → Plugins**, open the gear menu, and choose **Install Plugin from Disk…**. Select the generated `plugin-*.zip` in `ide/intellij/plugin/build/distributions/` and restart.
 
 ## Use
 
@@ -48,4 +38,4 @@ Settings live under **Settings → Tools → Build AI Context**. For sample proj
 
 ## Privacy
 
-The plugin does not upload your code. Scan and export run inside the IDE on the open project.
+Scan and export run inside the IDE. Export writes to disk. Before sharing, review the selected files and manifest for personal data, credentials, and private paths. Gzip preserves original file bytes. Text redaction covers common credential patterns in file contents.
