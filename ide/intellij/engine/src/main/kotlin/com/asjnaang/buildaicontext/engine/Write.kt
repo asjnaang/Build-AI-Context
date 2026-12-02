@@ -65,7 +65,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         val manifest = linkedMapOf<String, Any?>(
             "tool" to "build-ai-context",
             "created_at_utc" to Instant.now().toString(),
-            "project_root" to root,
+            "project_root" to Path.of(root).fileName?.toString().orEmpty(),
             "max_lines_per_bundle" to maxLines,
             "max_file_lines" to maxFileLines,
             "bundle_count" to 0,
@@ -142,7 +142,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     val manifest = linkedMapOf<String, Any?>(
         "tool" to "build-ai-context",
         "created_at_utc" to Instant.now().toString(),
-        "project_root" to root,
+        "project_root" to Path.of(root).fileName?.toString().orEmpty(),
         "max_lines_per_bundle" to maxLines,
         "max_file_lines" to options.maxFileLines,
         "bundle_count" to packedBundles.size,

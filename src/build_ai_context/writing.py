@@ -380,7 +380,7 @@ def write_bundles_and_manifest(
     manifest: Dict[str, object] = {
         "tool": "build-ai-context",
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "project_root": str(root),
+        "project_root": root.name,
         "max_lines_per_bundle": max_lines,
         "max_file_lines": max_file_lines,
         "bundle_count": len(bundles),

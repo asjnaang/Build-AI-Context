@@ -53,3 +53,11 @@ Scope: product-only (CLI fixture generation and IDE releases)
 - Fix. Generate text fixtures in an explicit output directory and find standalone artifacts under the workspace output directory. Watch shared inputs and use the current VSIX name in CI.
 - Verification. Two clean generations match. Workflow syntax passes actionlint. Existing reference differences remain tracked in the implementation plan.
 - Commit. Repair IDE fixture generation and artifact discovery.
+
+Where: product · agent
+Scope: product-only (package metadata and export manifests)
+
+- Problem and cause. IDE metadata included an email address. Export manifests from all three engines included the absolute workspace root.
+- Fix. Remove the packaged contact address and use the project directory name in portable manifests.
+- Verification. Archive scan, VS Code and engine tests, and the Python exporter suite passed.
+- Commit. Keep personal metadata out of IDE packages and export manifests.

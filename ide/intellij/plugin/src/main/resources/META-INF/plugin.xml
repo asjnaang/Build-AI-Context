@@ -1,7 +1,7 @@
 <idea-plugin url="https://github.com/asjnaang/Build-AI-Context">
     <id>com.asjnaang.buildaicontext</id>
     <name>Build AI Context (baic)</name>
-    <vendor email="android12@duck.com" url="https://github.com/asjnaang/Build-AI-Context">asjnaang</vendor>
+    <vendor url="https://github.com/asjnaang/Build-AI-Context">asjnaang</vendor>
     <description><![CDATA[Export files as AI-readable text bundles.
 <p>Search this plugin as <code>baic</code> or <code>build-ai-context</code>. The CLI package is <code>build-ai-context</code>; the short command is <code>baic</code>.</p>
 <p>Choose files in the AI Context tool window, then Export. Cataloging is automatic. No Python required.</p>

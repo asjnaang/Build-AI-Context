@@ -89,7 +89,7 @@ export async function exportCatalog(
     const manifest: Record<string, unknown> = {
       tool: "build-ai-context",
       created_at_utc: new Date().toISOString(),
-      project_root: root,
+      project_root: basename(root),
       max_lines_per_bundle: maxLines,
       max_file_lines: maxFileLines,
       bundle_count: 0,
@@ -164,7 +164,7 @@ export async function exportCatalog(
   const manifest: Record<string, unknown> = {
     tool: "build-ai-context",
     created_at_utc: new Date().toISOString(),
-    project_root: root,
+    project_root: basename(root),
     max_lines_per_bundle: maxLines,
     max_file_lines: options.maxFileLines,
     bundle_count: packed.bundles.length,
