@@ -73,7 +73,6 @@ body {
 }
 #root {
   min-height: 100%;
-  height: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -81,9 +80,7 @@ body {
   padding: 10px 12px;
 }
 #root > * { flex: none; }
-#root > details[data-section="files"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-#root > details[data-section="files"]:not([open]) { flex: 0 0 auto; }
-#root > details[data-section="files"] > .tree { flex: 1 1 auto; min-height: 80px; }
+#root > details[data-section="files"] > .tree { max-height: 55vh; }
 #root > details[data-section="files"]:not([open]) > .tree { display: none; }
 #options[open] { max-height: 36vh; overflow: auto; }
 [hidden] { display: none !important; }
@@ -124,7 +121,7 @@ input[type="search"], input:not([type="checkbox"]), select {
 select { width: auto; min-width: 88px; max-width: 60%; }
 .link:hover { text-decoration: underline; }
 .file:focus-within, .dir > summary:focus-visible { background: var(--vscode-list-hoverBackground); }
-.tree { flex: 1; overflow: auto; min-height: 0; }
+.tree { overflow: auto; }
 .file-name, .dir > summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file input { flex: none; }
 .file:hover { background: var(--vscode-list-hoverBackground); }
