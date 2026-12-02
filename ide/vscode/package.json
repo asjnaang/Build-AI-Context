@@ -1,7 +1,7 @@
 {
   "name": "baic",
-  "displayName": "Build AI Context",
-  "description": "Build AI Context for VS Code. The extension id is baic; the CLI and PyPI package stay build-ai-context. Export a workspace into AI-readable text bundles without Python.",
+  "displayName": "Build AI Context (baic)",
+  "description": "Build AI Context (baic). Search baic or build-ai-context. The CLI and PyPI package stay build-ai-context. Export a workspace into AI-readable text bundles without Python.",
   "version": "0.1.0",
   "publisher": "asjnaang",
   "author": {

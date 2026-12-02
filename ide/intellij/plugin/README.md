@@ -1,4 +1,4 @@
-# Build AI Context (IntelliJ Platform)
+# Build AI Context (baic)
 
 Export the open project into AI-readable text bundles. No Python, Node, or extra JRE.
 
@@ -9,6 +9,10 @@ Works in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other IntelliJ Pl
 The **AI Context** tool window is one export-first panel: search, file format, **Export N files**, a checkable file tree, Options, and Last export.
 
 gzip (tar-gz) is the default. Export writes bundles, a manifest, and `baic_prompt.md`. Restore unpacks a previous gzip export. The plugin stays on your machine.
+
+## Name
+
+The product is **Build AI Context**. The plugin title is **Build AI Context (baic)** so Marketplace search finds `baic` and `build-ai-context`. The CLI package stays `build-ai-context`, and its short command is `baic`.
 
 ## Install
 

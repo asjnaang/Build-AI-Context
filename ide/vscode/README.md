@@ -1,4 +1,4 @@
-# Build AI Context
+# Build AI Context (baic)
 
 Export the open workspace into AI-readable text bundles. No Python install.
 

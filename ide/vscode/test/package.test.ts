@@ -9,6 +9,9 @@ const pkg = JSON.parse(
   readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"),
 ) as {
   publisher: string;
+  displayName: string;
+  description: string;
+  keywords: string[];
   author: { name: string; email: string };
   capabilities?: { untrustedWorkspaces?: { supported?: unknown }; virtualWorkspaces?: { supported?: unknown } };
   contributes?: {
@@ -25,6 +28,13 @@ test("both IDE packages use the same publisher contact and branded artwork", () 
   const vendor = read("../../intellij/plugin/src/main/resources/META-INF/plugin.xml");
   const gradle = read("../../intellij/plugin/build.gradle.kts");
   assert.equal(pkg.publisher, pkg.author.name);
+  assert.equal(pkg.displayName, "Build AI Context (baic)");
+  assert.ok(pkg.description?.includes("baic"));
+  assert.ok(pkg.description?.includes("build-ai-context"));
+  assert.ok(pkg.keywords?.includes("baic"));
+  assert.ok(pkg.keywords?.includes("build-ai-context"));
+  assert.match(vendor, /<name>Build AI Context \(baic\)<\/name>/);
+  assert.ok(vendor.includes("build-ai-context"));
   assert.ok(vendor.includes(`email="${pkg.author.email}"`));
   assert.ok(vendor.includes(`>${pkg.publisher}</vendor>`));
   assert.ok(gradle.includes(`name = "${pkg.publisher}"`));
