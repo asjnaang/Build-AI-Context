@@ -2,6 +2,8 @@ name: ide-hosts
 
 on:
   push:
+    tags:
+      - "ide-v*"
     paths:
       - "ide/**"
       - "src/**"
@@ -11,6 +13,9 @@ on:
       - ".github/workflows/ide-hosts.yml"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   policy-and-engine:
@@ -36,10 +41,20 @@ jobs:
       - name: Package VSIX (artifact only; do not publish)
         working-directory: ide/vscode
         run: npm run package
+      - name: Validate VSIX
+        id: vsix
+        run: |
+          version=$(node -p 'require("./ide/vscode/package.json").version')
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "ide-v$version"
+          fi
+          package="ide/vscode/baic-$version.vsix"
+          python3 ide/scripts/check-package.py "$package" "$version"
+          echo "path=$package" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
-          path: ide/vscode/baic-*.vsix
+          path: ${{ steps.vsix.outputs.path }}
           if-no-files-found: error
 
   intellij-engine:
@@ -57,8 +72,58 @@ jobs:
       - name: Package plugin zip (artifact only; do not publish)
         working-directory: ide/intellij
         run: ./gradlew :plugin:buildPlugin --no-daemon
+      - name: Validate plugin ZIP
+        id: plugin
+        run: |
+          version=$(sed -n 's/^version=//p' ide/intellij/gradle.properties)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "ide-v$version"
+          fi
+          package="ide/intellij/plugin/build/distributions/plugin-$version.zip"
+          python3 ide/scripts/check-package.py "$package" "$version"
+          echo "path=$package" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: intellij-plugin-zip
-          path: ide/intellij/plugin/build/distributions/plugin-*.zip
+          path: ${{ steps.plugin.outputs.path }}
           if-no-files-found: error
+
+  publish-vscode:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ide-v')
+    needs: [policy-and-engine, intellij-engine]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vscode-vsix
+      - name: Publish the tested VSIX
+        run: |
+          version=${GITHUB_REF_NAME#ide-v}
+          npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce publish --oidc --packagePath "baic-$version.vsix"
+
+  publish-jetbrains:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ide-v')
+    needs: [policy-and-engine, intellij-engine]
+    runs-on: ubuntu-latest
+    environment: jetbrains-marketplace
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: intellij-plugin-zip
+      - name: Submit the tested ZIP to alpha
+        env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+        run: |
+          version=${GITHUB_REF_NAME#ide-v}
+          test -n "$JETBRAINS_MARKETPLACE_TOKEN"
+          curl --fail --silent --show-error --output /dev/null \
+            --header "Authorization: Bearer $JETBRAINS_MARKETPLACE_TOKEN" \
+            --form xmlId=com.asjnaang.buildaicontext \
+            --form channel=alpha \
+            --form "file=@plugin-$version.zip" \
+            https://plugins.jetbrains.com/api/updates/upload
