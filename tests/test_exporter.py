@@ -422,6 +422,8 @@ def test_tar_gz_is_default_transport(tmp_path):
     (root / "app.py").write_text("print('hello')\n")
     out = tmp_path / "out"
     CodeExporter().export(project_root=root, output_dir=out, interactive=False)
+    manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
+    assert manifest["project_root"] == "project"
     assert list(out.glob("*_payload_*.txt"))
     assert list(out.glob("*_bundle_*.txt")) == []
     assert "tar+gzip+base64" in (out / "baic_prompt.md").read_text()

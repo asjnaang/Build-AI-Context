@@ -24,7 +24,7 @@ const pkg = JSON.parse(
   };
 };
 
-test("both IDE packages use the same publisher contact and branded artwork", () => {
+test("both IDE packages use the same publisher identity and branded artwork", () => {
   const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
   const vendor = read("../../intellij/plugin/src/main/resources/META-INF/plugin.xml");
   const gradle = read("../../intellij/plugin/build.gradle.kts");
@@ -37,10 +37,11 @@ test("both IDE packages use the same publisher contact and branded artwork", () 
   assert.match(vendor, /<name>Build AI Context \(baic\)<\/name>/);
   assert.match(vendor, /<toolWindow id="Build AI Context"/);
   assert.ok(vendor.includes("build-ai-context"));
-  assert.ok(vendor.includes(`email="${pkg.author.email}"`));
+  assert.equal(pkg.author.email, undefined);
+  assert.doesNotMatch(vendor, /<vendor[^>]*\bemail\s*=/);
   assert.ok(vendor.includes(`>${pkg.publisher}</vendor>`));
   assert.ok(gradle.includes(`name = "${pkg.publisher}"`));
-  assert.ok(gradle.includes(`email = "${pkg.author.email}"`));
+  assert.doesNotMatch(gradle, /\bemail\s*=/);
 
   const removeSize = (svg: string) => svg.replace(/ width="\d+" height="\d+" viewBox=/, " viewBox=");
   const logo = removeSize(read("../media/icon-color.svg"));

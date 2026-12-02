@@ -62,7 +62,6 @@ intellijPlatform {
         }
         vendor {
             name = "asjnaang"
-            email = "3953647+asjnaang@users.noreply.github.com"
             url = "https://github.com/asjnaang/Build-AI-Context"
         }
         changeNotes.set(
