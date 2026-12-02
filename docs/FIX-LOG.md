@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio export panels)
+
+- Problem and cause. The Android Studio export control was a flat full-width field, the format row and status lines were clipped to one locked height, and the file list could not be collapsed the way export options can.
+- Fix. Both panels use the same stack: search, format, status, a filled Export button, select-all, a collapsible Files section, then collapsible export options. The Android Studio header sizes each row to its text, and the format menu stays inside the row.
+- Verification. VS Code panel tests. Android Studio plugin compile.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (CLI and both IDE export packages)
 
 - Problem and cause. `baic_prompt_gzip.md` and `baic_prompt_text.md` were copied into the Python package and `ide/engine-ts`. A prompt edit had to be repeated, and an older `prompt.md` was still sitting beside the copies.

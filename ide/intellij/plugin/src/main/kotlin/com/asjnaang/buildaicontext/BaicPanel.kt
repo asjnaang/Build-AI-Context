@@ -13,11 +13,19 @@ import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
-import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
+import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.GridBagConstraints
+import java.awt.GridBagLayout
 import java.awt.GridLayout
+import java.awt.Insets
+import java.awt.RenderingHints
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JButton
@@ -27,8 +35,10 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTree
+import javax.swing.SwingConstants
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
+import javax.swing.plaf.basic.BasicButtonUI
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
 
@@ -44,6 +54,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private val treeModel = DefaultTreeModel(treeRoot)
     private val tree: CheckboxTree
     private lateinit var summaryLabel: JLabel
+    private lateinit var oversizedLabel: JLabel
     private lateinit var resultPanel: JPanel
     private lateinit var exportButton: JButton
     private lateinit var selectAllBox: ThreeStateCheckBox
@@ -110,15 +121,14 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         searchField.accessibleContext.accessibleName = "Search files"
         listen(searchField) { controller.state.searchQuery = searchField.text.orEmpty() }
         formatBox = JComboBox(arrayOf("All formats"))
+        formatBox.prototypeDisplayValue = "All formats"
         formatBox.addActionListener {
             if (rebuilding) return@addActionListener
             controller.state.formatFilter = (formatBox.selectedItem as? String).orEmpty().takeUnless { it == "All formats" }.orEmpty()
             reload()
         }
 
-        exportButton = JButton("Export").apply {
-            addActionListener { controller.exportSelection() }
-        }
+        exportButton = primaryButton("Export") { controller.exportSelection() }
         selectAllBox = ThreeStateCheckBox("Select all results").apply {
             setThirdStateEnabled(false)
             addActionListener {
@@ -189,36 +199,44 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         val filtersScroll = JBScrollPane(filters).apply {
             preferredSize = Dimension(280, 220)
             maximumSize = Dimension(Int.MAX_VALUE, 220)
+            alignmentX = Component.LEFT_ALIGNMENT
             isVisible = false
         }
-        val filtersButton = JButton("Export options").apply {
-            addActionListener {
-                filtersScroll.isVisible = !filtersScroll.isVisible
-                text = if (filtersScroll.isVisible) "Hide export options" else "Export options"
-                parent?.revalidate()
-            }
+        val filtersButton = disclosure("Export options", open = false) { open ->
+            filtersScroll.isVisible = open
+            revalidate()
         }
 
         summaryLabel = JLabel("Cataloging this project…")
+        oversizedLabel = JLabel().apply {
+            foreground = UIUtil.getContextHelpForeground()
+            isVisible = false
+        }
 
         val header = column().apply {
             border = JBUI.Borders.empty(10, 12, 4, 12)
-            add(stretch(searchField))
+            add(hug(searchField))
             add(Box.createVerticalStrut(6))
-            add(stretch(optionRow("File format", formatBox)))
+            add(hug(optionRow("File format", formatBox)))
             add(Box.createVerticalStrut(6))
-            add(stretch(summaryLabel))
+            add(hug(summaryLabel))
+            add(hug(oversizedLabel))
             add(Box.createVerticalStrut(8))
-            add(stretch(exportButton))
+            add(hug(exportButton))
             add(Box.createVerticalStrut(6))
-            add(stretch(selectAllBox))
-            add(stretch(clearFiltersLink))
+            add(hug(selectAllBox))
+            add(hug(clearFiltersLink))
         }
 
-        val files = JPanel(BorderLayout()).apply {
-            border = JBUI.Borders.empty(0, 12, 0, 12)
-            add(sectionLabel("Files"), BorderLayout.NORTH)
-            add(JBScrollPane(tree), BorderLayout.CENTER)
+        val filesScroll = JBScrollPane(tree).apply {
+            alignmentX = Component.LEFT_ALIGNMENT
+            minimumSize = Dimension(0, 80)
+            preferredSize = Dimension(0, 220)
+            maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+        }
+        val filesToggle = disclosure("Files", open = true) { open ->
+            filesScroll.isVisible = open
+            revalidate()
         }
 
         resultPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
@@ -228,20 +246,23 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
         val south = column().apply {
             border = JBUI.Borders.empty(6, 12, 10, 12)
-            add(stretch(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
+            add(hug(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
                 isOpaque = false
                 add(ActionLink("Refresh") { controller.scanProject() })
                 add(ActionLink("Restore gzip") { controller.restoreFromDisk() })
             }))
-            add(stretch(filtersButton))
-            add(stretch(filtersScroll))
-            add(stretch(resultPanel))
+            add(hug(filtersButton))
+            add(filtersScroll)
+            add(hug(resultPanel))
         }
 
-        val wrapper = JPanel(BorderLayout())
-        wrapper.add(header, BorderLayout.NORTH)
-        wrapper.add(files, BorderLayout.CENTER)
-        wrapper.add(south, BorderLayout.SOUTH)
+        val wrapper = column().apply {
+            border = JBUI.Borders.empty()
+            add(header)
+            add(hug(filesToggle))
+            add(filesScroll)
+            add(south)
+        }
         return wrapper
     }
 
@@ -250,27 +271,85 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         alignmentX = Component.LEFT_ALIGNMENT
     }
 
-    private fun stretch(component: JComponent): JComponent {
+    private fun hug(component: JComponent): JComponent {
         component.alignmentX = Component.LEFT_ALIGNMENT
-        val height = component.preferredSize.height.coerceAtLeast(24)
+        val height = component.preferredSize.height.coerceAtLeast(component.minimumSize.height).coerceAtLeast(22)
         component.maximumSize = Dimension(Int.MAX_VALUE, height)
         return component
     }
 
     private fun optionRow(label: String, field: JComponent): JPanel =
-        JPanel(BorderLayout(8, 0)).apply {
+        JPanel(GridBagLayout()).apply {
             isOpaque = false
-            add(JLabel(label).apply { labelFor = field }, BorderLayout.WEST)
-            add(field, BorderLayout.EAST)
+            val caption = JLabel(label).apply { labelFor = field }
+            val constraints = GridBagConstraints()
+            constraints.anchor = GridBagConstraints.WEST
+            constraints.weightx = 0.0
+            add(caption, constraints)
+            constraints.gridx = 1
+            constraints.anchor = GridBagConstraints.EAST
+            constraints.weightx = 1.0
+            constraints.fill = GridBagConstraints.HORIZONTAL
+            constraints.insets = Insets(0, 12, 0, 0)
+            field.minimumSize = Dimension(96, field.preferredSize.height)
+            add(field, constraints)
         }
 
-    private fun sectionLabel(text: String): JLabel =
-        JLabel(text).apply {
-            font = font.deriveFont(font.size2D - 1f)
-            foreground = UIUtil.getContextHelpForeground()
-            border = JBUI.Borders.empty(10, 0, 6, 0)
+    private fun disclosure(title: String, open: Boolean, onToggle: (Boolean) -> Unit): JButton {
+        var shown = open
+        return JButton(if (shown) "▾ $title" else "▸ $title").apply {
+            isContentAreaFilled = false
+            isBorderPainted = false
+            isFocusPainted = true
+            horizontalAlignment = SwingConstants.LEFT
             alignmentX = Component.LEFT_ALIGNMENT
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            addActionListener {
+                shown = !shown
+                text = if (shown) "▾ $title" else "▸ $title"
+                onToggle(shown)
+            }
         }
+    }
+
+    private fun primaryButton(text: String, onClick: () -> Unit): JButton {
+        val fill = Color(0x35, 0x74, 0xF0)
+        val muted = Color(0x8A, 0xAE, 0xF2)
+        return JButton(text).apply {
+            isOpaque = false
+            isContentAreaFilled = false
+            isBorderPainted = false
+            font = font.deriveFont(Font.BOLD)
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            accessibleContext.accessibleName = text
+            addActionListener { onClick() }
+            setUI(object : BasicButtonUI() {
+                override fun getPreferredSize(c: JComponent): Dimension {
+                    val size = super.getPreferredSize(c)
+                    return Dimension(size.width.coerceAtLeast(120), size.height.coerceAtLeast(32))
+                }
+
+                override fun paint(g: Graphics, c: JComponent) {
+                    val button = c as JButton
+                    val canvas = g.create() as Graphics2D
+                    try {
+                        canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+                        canvas.color = if (button.isEnabled) fill else muted
+                        canvas.fillRoundRect(0, 0, c.width, c.height, 8, 8)
+                        canvas.color = Color.WHITE
+                        canvas.font = button.font
+                        val metrics = canvas.fontMetrics
+                        val label = button.text.orEmpty()
+                        val x = (c.width - metrics.stringWidth(label)) / 2
+                        val y = (c.height - metrics.height) / 2 + metrics.ascent
+                        canvas.drawString(label, x, y)
+                    } finally {
+                        canvas.dispose()
+                    }
+                }
+            })
+        }
+    }
 
     private fun listen(field: JBTextField, apply: () -> Unit) {
         field.document.addDocumentListener(object : DocumentListener {
@@ -390,6 +469,8 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         if (catalog == null) {
             val loading = controller.scanning
             summaryLabel.text = if (loading) "Cataloging this project…" else "Catalog unavailable"
+            oversizedLabel.isVisible = false
+            hug(summaryLabel)
             tree.emptyText.text = if (loading) "Files will appear here when cataloging finishes." else "Refresh the catalog to try again."
             exportButton.text = if (controller.exporting) "Exporting…" else if (loading) "Export when ready" else "Export"
             exportButton.isEnabled = loading && !controller.exporting
@@ -401,8 +482,11 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         val visible = (included + oversized).mapTo(HashSet()) { it.relPath }
         val selected = controller.state.checked.count { it in visible }
         val transport = if (BaicSettings.getInstance().state.transport == "text") "text" else "gzip"
-        val large = if (oversized.isEmpty()) "" else "<br>${oversized.size} large files"
-        summaryLabel.text = "<html>${visible.size} results · $selected selected · $transport$large</html>"
+        summaryLabel.text = "${visible.size} results · $selected selected · $transport"
+        oversizedLabel.text = "${oversized.size} large files start unchecked"
+        oversizedLabel.isVisible = oversized.isNotEmpty()
+        hug(summaryLabel)
+        hug(oversizedLabel)
         tree.emptyText.text = if (clearFiltersLink.isVisible) {
             "No files match your search and format."
         } else {

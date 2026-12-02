@@ -81,7 +81,10 @@ body {
   padding: 10px 12px;
 }
 #root > * { flex: none; }
-#root > [data-section="files"] { flex: 1 1 auto; min-height: 100px; display: flex; flex-direction: column; }
+#root > details[data-section="files"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#root > details[data-section="files"]:not([open]) { flex: 0 0 auto; }
+#root > details[data-section="files"] > .tree { flex: 1 1 auto; min-height: 80px; }
+#root > details[data-section="files"]:not([open]) > .tree { display: none; }
 #options[open] { max-height: 36vh; overflow: auto; }
 [hidden] { display: none !important; }
 summary { cursor: pointer; }
