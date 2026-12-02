@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
+  mkdtempSync,
+  realpathSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -9,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, posix as pathPosix } from "node:path";
+import { basename, dirname, join, resolve, sep, posix as pathPosix } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { packUstar, sha256, unpackUstar, type TarEntry } from "./tar.ts";
 
@@ -406,29 +410,47 @@ export function restoreExport(
   } else {
     destination = output;
   }
-  const sourceDirectory = dirname(manifestPath);
-  if (join(sourceDirectory) === join(destination)) {
-    throw new RestoreError(
-      "Restore output cannot be the export source directory; omit --restore-output to use the PROJECT_NAME default or choose another directory",
-    );
+  destination = resolve(destination);
+  mkdirSync(dirname(destination), { recursive: true });
+  destination = join(realpathSync(dirname(destination)), basename(destination));
+  const sourceDirectory = dirname(realpathSync(manifestPath));
+  if (sourceDirectory === destination || sourceDirectory.startsWith(destination + sep)) {
+    throw new RestoreError("Restore destination overlaps the export source");
   }
-  if (existsSync(destination)) {
-    const occupied = statSync(destination).isDirectory() ? readdirSync(destination).length > 0 : true;
-    if (!force && occupied) throw new RestoreError(`Output is not empty; use --restore-force: ${destination}`);
-    rmSync(destination, { recursive: true, force: true });
-  }
-  const stage = join(dirname(destination), `.${pathPosix.basename(destination)}.restore-${process.pid}-${Date.now()}`);
-  mkdirSync(stage, { recursive: true });
+  const work = mkdtempSync(join(dirname(destination), ".baic-restore-"));
+  const stage = join(work, "files");
+  const backup = join(work, "previous");
+  let committed = false;
   try {
+    mkdirSync(stage);
     for (const [name, data] of Object.entries(restored)) {
       const target = join(stage, ...safePath(name).split("/"));
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, data);
+      if (process.platform !== "win32") chmodSync(target, (modes[name] ?? 0o644) & 0o777);
     }
-    mkdirSync(dirname(destination), { recursive: true });
-    renameSync(stage, destination);
+    const prior = lstatSync(destination, { throwIfNoEntry: false });
+    if (prior) {
+      if (prior.isSymbolicLink()) throw new RestoreError("Restore destination cannot be a symbolic link");
+      const occupied = !prior.isDirectory() || readdirSync(destination).length > 0;
+      if (!force && occupied) throw new RestoreError(`Output is not empty; use --restore-force: ${destination}`);
+      renameSync(destination, backup);
+    }
+    try {
+      renameSync(stage, destination);
+      committed = true;
+    } catch (error) {
+      if (existsSync(backup)) {
+        try {
+          renameSync(backup, destination);
+        } catch (rollback) {
+          throw new AggregateError([error, rollback], `Restore failed. Previous files are at ${backup}`);
+        }
+      }
+      throw error;
+    }
   } finally {
-    if (existsSync(stage)) rmSync(stage, { recursive: true, force: true });
+    if (committed || !existsSync(backup)) rmSync(work, { recursive: true, force: true });
   }
   return { destination, restoredCount: Object.keys(restored).length };
 }

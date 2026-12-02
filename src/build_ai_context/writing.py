@@ -15,7 +15,6 @@ import hashlib
 import io
 import json
 import tarfile
-import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set
@@ -30,6 +29,7 @@ from build_ai_context.constants import (
 from build_ai_context.models import FileChunk, SourceFile
 
 GZIP_COMPRESSLEVEL = 1
+SPLIT_GZIP_COMPRESSLEVEL = 4
 
 _PROMPT_OUTPUT_NAME = "baic_prompt.md"
 _TASK_PLACEHOLDER = "[PASTE THE SPECIFIC FEATURE / BUGFIX / REFACTOR REQUEST HERE]"
@@ -380,7 +380,7 @@ def write_bundles_and_manifest(
     manifest: Dict[str, object] = {
         "tool": "build-ai-context",
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "project_root": str(root),
+        "project_root": root.name,
         "max_lines_per_bundle": max_lines,
         "max_file_lines": max_file_lines,
         "bundle_count": len(bundles),
@@ -538,57 +538,6 @@ def write_bundles_and_manifest(
         source_groups: List[List[SourceFile]] = [sorted_sources]
         group_archives: List[bytes] = []
         if split:
-            # Estimate each member from bounded samples, pack near the real compressed limit,
-            # then split only a rare group whose final payload exceeds that limit.
-            framing_reserve = min(128 * 1024, split_payload_max_bytes // 16)
-            encoded_budget = max(1, split_payload_max_bytes - framing_reserve)
-            archive_budget = max(1, encoded_budget * 3 // 4)
-            sample_size = 64 * 1024
-
-            def estimated_archive_size(source: SourceFile) -> int:
-                data = source_bytes(source)
-                if len(data) <= sample_size:
-                    sample = data
-                else:
-                    half = sample_size // 2
-                    sample = data[:half] + data[-half:]
-                compressed_size = len(zlib.compress(sample, level=GZIP_COMPRESSLEVEL))
-                ratio = compressed_size / max(1, len(sample))
-                estimated_data = max(compressed_size, int(source.size_bytes * ratio))
-                return 512 + ((estimated_data + 511) // 512 * 512)
-
-            estimates = {
-                source.rel_path.as_posix(): estimated_archive_size(source)
-                for source in sorted_sources
-            }
-
-            def best_fit_groups(sources: Sequence[SourceFile]) -> List[List[SourceFile]]:
-                groups: List[List[SourceFile]] = []
-                group_sizes: List[int] = []
-                ordered_sources = sorted(
-                    sources,
-                    key=lambda source: (
-                        -estimates[source.rel_path.as_posix()],
-                        source.rel_path.as_posix(),
-                    ),
-                )
-                for source in ordered_sources:
-                    member_size = estimates[source.rel_path.as_posix()]
-                    best_index: Optional[int] = None
-                    best_remaining: Optional[int] = None
-                    for index, group_size in enumerate(group_sizes):
-                        remaining = archive_budget - group_size - member_size
-                        if remaining >= 0 and (best_remaining is None or remaining < best_remaining):
-                            best_index = index
-                            best_remaining = remaining
-                    if best_index is None:
-                        groups.append([source])
-                        group_sizes.append(1024 + member_size)
-                    else:
-                        groups[best_index].append(source)
-                        group_sizes[best_index] += member_size
-                return groups
-
             probe_name = f"{folder_name}_context_part_001_of_999_{timestamp}.tar.gz"
             # Compress each TAR member independently, then concatenate the gzip members.
             # RFC 1952 readers decode concatenated members as one byte stream, yielding one
@@ -608,7 +557,7 @@ def write_bundles_and_manifest(
                 compressed_output = io.BytesIO()
                 with gzip.GzipFile(
                     filename="", mode="wb", fileobj=compressed_output, mtime=0,
-                    compresslevel=GZIP_COMPRESSLEVEL,
+                    compresslevel=SPLIT_GZIP_COMPRESSLEVEL,
                 ) as gz_output:
                     gz_output.write(member_bytes)
                 return compressed_output.getvalue()
@@ -703,6 +652,29 @@ def write_bundles_and_manifest(
                     ]
                     improved = True
                     break
+
+            # Move members from fuller groups when that improves balance within the cap.
+            if len(exact_groups) > 1:
+                while True:
+                    light = min(range(len(exact_groups)), key=exact_group_sizes.__getitem__)
+                    heavy = max(range(len(exact_groups)), key=exact_group_sizes.__getitem__)
+                    gap = exact_group_sizes[heavy] - exact_group_sizes[light]
+                    if gap == 0 or len(exact_groups[heavy]) < 2:
+                        break
+                    movable = [
+                        source for source in exact_groups[heavy]
+                        if member_weights[source.rel_path.as_posix()] < gap
+                    ]
+                    if not movable:
+                        break
+                    source = min(
+                        movable, key=lambda item: abs(gap - 2 * member_weights[item.rel_path.as_posix()])
+                    )
+                    weight = member_weights[source.rel_path.as_posix()]
+                    exact_groups[heavy].remove(source)
+                    exact_groups[light].append(source)
+                    exact_group_sizes[heavy] -= weight
+                    exact_group_sizes[light] += weight
 
             exact_archives: List[bytes] = []
             for group in exact_groups:

@@ -422,6 +422,8 @@ def test_tar_gz_is_default_transport(tmp_path):
     (root / "app.py").write_text("print('hello')\n")
     out = tmp_path / "out"
     CodeExporter().export(project_root=root, output_dir=out, interactive=False)
+    manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
+    assert manifest["project_root"] == "project"
     assert list(out.glob("*_payload_*.txt"))
     assert list(out.glob("*_bundle_*.txt")) == []
     assert "tar+gzip+base64" in (out / "baic_prompt.md").read_text()
@@ -806,3 +808,25 @@ def test_tar_gz_split_rejects_single_file_above_payload_limit(tmp_path):
             split=True,
             split_payload_max_bytes=100,
         )
+
+
+def test_force_restore_keeps_destination_when_staging_fails(tmp_path, monkeypatch):
+    from build_ai_context.restore import restore_export
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "app.py").write_text("print(1)\n")
+    archive = tmp_path / "archive"
+    CodeExporter().export(project_root=workspace, output_dir=archive, interactive=False)
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    marker = destination / "keep.txt"
+    marker.write_text("previous files")
+
+    def failed_write(path, data):
+        raise OSError("simulated staging failure")
+
+    monkeypatch.setattr(Path, "write_bytes", failed_write)
+    with pytest.raises(OSError, match="simulated staging failure"):
+        restore_export(archive, destination, force=True)
+    assert marker.read_text() == "previous files"

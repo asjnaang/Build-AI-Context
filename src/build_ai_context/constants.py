@@ -2,212 +2,34 @@
 Constants and configuration for build_ai_context package.
 """
 
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Dict, Set
 
-# Default configuration values
-# Fixed max rendered lines per output *bundle* file. Not a CLI override.
-DEFAULT_MAX_LINES: int = 8000
+_policy_path = Path(__file__).with_name("policy.json")
+if not _policy_path.is_file():
+    _policy_path = Path(__file__).resolve().parents[2] / "ide" / "policy" / "policy.json"
+_policy = json.loads(_policy_path.read_text(encoding="utf-8"))
+
+# Fixed bundle line limit and CLI defaults for source-file thresholds.
+DEFAULT_MAX_LINES: int = _policy["bundleMaxLines"]
 GENERATED_FILES_DIR: str = ".gen_files"
-DEFAULT_OUTPUT_DIR: str = "exported_sources"
-DEFAULT_TEXT_ENCODING: str = "utf-8"
+DEFAULT_OUTPUT_DIR: str = _policy["defaultOutputDir"]
+DEFAULT_TEXT_ENCODING: str = _policy["textEncoding"]
+LARGE_FILE_WARN_LINES: int = _policy["largeFileWarnLines"]
+LARGE_FILE_SKIP_LINES: int = _policy["largeFileSkipLines"]
 
-# Large file thresholds (per repo *source* file being bundled)
-# LARGE_FILE_SKIP_LINES is the default for --max-file-lines (CLI-overridable).
-LARGE_FILE_WARN_LINES: int = 1500
-LARGE_FILE_SKIP_LINES: int = 3000
-# Category extensions mapping
 CATEGORY_EXTENSIONS: Dict[str, Set[str]] = {
-    "python": {".py"},
-    "typescript": {".ts", ".tsx"},
-    "javascript": {".js", ".jsx", ".mjs", ".cjs"},
-    "java_kotlin": {".java", ".kt", ".kts", ".gradle", ".properties", ".pro"},
-    "ios_apple": {".swift", ".m", ".mm", ".h", ".hpp", ".pbxproj", ".plist", ".xcconfig"},
-    "web_ui": {".html", ".css", ".scss", ".sass", ".less", ".vue", ".svelte"},
-    "shell": {".sh", ".bash", ".zsh"},
-    "flutter": {".dart"},
-    "config_docs": {
-        ".json",
-        ".jsonl",
-        ".yaml",
-        ".yml",
-        ".xml",
-        ".toml",
-        ".graphql",
-        ".gql",
-        ".md",
-        ".txt",
-        ".log",
-        ".sql",
-        ".csv",
-        ".gz",
-        ".pdf",
-    },
+    category: set(extensions) for category, extensions in _policy["categoryExtensions"].items()
 }
-
-# Special filenames that should be included
-SPECIAL_FILENAMES: Set[str] = {
-    "Dockerfile",
-    "Podfile",
-    "Gemfile",
-    "Fastfile",
-    "Makefile",
-    "Jenkinsfile",
-    "package.json",
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "tsconfig.json",
-    "pyproject.toml",
-    "requirements.txt",
-    "requirements-dev.txt",
-    "requirements-ci.txt",
-    "Pipfile",
-    "Pipfile.lock",
-    ".swiftlint.yml",
-    ".eslintrc",
-    ".eslintrc.json",
-    ".eslintrc.js",
-    ".prettierrc",
-    ".prettierrc.json",
-    ".prettierrc.js",
-    "AndroidManifest.xml",
-    "gradle.properties",
-    "settings.gradle",
-    "settings.gradle.kts",
-    "build.gradle",
-    "build.gradle.kts",
-    "pubspec.yaml",
-    "pubspec.lock",
-    "analysis_options.yaml",
-}
-
-# Directories to always skip
-DEFAULT_EXCLUDED_DIRS: Set[str] = {
-    ".git",
-    GENERATED_FILES_DIR,
-    ".svn",
-    ".hg",
-    ".idea",
-    ".vscode",
-    ".venv",
-    "venv",
-    "env",
-    "__pycache__",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".tox",
-    "node_modules",
-    "dist",
-    "build",
-    ".next",
-    ".nuxt",
-    ".turbo",
-    "coverage",
-    ".coverage",
-    ".gradle",
-    ".kotlin",
-    "Pods",
-    "DerivedData",
-    ".dart_tool",
-    ".serverless",
-    ".terraform",
-    ".expo",
-    ".parcel-cache",
-    ".yarn",
-    ".pnpm-store",
-    ".cache",
-    "out",
-    "bin",
-    "obj",
-    "target",
-    ".github",
-}
-
-# Directory prefixes to always skip (paths starting with these)
-DEFAULT_EXCLUDED_PREFIXES: Set[str] = {
-    "exported_sources",  # Legacy output location, retained for compatibility.
-}
-
-# Extra file patterns to skip (not in .gitignore but not needed for context)
-EXTRA_EXCLUDED_PATTERNS: Set[str] = {
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "bun.lockb",
-    "*.lock",
-    ".DS_Store",
-    "thumbs.db",
-    "*.swp",
-    "*.swo",
-    "*~",
-    ".DS_Store",
-}
-
-# Secret-like file patterns to skip by default
-DEFAULT_SECRET_PATTERNS: Set[str] = {
-    ".env",
-    ".env.*",
-    "*.pem",
-    "*.key",
-    "*.crt",
-    "*.cer",
-    "*.p12",
-    "*.pfx",
-    "*.jks",
-    "*.keystore",
-    "*.mobileprovision",
-    "*.der",
-    "*.p8",
-    "id_rsa",
-    "id_ed25519",
-    "google-services.json",
-    "GoogleService-Info.plist",
-}
-
-# Category descriptions for display
-CATEGORY_DESCRIPTIONS: Dict[str, str] = {
-    "python": "Python backend / scripts",
-    "typescript": "TypeScript / TSX",
-    "javascript": "JavaScript / JSX",
-    "java_kotlin": "Android / JVM (Java, Kotlin, Gradle, properties)",
-    "ios_apple": "iOS / Apple platform files",
-    "web_ui": "HTML / CSS / UI frameworks",
-    "shell": "Shell scripts (bash, zsh)",
-    "flutter": "Flutter / Dart",
-    "config_docs": "Config / metadata / docs",
-}
-
-# Category aliases for user input
-CATEGORY_ALIASES: Dict[str, str] = {
-    "py": "python",
-    "python": "python",
-    "ts": "typescript",
-    "tsx": "typescript",
-    "typescript": "typescript",
-    "js": "javascript",
-    "jsx": "javascript",
-    "javascript": "javascript",
-    "java": "java_kotlin",
-    "kotlin": "java_kotlin",
-    "android": "java_kotlin",
-    "jvm": "java_kotlin",
-    "ios": "ios_apple",
-    "swift": "ios_apple",
-    "apple": "ios_apple",
-    "web": "web_ui",
-    "frontend": "web_ui",
-    "ui": "web_ui",
-    "shell": "shell",
-    "bash": "shell",
-    "zsh": "shell",
-    "sh": "shell",
-    "flutter": "flutter",
-    "dart": "flutter",
-    "config": "config_docs",
-    "docs": "config_docs",
-}
+SPECIAL_FILENAMES: Set[str] = set(_policy["specialFilenames"])
+DEFAULT_EXCLUDED_DIRS: Set[str] = set(_policy["defaultExcludedDirs"])
+DEFAULT_EXCLUDED_PREFIXES: Set[str] = set(_policy["defaultExcludedPrefixes"])
+EXTRA_EXCLUDED_PATTERNS: Set[str] = set(_policy["extraExcludedPatterns"])
+DEFAULT_SECRET_PATTERNS: Set[str] = set(_policy["defaultSecretPatterns"])
+CATEGORY_DESCRIPTIONS: Dict[str, str] = dict(_policy["categoryDescriptions"])
+CATEGORY_ALIASES: Dict[str, str] = dict(_policy["categoryAliases"])
 
 # Files to check for framework detection
 INTERESTING_FILES: Set[str] = {

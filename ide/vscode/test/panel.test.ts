@@ -10,6 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../t
 
 const settings: PanelSettings = {
   transport: "tar-gz",
+  task: "",
   forceBundle: false,
   forceIgnored: false,
   split: false,

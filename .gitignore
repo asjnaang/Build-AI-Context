@@ -22,6 +22,8 @@ wheels/
 .env
 native/target/
 
+/temp/
+
 
 node_modules/
 /IntelliJ/

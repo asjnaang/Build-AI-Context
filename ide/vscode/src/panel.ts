@@ -14,7 +14,7 @@ export type PanelMessage =
   | { type: "openWorkspace" }
   | { type: "transport"; value: string }
   | { type: "keywords"; value: string }
-  | { type: "paths"; value: string }
+  | { type: "paths" | "task" | "filename"; value: string }
   | { type: "setting"; key: "forceBundle" | "forceIgnored" | "split"; checked: boolean }
   | { type: "excludePaths"; value: string }
   | { type: "extraFormats"; value: string }
@@ -73,7 +73,6 @@ body {
 }
 #root {
   min-height: 100%;
-  height: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -81,9 +80,7 @@ body {
   padding: 10px 12px;
 }
 #root > * { flex: none; }
-#root > details[data-section="files"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-#root > details[data-section="files"]:not([open]) { flex: 0 0 auto; }
-#root > details[data-section="files"] > .tree { flex: 1 1 auto; min-height: 80px; }
+#root > details[data-section="files"] > .tree { max-height: 55vh; }
 #root > details[data-section="files"]:not([open]) > .tree { display: none; }
 #options[open] { max-height: 36vh; overflow: auto; }
 [hidden] { display: none !important; }
@@ -124,7 +121,7 @@ input[type="search"], input:not([type="checkbox"]), select {
 select { width: auto; min-width: 88px; max-width: 60%; }
 .link:hover { text-decoration: underline; }
 .file:focus-within, .dir > summary:focus-visible { background: var(--vscode-list-hoverBackground); }
-.tree { flex: 1; overflow: auto; min-height: 0; }
+.tree { overflow: auto; }
 .file-name, .dir > summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file input { flex: none; }
 .file:hover { background: var(--vscode-list-hoverBackground); }
@@ -159,7 +156,9 @@ function bind() {
   document.getElementById('restore')?.addEventListener('click', () => send({ type: 'restore' }));
   document.getElementById('transport')?.addEventListener('change', (e) => send({ type: 'transport', value: e.target.value }));
   document.getElementById('keywords')?.addEventListener('change', (e) => send({ type: 'keywords', value: e.target.value }));
-  document.getElementById('paths')?.addEventListener('change', (e) => send({ type: 'paths', value: e.target.value }));
+  for (const field of ['paths', 'task', 'filename']) {
+    document.getElementById(field)?.addEventListener('change', (e) => send({ type: field, value: e.target.value }));
+  }
   document.getElementById('forceBundle')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceBundle', checked: e.target.checked }));
   document.getElementById('forceIgnored')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceIgnored', checked: e.target.checked }));
   document.getElementById('split')?.addEventListener('change', (e) => send({ type: 'setting', key: 'split', checked: e.target.checked }));
@@ -181,7 +180,7 @@ window.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type !== 'snapshot') return;
   const active = document.activeElement;
-  const keep = active && (active.id === 'search' || active.id === 'keywords' || active.id === 'paths' || active.id === 'excludePaths' || active.id === 'extraFormats') ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
+  const keep = active && ['search', 'keywords', 'paths', 'task', 'filename', 'excludePaths', 'extraFormats'].includes(active.id) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
   const activePath = active?.dataset.path;
   const activeFolder = active?.closest('summary')?.parentElement.dataset.path;
   const activeAction = active?.dataset.action;
