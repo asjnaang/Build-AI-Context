@@ -54,6 +54,15 @@ A user selects workspace files, reviews what will be included, and exports an AI
 - **CLI adapter** owns arguments, terminal prompts, exit status, and Python package entry points. Preserve CLI-only commands and options as documented.
 - Share presentation labels and defaults where their meaning is identical. Keep each renderer native. Do not share widget markup or require users to install Python, Node, or a separate JRE to use either plugin.
 
+## Implementation status
+
+- Fixture generation now produces deterministic text artifacts from clean workspace copies. Five fresh outputs differ from the tracked references. Reconcile these against the documented artifact contract before refreshing the references.
+- The VS Code layout fix passed in the installed VSIX with 83 files at short and normal viewport heights. The Android Studio ZIP loaded in an isolated profile and exported the fixture project. The CLI restored both IDE exports and the files matched byte for byte.
+- Both packages pass the release archive inspection. The tag-triggered jobs are wired for VS Code Trusted Publishing and the JetBrains alpha API. An authenticated release run and marketplace acceptance remain pending.
+- Both IDE scanners reuse their byte snapshots. Kotlin preserves POSIX modes and verifies all payloads on restore. All three restore paths stage files before replacing an existing destination. IntelliJ tool-window disposal now removes the listener. Panel recreation still needs a UI check.
+- The Python suite has two confirmed baseline failures in tests/test_split_performance.py. Best-fit packing leaves an underfilled payload, and calibrated repacking uses four payloads where the test expects at most three. Investigate the packing policy and compression-dependent sizing without weakening the cap.
+- The broader parity matrix, nested ignore rules, shared coordinator, and portable engine migration remain open.
+
 ## Implementation order
 
 ### 1. Establish a baseline and close release regressions
