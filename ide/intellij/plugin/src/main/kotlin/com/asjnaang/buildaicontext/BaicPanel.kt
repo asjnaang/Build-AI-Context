@@ -1,6 +1,7 @@
 package com.asjnaang.buildaicontext
 
 import com.asjnaang.buildaicontext.engine.loadPolicy
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.project.Project
 import com.intellij.ui.CheckboxTree
 import com.intellij.ui.CheckedTreeNode
@@ -42,7 +43,7 @@ import javax.swing.plaf.basic.BasicButtonUI
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
 
-class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleToolWindowPanel(true, true) {
+class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleToolWindowPanel(true, true), Disposable {
     private val controller = project.getService(BaicController::class.java)
     private val categoryBoxes = LinkedHashMap<String, JCheckBox>()
     private val keywordField = JBTextField()
@@ -61,6 +62,12 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private lateinit var clearFiltersLink: ActionLink
     private var appliedSearch = "" to ""
     private var rebuilding = false
+
+    private val reloadListener: () -> Unit = { reload() }
+
+    override fun dispose() {
+        controller.removeListener(reloadListener)
+    }
 
     init {
         tree = object : CheckboxTree(FileRenderer(), treeRoot) {
@@ -85,7 +92,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         tree.accessibleContext.accessibleName = "Files for export"
 
         setContent(buildUi())
-        controller.addListener { reload() }
+        controller.addListener(reloadListener)
         reload()
         controller.scanProject()
     }

@@ -47,6 +47,10 @@ class BaicController(private val project: Project) {
         listeners.add(listener)
     }
 
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
     fun notifyChanged() {
         ApplicationManager.getApplication().invokeLater {
             listeners.forEach { it() }

@@ -85,3 +85,11 @@ Scope: product-only (CLI and IDE restore)
 - Fix. Verify all Kotlin payloads and restore recorded modes. Stage output before moving an existing destination aside in all three restore paths.
 - Verification. Kotlin hash rejection and multipart restore tests, TypeScript engine suite, and Python failed-stage regression passed.
 - Commit. Validate and stage gzip restores across hosts.
+
+Where: product · agent
+Scope: product-only (IntelliJ tool-window lifecycle)
+
+- Problem and cause. The project controller kept the panel reload callback for the full project lifetime.
+- Fix. Associate panel disposal with tool-window content and unsubscribe the callback when the panel is disposed.
+- Verification. IntelliJ plugin compilation and packaging passed. Panel recreation has yet to be tested in the IDE.
+- Commit. Dispose IntelliJ tool-window subscriptions with content.
