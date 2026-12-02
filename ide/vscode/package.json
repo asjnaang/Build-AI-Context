@@ -69,7 +69,7 @@
       "activitybar": [
         {
           "id": "baic",
-          "title": "AI Context",
+          "title": "Build AI Context",
           "icon": "media/icon.svg"
         }
       ]
@@ -80,7 +80,7 @@
           "type": "webview",
           "id": "baic.panel",
           "icon": "media/icon.svg",
-          "name": "AI Context"
+          "name": "Build AI Context"
         }
       ]
     },
@@ -325,8 +325,8 @@
         "steps": [
           {
             "id": "open",
-            "title": "Open AI Context",
-            "description": "Open the AI Context view in the Activity Bar.",
+            "title": "Open Build AI Context",
+            "description": "Open the Build AI Context view in the Activity Bar.",
             "media": {
               "markdown": "README.md"
             }

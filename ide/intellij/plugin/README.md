@@ -6,7 +6,7 @@ Works in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other IntelliJ Pl
 
 ![AI Context panel](../../../docs/ide-plugins/media/ui-mockup.png)
 
-The **AI Context** tool window is one export-first panel: search, file format, **Export N files**, a checkable file tree, Options, and Last export.
+The **Build AI Context** tool window is one export-first panel: search, file format, **Export N files**, a checkable file tree, Options, and Last export.
 
 gzip (tar-gz) is the default. Export writes bundles, a manifest, and `baic_prompt.md`. Restore unpacks a previous gzip export. The plugin stays on your machine.
 
@@ -32,7 +32,7 @@ In the IDE: **Settings → Plugins** → gear → **Install Plugin from Disk…*
 ## Use
 
 1. Open a project. The catalog loads in the background.
-2. Open the **AI Context** tool window (right side).
+2. Open the **Build AI Context** tool window (right side).
 3. **Search files** matches path, filename, or category. **File format** narrows by extension (`All formats` clears it).
 4. Uncheck files you do not want, or use **Select all results**. Oversized files start unchecked and show `large`.
 5. Click **Export N files**. Only checked files in the current results are exported.
