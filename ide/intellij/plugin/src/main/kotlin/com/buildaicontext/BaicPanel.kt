@@ -170,7 +170,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 controller.scanProject()
             }
         }
-        val splitBox = JCheckBox("Split gzip payloads under 19.9 MB").apply {
+        val splitBox = JCheckBox("Split gzip payloads").apply {
             isSelected = settings.split
             addActionListener { BaicSettings.getInstance().state.split = isSelected }
         }
@@ -190,27 +190,33 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             emptyText.text = "Task for baic_prompt.md"
         }
         listen(taskField) { BaicSettings.getInstance().state.task = taskField.text.orEmpty() }
-        val filters = panel {
-            row("Package") { cell(transportBox) }
-            row("Task") { cell(taskField).align(AlignX.FILL) }
+        val advanced = panel {
             row { cell(forceBundleBox) }
             row { cell(forceIgnoredBox) }
             row { cell(splitBox) }
             row("Exclude paths") { cell(excludeField).align(AlignX.FILL) }
             row("Extra formats") { cell(formatsField).align(AlignX.FILL) }
-            row("Categories") { cell(categoriesPanel).align(AlignX.FILL) }
-            row("Keywords") { cell(keywordField).align(AlignX.FILL) }
-            row("Filename") { cell(nameField).align(AlignX.FILL) }
-            row("Paths") { cell(pathField).align(AlignX.FILL) }
+        }.apply { isVisible = false }
+        val advancedButton = disclosure("Advanced options", open = false) { open ->
+            advanced.isVisible = open
+            advanced.parent.revalidate()
+            advanced.parent.repaint()
         }
-        val filtersScroll = JBScrollPane(filters).apply {
-            preferredSize = Dimension(280, 220)
-            maximumSize = Dimension(Int.MAX_VALUE, 220)
-            alignmentX = Component.LEFT_ALIGNMENT
+        val filters = column().apply {
+            add(panel {
+                row("Package") { cell(transportBox) }
+                row("Task") { cell(taskField).align(AlignX.FILL) }
+                row("Categories") { cell(categoriesPanel).align(AlignX.FILL) }
+                row("Keywords") { cell(keywordField).align(AlignX.FILL) }
+                row("Filename") { cell(nameField).align(AlignX.FILL) }
+                row("Paths") { cell(pathField).align(AlignX.FILL) }
+            })
+            add(hug(advancedButton))
+            add(advanced)
             isVisible = false
         }
         val filtersButton = disclosure("Export options", open = false) { open ->
-            filtersScroll.isVisible = open
+            filters.isVisible = open
             revalidate()
         }
 
@@ -237,9 +243,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
 
         val filesScroll = JBScrollPane(tree).apply {
             alignmentX = Component.LEFT_ALIGNMENT
-            minimumSize = Dimension(0, 80)
+            minimumSize = Dimension(0, 220)
             preferredSize = Dimension(0, 220)
-            maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+            maximumSize = Dimension(Int.MAX_VALUE, 220)
         }
         val filesToggle = disclosure("Files", open = true) { open ->
             filesScroll.isVisible = open
@@ -259,7 +265,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 add(ActionLink("Restore gzip") { controller.restoreFromDisk() })
             }))
             add(hug(filtersButton))
-            add(filtersScroll)
+            add(filters)
             add(hug(resultPanel))
         }
 
@@ -270,7 +276,10 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(filesScroll)
             add(south)
         }
-        return wrapper
+        return JBScrollPane(wrapper).apply {
+            border = JBUI.Borders.empty()
+            horizontalScrollBarPolicy = javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+        }
     }
 
     private fun column(): JPanel = JPanel().apply {
