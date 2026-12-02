@@ -44,7 +44,8 @@ test("export-first panel lists search, format, export, files, options, last expo
   assert.match(html, /Export \d+ files/);
   assert.match(html, /Select all results/);
   assert.match(html, /Restore gzip/);
-  assert.match(html, />Files</);
+  assert.match(html, /<details[^>]*id="files"[^>]*open>/);
+  assert.match(html, /<summary>Files<\/summary>/);
   assert.match(html, /<summary>Export options<\/summary>/);
   assert.doesNotMatch(html, /No export yet/);
   assert.equal(snap.transportLabel, "gzip");
