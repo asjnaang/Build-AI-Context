@@ -1,0 +1,11 @@
+# Agent instructions
+
+Read the user's root `~/AGENTS.md`, if present, and follow it strictly, with the tools and guidelines it names.
+
+Project facts for any coding agent:
+
+- Product vocabulary: [`CONTEXT.md`](CONTEXT.md). Decisions: [`docs/adr/`](docs/adr/).
+- Releasing, version bumps, local CLI and IDE verification, and what "done" means: [`docs/RELEASING.md`](docs/RELEASING.md). Follow it for any change that ships.
+- Fix history: [`docs/FIX-LOG.md`](docs/FIX-LOG.md). Add an entry for every fix.
+- The Python CLI (`src/build_ai_context/`), the TypeScript engine (`ide/engine-ts/`) and the Kotlin engine (`ide/intellij/engine/`) implement the same export format. A behavior change goes into all three with the shared golden fixtures in `ide/testdata/`.
+- Commits, pull requests and merge commits carry the author's identity only: no co-author or tool trailers.
