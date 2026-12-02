@@ -101,3 +101,11 @@ Scope: product-only (CLI gzip split packing)
 - Fix. Balance packed groups within the existing byte cap. Use gzip level 4 for split members, with one compression per member.
 - Verification. All eight split performance tests and the full Python suite passed.
 - Commit. Balance gzip split payloads within the size limit.
+
+Where: product · agent
+Scope: product-only (IDE export options)
+
+- Problem and cause. The panels exposed different option groups, and the Android Studio panel could put lower controls beyond the visible area.
+- Fix. Use the same task and file filters in both panels. Provide a real Advanced options button and a scrollable panel in Android Studio.
+- Verification. Local UI checks opened and closed the disclosures in both hosts. Android Studio reached and edited the bottom field via scrolling. VS Code's filename filter narrowed the 83-file workspace to 11 results.
+- Commit. Align IDE export controls and disclosures.

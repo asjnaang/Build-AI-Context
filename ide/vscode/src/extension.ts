@@ -37,6 +37,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const state: HostState = createState();
   const panelSettings = () => ({
+    task: cfg().get<string>("task") ?? "",
     transport: cfg().get<string>("transport") ?? "tar-gz",
     forceBundle: cfg().get<boolean>("forceBundle") ?? false,
     forceIgnored: cfg().get<boolean>("forceIgnored") ?? false,
@@ -269,6 +270,13 @@ export function activate(context: vscode.ExtensionContext): void {
       case "keywords":
         state.filters.keywords = message.value.trim() ? [message.value.trim()] : [];
         if (state.catalog) applyScan(state, state.catalog);
+        refreshAll();
+        return;
+      case "task":
+        void cfg().update("task", message.value, vscode.ConfigurationTarget.Workspace).then(refreshAll);
+        return;
+      case "filename":
+        setNameFilters(state, message.value);
         refreshAll();
         return;
       case "paths":

@@ -14,7 +14,7 @@ export type PanelMessage =
   | { type: "openWorkspace" }
   | { type: "transport"; value: string }
   | { type: "keywords"; value: string }
-  | { type: "paths"; value: string }
+  | { type: "paths" | "task" | "filename"; value: string }
   | { type: "setting"; key: "forceBundle" | "forceIgnored" | "split"; checked: boolean }
   | { type: "excludePaths"; value: string }
   | { type: "extraFormats"; value: string }
@@ -156,7 +156,9 @@ function bind() {
   document.getElementById('restore')?.addEventListener('click', () => send({ type: 'restore' }));
   document.getElementById('transport')?.addEventListener('change', (e) => send({ type: 'transport', value: e.target.value }));
   document.getElementById('keywords')?.addEventListener('change', (e) => send({ type: 'keywords', value: e.target.value }));
-  document.getElementById('paths')?.addEventListener('change', (e) => send({ type: 'paths', value: e.target.value }));
+  for (const field of ['paths', 'task', 'filename']) {
+    document.getElementById(field)?.addEventListener('change', (e) => send({ type: field, value: e.target.value }));
+  }
   document.getElementById('forceBundle')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceBundle', checked: e.target.checked }));
   document.getElementById('forceIgnored')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceIgnored', checked: e.target.checked }));
   document.getElementById('split')?.addEventListener('change', (e) => send({ type: 'setting', key: 'split', checked: e.target.checked }));
@@ -178,7 +180,7 @@ window.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type !== 'snapshot') return;
   const active = document.activeElement;
-  const keep = active && (active.id === 'search' || active.id === 'keywords' || active.id === 'paths' || active.id === 'excludePaths' || active.id === 'extraFormats') ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
+  const keep = active && ['search', 'keywords', 'paths', 'task', 'filename', 'excludePaths', 'extraFormats'].includes(active.id) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
   const activePath = active?.dataset.path;
   const activeFolder = active?.closest('summary')?.parentElement.dataset.path;
   const activeAction = active?.dataset.action;
