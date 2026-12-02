@@ -27,7 +27,7 @@ That writes `ide/vscode/baic-0.1.0.vsix`. In VS Code: Command Palette → **Exte
 ## Use
 
 1. Open and trust a folder. The catalog loads in the background.
-2. Open **AI Context** in the Activity Bar.
+2. Open **Build AI Context** in the Activity Bar.
 3. **Search files** matches path, filename, or category. **File format** narrows by extension (`All formats` clears it).
 4. Uncheck files you do not want, or use **Select all results**. Oversized files start unchecked and show `large`.
 5. Click **Export N files**. Only checked files in the current results are exported.

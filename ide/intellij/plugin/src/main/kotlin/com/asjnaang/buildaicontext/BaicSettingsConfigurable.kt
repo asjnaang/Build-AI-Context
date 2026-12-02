@@ -25,7 +25,7 @@ class BaicSettingsConfigurable : Configurable {
     private val task = JBTextField()
     private var panel: JComponent? = null
 
-    override fun getDisplayName(): String = "Build AI Context (baic)"
+    override fun getDisplayName(): String = "Build AI Context"
 
     override fun createComponent(): JComponent {
         val ui = panel {

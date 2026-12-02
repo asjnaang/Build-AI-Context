@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (VS Code and Android Studio tool-window titles)
+
+- Problem and cause. The open panel in both IDEs was titled AI Context.
+- Fix. The activity-bar view and the IntelliJ tool window are titled Build AI Context. Marketplace listings stay Build AI Context (baic) so search still finds baic and build-ai-context.
+- Verification. VS Code host tests. Android Studio plugin build includes the tool window id.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code extension id)
 
 - Problem and cause. The Visual Studio Marketplace already has an extension named `build-ai-context`, owned by another publisher, so this package could not be uploaded under that name.

@@ -17,7 +17,8 @@ const pkg = JSON.parse(
   contributes?: {
     commands?: Array<{ command: string; enablement?: string }>;
     menus?: Record<string, Array<{ command: string; when?: string }>>;
-    views?: Record<string, Array<{ id: string; type?: string; visibility?: string }>>;
+    views?: Record<string, Array<{ id: string; name?: string; type?: string; visibility?: string }>>;
+    viewsContainers?: { activitybar?: Array<{ title?: string }> };
     viewsWelcome?: Array<{ view: string; contents: string }>;
     walkthroughs?: unknown;
   };
@@ -34,6 +35,7 @@ test("both IDE packages use the same publisher contact and branded artwork", () 
   assert.ok(pkg.keywords?.includes("baic"));
   assert.ok(pkg.keywords?.includes("build-ai-context"));
   assert.match(vendor, /<name>Build AI Context \(baic\)<\/name>/);
+  assert.match(vendor, /<toolWindow id="Build AI Context"/);
   assert.ok(vendor.includes("build-ai-context"));
   assert.ok(vendor.includes(`email="${pkg.author.email}"`));
   assert.ok(vendor.includes(`>${pkg.publisher}</vendor>`));
@@ -93,6 +95,8 @@ test("AI Context is a single export-first panel, not three tree views", () => {
   const views = pkg.contributes?.views?.baic ?? [];
   assert.equal(views.length, 1);
   assert.equal(views[0]?.id, "baic.panel");
+  assert.equal(views[0]?.name, "Build AI Context");
+  assert.equal(pkg.contributes?.viewsContainers?.activitybar?.[0]?.title, "Build AI Context");
   assert.equal(views[0]?.type, "webview");
   const ids = new Set((pkg.contributes?.commands ?? []).map((c) => c.command));
   assert.ok(ids.has("baic.export"));
