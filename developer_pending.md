@@ -22,7 +22,7 @@ npm --prefix ide/vscode run package
 
 | IDE | Install | Try |
 | --- | --- | --- |
-| VS Code | Extensions → `…` → **Install from VSIX…** → `ide/vscode/build-ai-context-0.1.0.vsix`; reload | Open and trust a project. Open **AI Context** in the Activity Bar. Search/filter, then **Export N files**. |
+| VS Code | Extensions → `…` → **Install from VSIX…** → `ide/vscode/baic-0.1.0.vsix`; reload | Open and trust a project. Open **AI Context** in the Activity Bar. Search/filter, then **Export N files**. |
 | Android Studio | Settings → Plugins → gear → **Install Plugin from Disk…** → `ide/intellij/plugin/build/distributions/plugin-0.1.0.zip`; restart | Open a project. Open **AI Context** on the right. Search/filter, then **Export N files**. |
 
 The same VSIX and ZIP install on Windows. Use a project copy when testing Export: with no output folder set, it writes `.gen_files/exported_sources_*` and, when `.gitignore` already exists, adds `.gen_files/**` unless `baic.updateGitignore` / the matching setting is off. `ide/testdata/workspaces/small-py` is a quick check; `~/WORK/Samples` has realistic Android projects. Keep sample git trees clean: set output under `~/WORK/Samples/outputs` and disable gitignore updates.
@@ -60,21 +60,21 @@ All five compressed exports restored with **zero byte mismatches** against their
 ## 2. Prepare the listings
 
 1. Review the packages and feature scope. Rebuild after code changes. Increase the version for every later upload.
-2. Confirm permanent IDs before first upload: VS Code publisher `asjnaang`, extension `build-ai-context` (`asjnaang.build-ai-context`); JetBrains plugin ID `com.asjnaang.buildaicontext`. Edit metadata first if these should differ.
+2. Confirm permanent IDs before first upload: VS Code publisher `asjnaang`, extension `baic` (`asjnaang.baic`, display name Build AI Context). The CLI and PyPI package stay `build-ai-context`; the Marketplace id is `baic` because another publisher already owns `build-ai-context`. JetBrains plugin ID `com.asjnaang.buildaicontext`.
 3. Listing assets in-repo: VS Code icon `ide/vscode/media/icon.png` (256×256 PNG), screenshot `ide/vscode/media/screenshot.png`, JetBrains `pluginIcon.svg` in `META-INF`, screenshot `docs/ide-plugins/media/marketplace-1200x760.png`.
 4. Prepare a public support email and vendor website, MIT license, source URL `https://github.com/asjnaang/Build-AI-Context`. The account owner must choose JetBrains trader status and accept marketplace agreements.
 
 ## 3. Publish to Visual Studio Marketplace (VS Code)
 
 1. Sign in at [Marketplace management](https://marketplace.visualstudio.com/manage) with a Microsoft account. Create publisher ID **`asjnaang`**, matching `ide/vscode/package.json`. The ID cannot be changed after creation.
-2. Choose **New extension → Visual Studio Code**, upload `ide/vscode/build-ai-context-0.1.0.vsix`, complete listing fields, and publish. Web upload avoids setting up a PAT for the first release.
-3. Check `https://marketplace.visualstudio.com/items?itemName=asjnaang.build-ai-context`; install from Marketplace in a clean VS Code profile and repeat Export.
+2. Choose **New extension → Visual Studio Code**, upload `ide/vscode/baic-0.1.0.vsix`, complete listing fields, and publish. Web upload avoids setting up a PAT for the first release.
+3. Check `https://marketplace.visualstudio.com/items?itemName=asjnaang.baic`; install from Marketplace in a clean VS Code profile and repeat Export.
 
 For later automated releases, follow [VS Code's trusted publishing guidance](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace). Do not commit credentials. See the [official publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).
 
 ## 4. Publish to Open VSX (optional, Cursor / VSCodium)
 
-Same publisher id `asjnaang` and extension name `build-ai-context`. Eclipse account + Open VSX Publisher Agreement, then `npx ovsx publish ide/vscode/build-ai-context-0.1.0.vsix -p <token>`. Details in the research note and the wizard.
+Same publisher id `asjnaang` and extension name `baic`. Eclipse account + Open VSX Publisher Agreement, then `npx ovsx publish ide/vscode/baic-0.1.0.vsix -p <token>`. Details in the research note and the wizard.
 
 ## 5. Publish to JetBrains Marketplace (Android Studio)
 

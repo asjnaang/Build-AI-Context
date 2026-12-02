@@ -7,7 +7,7 @@
 
 | Host | Identity |
 | --- | --- |
-| VS Code / Open VSX | publisher `asjnaang`, name `build-ai-context`, displayName `Build AI Context`, version `0.1.0`, engines `vscode ^1.90.0`, MIT, package script `vsce package` |
+| VS Code / Open VSX | publisher `asjnaang`, name `baic`, displayName `Build AI Context`, version `0.1.0`, engines `vscode ^1.90.0`, MIT, package script `vsce package`. The CLI and PyPI package stay `build-ai-context`. The Marketplace id is `baic` because another publisher already owns the extension name `build-ai-context`. |
 | IntelliJ | plugin id `com.asjnaang.buildaicontext`, vendor ASJN, platform IC 2024.3.6, `pluginSinceBuild` 243, `untilBuild` null, Gradle IntelliJ Platform Plugin 2.x, `./gradlew :plugin:buildPlugin` |
 
 ---
@@ -184,7 +184,7 @@ Privacy policy: not called out as a dedicated Open VSX listing field in the publ
 
 If the Open VSX namespace matches a VS Code Marketplace publisher, ownership claims **must show write access** to that Marketplace publisher (GitHub org match, repo/commit proof, DNS TXT, or temporary reader access to Open VSX admin). ([Managing Namespaces](https://github.com/EclipseFdn/open-vsx.org/wiki/Managing-Namespaces))
 
-For this repo: keep Open VSX namespace **`asjnaang`** aligned with Marketplace publisher **`asjnaang`**, extension name **`build-ai-context`**.
+For this repo: keep Open VSX namespace **`asjnaang`** aligned with Marketplace publisher **`asjnaang`**, extension name **`baic`**.
 
 ---
 
@@ -289,14 +289,14 @@ Cannot edit update contents after submission except compatibility range (`since-
 | Decision | Value | Irreversible? |
 | --- | --- | --- |
 | VS Marketplace publisher ID | `asjnaang` | **Yes** (ID immutable) |
-| Extension name | `build-ai-context` | Effectively yes if removed (name reserved) |
+| Extension name | `baic` (display name Build AI Context; CLI package stays `build-ai-context`) | Effectively yes if removed (name reserved) |
 | Open VSX namespace | `asjnaang` (same as publisher) | Create-once; ownership via GitHub issue; rename only via admin |
 | JetBrains Vendor ID | choose carefully at first upload | **Yes** (cannot edit later) |
 | JetBrains plugin XML id | `com.asjnaang.buildaicontext` | Treat as permanent identity for the listing |
 
 **Suggested human order:**
 
-1. Microsoft account + Azure DevOps org → PAT (Marketplace Manage) → create publisher `asjnaang` → `vsce login` → package/publish `build-ai-context`.
+1. Microsoft account + Azure DevOps org → PAT (Marketplace Manage) → create publisher `asjnaang` → `vsce login` → package/publish `baic`.
 2. Eclipse account (GitHub username linked) + open-vsx.org GitHub login → Publisher Agreement → token → `ovsx create-namespace asjnaang` → publish same VSIX → claim namespace ownership (prove Marketplace write access).
 3. JetBrains Account → Vendor (ASJN / chosen Vendor ID) + trader declaration + Developer Agreement → manual first upload of `buildPlugin` ZIP → later `publishPlugin` with `PUBLISH_TOKEN`.
 
