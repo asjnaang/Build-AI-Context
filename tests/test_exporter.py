@@ -453,6 +453,20 @@ def test_prompt_helpers_select_transport_content_with_one_output_name(tmp_path, 
     assert writing.prompt_output_name_for_transport("tar-gz") == "baic_prompt.md"
 
 
+def test_prompt_templates_resolve_to_the_shared_prompts_directory():
+    from build_ai_context import writing
+
+    root = Path(__file__).resolve().parents[1]
+    for transport, name in (("text", "baic_prompt_text.md"), ("tar-gz", "baic_prompt_gzip.md")):
+        canonical = root / "prompts" / name
+        resolved = writing.prompt_path_for_transport(transport)
+        assert resolved == canonical
+        assert writing.get_baic_prompt_md_content(transport=transport) == canonical.read_text(encoding="utf-8")
+        assert not (root / "src" / "build_ai_context" / name).exists()
+        assert not (root / "ide" / "engine-ts" / name).exists()
+    assert not (root / "ide" / "engine-ts" / "prompt.md").exists()
+
+
 def test_large_pdf_in_tar_gz_is_preserved_and_reported(tmp_path, capsys):
     """Compressed transport reports PDFs over 15 MiB and preserves exact bytes."""
     import base64

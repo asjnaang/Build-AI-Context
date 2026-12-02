@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export type Transport = "tar-gz" | "text";
@@ -21,23 +21,36 @@ export function assertTransport(transport: string): Transport {
   throw new Error("transport must be 'tar-gz' or 'text'");
 }
 
-function bundledPromptPath(transport: Transport): string {
-  const name = transport === "text" ? "baic_prompt_text.md" : "baic_prompt_gzip.md";
-  const candidates = [
-    promptDirOverride ? join(promptDirOverride, name) : undefined,
-    join(process.cwd(), name),
-    join(process.cwd(), "ide", "engine-ts", name),
-    join(process.cwd(), "..", "engine-ts", name),
-    join(dirname(process.argv[1] ?? process.cwd()), "..", name),
-  ].filter((p): p is string => Boolean(p));
-  for (const candidate of candidates) {
-    try {
-      readFileSync(candidate);
-      return candidate;
-    } catch {
-      /* try next */
+function promptFileName(transport: Transport): string {
+  return transport === "text" ? "baic_prompt_text.md" : "baic_prompt_gzip.md";
+}
+
+function findSharedPrompt(name: string): string | undefined {
+  const starts = [process.cwd(), dirname(process.argv[1] ?? process.cwd())];
+  const seen = new Set<string>();
+  for (const start of starts) {
+    let dir = start;
+    for (let i = 0; i < 8; i++) {
+      if (seen.has(dir)) break;
+      seen.add(dir);
+      const candidate = join(dir, "prompts", name);
+      if (existsSync(candidate)) return candidate;
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
     }
   }
+  return undefined;
+}
+
+function bundledPromptPath(transport: Transport): string {
+  const name = promptFileName(transport);
+  if (promptDirOverride) {
+    const overridden = join(promptDirOverride, name);
+    if (existsSync(overridden)) return overridden;
+  }
+  const shared = findSharedPrompt(name);
+  if (shared) return shared;
   throw new Error(`Bundled prompt is missing: ${name}`);
 }
 

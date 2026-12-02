@@ -31,12 +31,31 @@ from build_ai_context.models import FileChunk, SourceFile
 
 GZIP_COMPRESSLEVEL = 1
 
-_PROMPT_PATHS = {
-    "text": Path(__file__).parent / "baic_prompt_text.md",
-    "tar-gz": Path(__file__).parent / "baic_prompt_gzip.md",
-}
 _PROMPT_OUTPUT_NAME = "baic_prompt.md"
 _TASK_PLACEHOLDER = "[PASTE THE SPECIFIC FEATURE / BUGFIX / REFACTOR REQUEST HERE]"
+_PROMPT_FILENAMES = {
+    "text": "baic_prompt_text.md",
+    "tar-gz": "baic_prompt_gzip.md",
+}
+
+
+def _default_prompt_path(transport: str) -> Path:
+    """Installed wheels keep the file beside this module. A checkout uses prompts/."""
+    name = _PROMPT_FILENAMES[transport]
+    packaged = Path(__file__).resolve().parent / name
+    if packaged.is_file():
+        return packaged
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "prompts" / name
+        if candidate.is_file():
+            return candidate
+    return packaged
+
+
+_PROMPT_PATHS = {
+    "text": _default_prompt_path("text"),
+    "tar-gz": _default_prompt_path("tar-gz"),
+}
 
 
 def prompt_path_for_transport(transport: str) -> Path:

@@ -391,9 +391,9 @@ baic . --non-interactive --paths src/components src/utils \
 ```
 
 The task replaces the placeholder under `## Task` in the transport-specific source template. Both transports
-still generate the same attachment name, `baic_prompt.md`: `tar-gz` uses `baic_prompt_gzip.md`, while `text`
-uses `baic_prompt_text.md`. This preserves transport-correct extraction instructions without increasing the
-number of generated attachments. Omit `--task` to keep the placeholder.
+still generate the same attachment name, `baic_prompt.md`. The templates live once, in
+`prompts/baic_prompt_gzip.md` and `prompts/baic_prompt_text.md`. The CLI wheel and both IDE packages copy
+those files at build time. Omit `--task` to keep the placeholder.
 
 For long multiline tasks, JSON, quotes, or other shell-sensitive content, copy the
 complete task and use `--tc` (or `--task-clipboard`). The CLI reads the clipboard

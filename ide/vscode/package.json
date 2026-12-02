@@ -358,7 +358,7 @@
     ]
   },
   "scripts": {
-    "compile": "mkdir -p resources && cp ../policy/policy.json ../engine-ts/baic_prompt_gzip.md ../engine-ts/baic_prompt_text.md resources/ && esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
+    "compile": "mkdir -p resources && cp ../policy/policy.json ../../prompts/baic_prompt_gzip.md ../../prompts/baic_prompt_text.md resources/ && esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
     "package": "npm run compile && vsce package",
     "test": "npm run compile && node --import tsx --test test/*.test.ts"
   },

@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: developer-tooling-only (CLI and both IDE export packages)
+
+- Problem and cause. `baic_prompt_gzip.md` and `baic_prompt_text.md` were copied into the Python package and `ide/engine-ts`. A prompt edit had to be repeated, and an older `prompt.md` was still sitting beside the copies.
+- Fix. The templates live only in `prompts/`. The CLI resolves that directory in a checkout and ships the same bytes in the wheel. VS Code compile and the IntelliJ engine copy them into package resources. Installed hosts still do not read the repo at runtime.
+- Verification. Prompt path test, Python export tests, TypeScript engine tests (28), VS Code host tests (17), and a clean Kotlin engine test run. A temp project gzip export, text export, restore, `--tree`, and `--graph` matched the shared templates. Two split-performance tests still fail on the parent commit.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code and Android Studio export engines)
 
 - Problem and cause. IDE exports wrote `exported_sources_*` at the project root and appended the old gitignore patterns. The CLI writes under `.gen_files` and ignores that folder, so Reveal opened the wrong place.
