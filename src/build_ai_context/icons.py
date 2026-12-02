@@ -4,6 +4,8 @@ Icon constants for filetree generation.
 Uses Unicode emojis that visually represent file types in text output.
 """
 
+from __future__ import annotations
+
 from typing import Dict, Tuple
 from pathlib import Path
 
