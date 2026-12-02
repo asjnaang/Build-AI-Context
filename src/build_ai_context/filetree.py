@@ -83,4 +83,5 @@ def update_gitignore(root: Path, _generated_name: str = "") -> None:
         )
     updated = "\n".join(lines) + "\n"
     if updated != original:
-        gitignore_path.write_text(updated, encoding="utf-8", newline="\n")
+        with gitignore_path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(updated)

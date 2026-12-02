@@ -1,4 +1,12 @@
 Where: developer-tooling · agent
+Scope: all-users (Python 3.9, which `requires-python` allows)
+
+- Problem and cause. `icons.py` used a `str | None` annotation evaluated at import time, and `.gitignore` updates called `Path.write_text(newline=...)`, which arrived in Python 3.10. On 3.9 the test suite could not collect, and `.gitignore` updates raised `TypeError`.
+- Fix. Postponed annotations in `icons.py`; the `.gitignore` writer opens the file with `newline="\n"`.
+- Verification. Full test suite on Python 3.9 and 3.12: 340 passed, 1 skipped. The release workflow now tests both versions before publishing.
+- Commit. This change.
+
+Where: developer-tooling · agent
 Scope: developer-tooling-only (VS Code and Android Studio tool-window titles)
 
 - Problem and cause. The open panel in both IDEs was titled AI Context.
