@@ -492,6 +492,8 @@ options:
 
 Contributions welcome! Please feel free to submit a Pull Request.
 
+Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
+
 ## License
 
 MIT License - see LICENSE file for details.
