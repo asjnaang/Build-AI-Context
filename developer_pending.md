@@ -2,6 +2,14 @@
 
 The VS Code extension and Android Studio plugin run without Python. The current `0.1.0` packages are local builds of `feat/ide-plugins` until the marketplace listings go live. Visual Studio Marketplace hosts the **VS Code** listing. These packages do not target the full Visual Studio IDE.
 
+## Automated IDE releases
+
+The IDE workflow publishes when an `ide-vX.Y.Z` tag matches both package versions. Both builds and archive checks must pass before publishing. Each marketplace has its own job, so a failed job can be rerun independently from the workflow run. JetBrains receives updates on the alpha channel.
+
+Configure a Visual Studio Marketplace trusted publisher policy for the repository and `ide-hosts.yml` workflow. Configure the `JETBRAINS_MARKETPLACE_TOKEN` secret in the `jetbrains-marketplace` GitHub environment. Install and verify the candidate archives before creating the release tag. A successful JetBrains submission can still await moderation.
+
+See the [VS Code trusted publishing instructions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) and [JetBrains upload API](https://plugins.jetbrains.com/docs/marketplace/plugin-upload.html).
+
 Human publish (accounts, agreements, first JetBrains upload):
 
 ```bash
