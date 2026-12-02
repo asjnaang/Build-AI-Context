@@ -8,10 +8,10 @@ Export selected source and project files as readable text bundles or a Base64-en
 
 Developers who cannot install Python can use the same Export workflow from the editor. Each Host is one **AI Context** panel: search, file format, Export, a checkable tree, Options, and Last export. gzip is the default and writes `baic_prompt.md`.
 
-- **VS Code** — [`ide/vscode`](ide/vscode) (`asjnaang.baic`, title “Build AI Context (baic)”; the CLI package stays `build-ai-context`. `npm --prefix ide/vscode run package`, then *Install from VSIX…*)
-- **IntelliJ Platform** — [`ide/intellij/plugin`](ide/intellij/plugin) (`com.asjnaang.buildaicontext`, title “Build AI Context (baic)”; Gradle `:plugin:buildPlugin`; loads in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other platform IDEs)
+- **VS Code** — Search for **Build AI Context (baic)** in Extensions.
+- **IntelliJ Platform** — See the [plugin listing](https://plugins.jetbrains.com/plugin/36665-build-ai-context) for availability in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other platform IDEs.
 
-Until the marketplace listings are live, package locally. These Hosts do not require `pip`. Human publish: [`ide/scripts/publish-marketplaces.sh`](ide/scripts/publish-marketplaces.sh) and [`developer_pending.md`](developer_pending.md). Layout reference: [`docs/ide-plugins/ui-mockup.html`](docs/ide-plugins/ui-mockup.html).
+Both extensions run without Python. For local builds, see `ide/vscode/README.md` and `ide/intellij/plugin/README.md` in the checkout.
 
 ## Why use this?
 
@@ -45,11 +45,9 @@ baic . --non-interactive --categories python typescript
 pip install build-ai-context
 ```
 
-For development, install the checkout in a project virtual environment:
+For development, run these commands from the repository checkout:
 
 ```bash
-git clone https://github.com/asjnaang/build-ai-context
-cd build-ai-context
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 .venv/bin/baic --version
@@ -196,7 +194,7 @@ manifest validates the payload, Base64 body, decoded archive, and every source e
 Examples:
 
 ```bash
-# Existing commands remain readable text bundles.
+# Export with the default gzip transport.
 baic . --all
 baic . --non-interactive --paths src tests
 
@@ -302,17 +300,17 @@ This is not a full call graph. Local imports are resolved to project files when 
 
 ## Redaction
 
-By default, redaction is **disabled** to preserve code integrity. Enable it when sharing with external parties:
+Redaction is off by default. Use the text transport to redact common credential patterns before sharing:
 
 ```bash
 # Without redaction (default) - code stays intact
 baic . --non-interactive
 
 # With redaction - secrets are replaced with <REDACTED>
-baic . --non-interactive --redact
+baic . --non-interactive --transport text --redact
 ```
 
-Redaction targets: API keys, tokens, passwords, JWTs, AWS keys, GitHub tokens, etc.
+Redaction covers patterns such as API keys, tokens, and passwords in text bundle contents. Review the selected files, manifest, and any task text before sharing. These can include personal data, project and file names, or other private information. Gzip preserves the original file bytes.
 
 ## What Gets Excluded
 
@@ -493,6 +491,8 @@ options:
 ## Contributing
 
 Contributions welcome! Please feel free to submit a Pull Request.
+
+Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
 
 ## License
 

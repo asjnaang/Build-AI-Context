@@ -363,12 +363,16 @@ def run_quick_artifacts(args) -> int:
 
         timestamp = generate_timestamp()
         folder_name = root.name.replace(" ", "_")
+        if getattr(args, "output_dir", None):
+            output_root = Path(args.output_dir).expanduser().resolve()
+            output_root.mkdir(parents=True, exist_ok=True)
+        else:
+            output_root = exporter.generated_files_dir(root)
         wrote_any = False
 
         if getattr(args, "tree", False):
             filetree_content = exporter.generate_filetree(all_files, root)
             filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
-            output_root = exporter.generated_files_dir(root)
             filetree_path = output_root / filetree_name
             filetree_path.write_text(filetree_content, encoding="utf-8")
             exporter.update_gitignore(root, filetree_name)
@@ -380,7 +384,6 @@ def run_quick_artifacts(args) -> int:
             graph_content = exporter.generate_graph(all_files, root, output_format=output_format)
             ext = "json" if output_format == "json" else "txt"
             graph_name = f"{folder_name}_code_graph_{timestamp}.{ext}"
-            output_root = exporter.generated_files_dir(root)
             graph_path = output_root / graph_name
             graph_path.write_text(graph_content, encoding="utf-8")
             exporter.update_gitignore(root, graph_name)

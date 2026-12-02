@@ -218,6 +218,21 @@ class TestGraphCli:
         assert list((tmp_path / ".gen_files").glob("*_code_graph_*.txt"))
         assert list((tmp_path / ".gen_files").glob("*_file_tree_*.txt"))
 
+    def test_tree_and_graph_honor_output_dir(self, tmp_path):
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / "app.py").write_text("def hello():\n    return 1\n")
+        out = tmp_path / "out"
+        from build_ai_context.cli import build_parser, run_quick_artifacts
+
+        args = build_parser().parse_args(["--tree", "--graph", "--output-dir", str(out), str(project)])
+        rc = run_quick_artifacts(args)
+
+        assert rc == 0
+        assert list(out.glob("*_code_graph_*.txt"))
+        assert list(out.glob("*_file_tree_*.txt"))
+        assert not (project / ".gen_files").exists()
+
     def test_gitignore_gets_single_generated_files_pattern(self, tmp_path):
         (tmp_path / "app.py").write_text("def hello():\n    return 1\n")
         (tmp_path / ".gitignore").write_text("*_code_graph_*.txt\n")
