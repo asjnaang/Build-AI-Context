@@ -93,3 +93,11 @@ Scope: product-only (IntelliJ tool-window lifecycle)
 - Fix. Associate panel disposal with tool-window content and unsubscribe the callback when the panel is disposed.
 - Verification. IntelliJ plugin compilation and packaging passed. Panel recreation has yet to be tested in the IDE.
 - Commit. Dispose IntelliJ tool-window subscriptions with content.
+
+Where: product · agent
+Scope: product-only (CLI gzip split packing)
+
+- Problem and cause. The splitter produced an underfilled tail and extra payloads on compressible inputs.
+- Fix. Balance packed groups within the existing byte cap. Use gzip level 4 for split members, with one compression per member.
+- Verification. All eight split performance tests and the full Python suite passed.
+- Commit. Balance gzip split payloads within the size limit.
