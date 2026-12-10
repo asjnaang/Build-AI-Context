@@ -1,26 +1,37 @@
-# build-ai-context
+<h1 align="center">build-ai-context</h1>
 
-Export selected source and project files as readable text bundles or a Base64-encoded compressed text payload with a compact manifest and agent prompt. Perfect for feeding your codebase to AI assistants like Claude, GPT-4, Copilot, or any LLM.
+<p align="center"><b>Your whole project. Any AI chat. Three attachments.</b></p>
 
-**Commands:** `build-ai-context` or `baic` (short alias)
+<p align="center">
+Copy-pasting files into ChatGPT, Claude or Gemini loses some, mangles others and leaks secrets.<br>
+<code>baic</code> packs exactly the files you choose into three uploads the AI can unpack and verify.
+</p>
 
-## IDE Hosts
+<p align="center">
+<a href="#quick-start">Quick start</a> ·
+<a href="#what-changes">What changes</a> ·
+<a href="#ide-hosts">VS Code and JetBrains</a> ·
+<a href="#cli-reference">CLI reference</a>
+</p>
 
-Developers who cannot install Python can use the same Export workflow from the editor. Each Host is one **AI Context** panel: search, file format, Export, a checkable tree, Options, and Last export. gzip is the default and writes `baic_prompt.md`.
+---
 
-- **VS Code** — Search for **Build AI Context (baic)** in Extensions.
-- **IntelliJ Platform** — See the [plugin listing](https://plugins.jetbrains.com/plugin/36665-build-ai-context) for availability in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other platform IDEs.
+## What changes
 
-Both extensions run without Python. For local builds, see `ide/vscode/README.md` and `ide/intellij/plugin/README.md` in the checkout.
+| Without it | With `baic` |
+| --- | --- |
+| Paste files one by one and hope nothing is cut off | One payload, one manifest, one prompt: three attachments, whatever the project size |
+| The AI guesses which file a snippet came from | Every file keeps its path, and the manifest checks the payload and each file byte for byte |
+| `node_modules`, builds and `.env` files slip in | Build output, dependencies, secrets and old exports are skipped automatically |
+| You explain the repo layout in the chat | `--tree` and `--graph` hand the AI a map of files, definitions and imports |
+| Credentials end up in a chat log | `--redact` replaces API keys, tokens and passwords with `<REDACTED>` (text transport) |
 
-## Why use this?
-
-- **AI-Ready Output**: Bundles include metadata (file paths, line numbers, categories) so AI can precisely reference your code
-- **Smart Filtering**: Automatically skips build artifacts, dependencies, secrets, and previously exported bundles
-- **Flexible Selection**: 5 ways to select files - export everything, by category, by path, mixed, or by keywords in code
-- **Continuous Workflow**: Stay in the tool - export, then export more files without restarting
+**Pick files your way:** everything, by language, by path, a mix with name filters, or by words in
+the code (find every file that mentions `authenticate`).
 
 ## Quick Start
+
+The command is `build-ai-context`, or `baic` for short.
 
 ```bash
 # Install
@@ -38,6 +49,16 @@ baic . --all --force-ignored --paths outputs/knowledge outputs/latest-run
 # Non-interactive - export specific categories
 baic . --non-interactive --categories python typescript
 ```
+
+## IDE hosts
+
+
+Developers who cannot install Python can use the same Export workflow from the editor. Each Host is one **AI Context** panel: search, file format, Export, a checkable tree, Options, and Last export. gzip is the default and writes `baic_prompt.md`.
+
+- **VS Code** — Search for **Build AI Context (baic)** in Extensions.
+- **IntelliJ Platform** — See the [plugin listing](https://plugins.jetbrains.com/plugin/36665-build-ai-context) for availability in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other platform IDEs.
+
+Both extensions run without Python. For local builds, see `ide/vscode/README.md` and `ide/intellij/plugin/README.md` in the checkout.
 
 ## Installation
 
@@ -58,7 +79,8 @@ Use `.venv/bin/baic` directly or activate the environment with
 If a Python upgrade leaves an existing virtual environment unable to start,
 create a fresh one in a new directory with the current interpreter.
 
-## Interactive Mode (5 Ways to Select Files)
+<details>
+<summary><b>Interactive Mode (5 Ways to Select Files)</b></summary>
 
 When you run `baic` without flags, you'll see an interactive menu. Choose how to select files:
 
@@ -114,7 +136,10 @@ baic . --non-interactive --keywords TODO FIXME,BUG,HACK
 
 In interactive mode, you'll see a checkbox UI with all matching files pre-selected. Uncheck any files you don't want, then press Enter to bundle.
 
-## CLI Options
+</details>
+
+<details>
+<summary><b>CLI Options</b></summary>
 
 | Option | Description | Example |
 |--------|-------------|---------|
@@ -160,7 +185,10 @@ policy. Existing ignore rules, secret-file protection, and explicit exclusions s
 binary file is detected and represented internally as Base64, then archived from its original byte
 snapshot.
 
-## Categories Supported
+</details>
+
+<details>
+<summary><b>Categories Supported</b></summary>
 
 | Category | Extensions |
 |----------|------------|
@@ -180,6 +208,8 @@ excluded by default; include a specific ignored path with `--paths <path> --forc
 ### Category Aliases
 
 Shortcuts you can use: `py`→`python`, `ts`→`typescript`, `js`→`javascript`, `android`→`java_kotlin`, `ios`→`ios_apple`, `web`→`web_ui`, `sh`→`shell`, `dart`→`flutter`
+
+</details>
 
 ## Output Files
 
@@ -312,7 +342,8 @@ baic . --non-interactive --transport text --redact
 
 Redaction covers patterns such as API keys, tokens, and passwords in text bundle contents. Review the selected files, manifest, and any task text before sharing. These can include personal data, project and file names, or other private information. Gzip preserves the original file bytes.
 
-## What Gets Excluded
+<details>
+<summary><b>What Gets Excluded</b></summary>
 
 ### Automatically Skipped (No config needed)
 
@@ -348,7 +379,10 @@ baic . --non-interactive --paths .gen_files/git_commit_exports/run \
 - Private keys (`*.pem`, `*.key`, `id_rsa`)
 - Certificates, keystores, Firebase configs
 
-## Usage Examples
+</details>
+
+<details>
+<summary><b>Usage Examples</b></summary>
 
 ### Export Python code for Claude/GPT review
 
@@ -436,6 +470,8 @@ baic
 # Export shell scripts...
 # Answer N to exit
 ```
+
+</details>
 
 ## Using with AI Assistants
 
