@@ -95,7 +95,7 @@ class BaicController(private val project: Project) {
                         ),
                     )
                     if (indicator.isCanceled) return
-                    state.maxFileLines = settings.maxFileLines
+                    state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
                     state.applyScan(catalog)
                     completed = true
                 } catch (_: EngineCanceled) {
@@ -149,7 +149,7 @@ class BaicController(private val project: Project) {
             Messages.showWarningDialog(project, "Redaction requires text transport.", "Build AI Context")
             return
         }
-        state.maxFileLines = settings.maxFileLines
+        state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
         var includeSecretFiles = settings.includeSecretFiles
         if (includeSecretFiles && !confirmSecrets()) includeSecretFiles = false
         val output = settings.outputDir.trim().ifEmpty { null }
@@ -198,6 +198,12 @@ class BaicController(private val project: Project) {
                 }
             }
         })
+    }
+
+    fun applyLargeFileSetting() {
+        val settings = BaicSettings.getInstance().state
+        state.setLargeFileLimit(settings.maxFileLines, settings.forceBundle)
+        notifyChanged()
     }
 
     fun clearFilters() {

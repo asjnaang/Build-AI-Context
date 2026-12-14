@@ -95,6 +95,12 @@ class HostState(
         return maxFileLines
     }
 
+    /** "Include large files" lifts the line limit, so oversized files are checked like the CLI's --force-bundle. */
+    fun setLargeFileLimit(maxFileLines: Int, forceBundle: Boolean) {
+        this.maxFileLines = if (forceBundle) 0 else maxFileLines
+        catalog?.let { applyScan(it) }
+    }
+
     fun setPaths(raw: String) {
         filters.paths.clear()
         filters.paths.addAll(raw.split(Regex("[,;\\s]+")).map { it.trim() }.filter { it.isNotEmpty() })
