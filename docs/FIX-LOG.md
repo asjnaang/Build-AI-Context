@@ -1,3 +1,11 @@
+Where: product · codex
+Scope: product-only (README export behavior claims)
+
+- Problem and cause. The README promised exactly three attachments for every project and implied automatic secret-value protection. Split exports can contain multiple payloads, and default exclusions match secret-like paths rather than credentials inside file contents.
+- Fix. Qualify the default payload count and distinguish path-based exclusions from text-transport redaction.
+- Verification. Compared the wording with `--split` payload generation, scanner path patterns, and the redaction implementation.
+- Commit. This change.
+
 Where: product · agent
 Scope: all-users (CLI `--tree` and `--graph`)
 

@@ -20,9 +20,9 @@ Copy-pasting files into ChatGPT, Claude or Gemini loses some, mangles others and
 
 | Without it | With `baic` |
 | --- | --- |
-| Paste files one by one and hope nothing is cut off | One payload, one manifest, one prompt: three attachments, whatever the project size |
+| Paste files one by one and hope nothing is cut off | One default payload, one manifest and one prompt; `--split` adds payloads for large exports |
 | The AI guesses which file a snippet came from | Every file keeps its path, and the manifest checks the payload and each file byte for byte |
-| `node_modules`, builds and `.env` files slip in | Build output, dependencies, secrets and old exports are skipped automatically |
+| `node_modules`, builds and `.env` files slip in | Build output, dependencies, known secret-like paths and old exports are skipped automatically |
 | You explain the repo layout in the chat | `--tree` and `--graph` hand the AI a map of files, definitions and imports |
 | Credentials end up in a chat log | `--redact` replaces API keys, tokens and passwords with `<REDACTED>` (text transport) |
 
@@ -373,11 +373,13 @@ baic . --non-interactive --paths .gen_files/git_commit_exports/run \
     --force-ignored --force-bundle
 ```
 
-### Secrets (Skipped by default, include with `--include-secret-files`)
+### Secrets (Known secret-like paths skipped by default; include with `--include-secret-files`)
 
 - `.env` files and variants
 - Private keys (`*.pem`, `*.key`, `id_rsa`)
 - Certificates, keystores, Firebase configs
+
+These exclusions match known file and path patterns; they do not detect or remove credentials embedded in ordinary source files. `--redact` replaces common credential patterns only in text transport, and is off by default. Review the selected files and output before sharing.
 
 </details>
 
