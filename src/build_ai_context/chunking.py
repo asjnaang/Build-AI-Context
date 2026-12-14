@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from build_ai_context.constants import (
     LARGE_FILE_SKIP_LINES,
@@ -209,6 +209,7 @@ def split_into_chunks(
     max_lines: int,
     redact: bool = False,
     max_file_lines: Optional[int] = None,
+    on_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
     """
     Split repo source files into chunks for packing.
@@ -229,7 +230,14 @@ def split_into_chunks(
     overhead = chunk_overhead_lines(redact)
     skip_threshold = LARGE_FILE_SKIP_LINES if max_file_lines is None else max_file_lines
 
-    for source in files:
+    total_files = len(files)
+    for index, source in enumerate(files, start=1):
+        if on_progress:
+            on_progress(
+                index - 1,
+                total_files,
+                f"Splitting {source.rel_path.as_posix()}",
+            )
         lines = source.lines
         total_lines = len(lines)
         if total_lines == 0:
@@ -299,6 +307,12 @@ def split_into_chunks(
                     )
                 )
 
+    if on_progress:
+        on_progress(
+            total_files,
+            total_files,
+            f"Prepared {total_files:,} {'file' if total_files == 1 else 'files'}",
+        )
     return chunks, skipped
 
 
@@ -306,6 +320,7 @@ def pack_chunks(
     chunks: Sequence[FileChunk],
     max_lines: int,
     redact: bool = False,
+    on_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
     """
     Pack chunks into bundles respecting max_lines.
@@ -318,7 +333,14 @@ def pack_chunks(
     current_lines = 0
     overhead = chunk_overhead_lines(redact)
 
-    for chunk in chunks:
+    total_chunks = len(chunks)
+    for index, chunk in enumerate(chunks, start=1):
+        if on_progress:
+            on_progress(
+                index - 1,
+                total_chunks,
+                f"Packing {chunk.rel_path.as_posix()}",
+            )
         chunk_lines = len(chunk.lines)
         block_overhead = overhead
         total_needed = chunk_lines + block_overhead
@@ -347,4 +369,10 @@ def pack_chunks(
     if current_bundle:
         bundles.append(current_bundle)
 
+    if on_progress:
+        on_progress(
+            total_chunks,
+            total_chunks,
+            f"Packed {total_chunks:,} {'chunk' if total_chunks == 1 else 'chunks'}",
+        )
     return bundles, skipped
