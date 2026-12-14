@@ -1,3 +1,11 @@
+Where: product · claude
+Scope: product-only (IDE engines and Hosts: binary formats, binary policy, forced restore, absolute ignored paths)
+
+- Problem and cause. The VS Code and IntelliJ engines skipped the CLI's registered binary formats (`.pdf`, `.gz`) as unreadable, ignored `--binary-policy`, wrote no `transport_policy` omissions, and dropped absolute ignored paths that the CLI forced in. Restore into a non-empty folder could only fail in both Hosts.
+- Fix. Both engines scan registered binary formats as Base64 lines (encoding `base64`, no line limits), apply the include/skip/compressed-only plan with the CLI's omission records and large-binary warnings, and normalize absolute forced paths. Both Hosts gained a binary policy setting and a confirmed forced restore.
+- Verification. New Python-generated `binary-formats` goldens (include, compressed-only) match byte-for-byte in TypeScript and Kotlin. On `main` the same fixture gave the PDF and gzip as `binary` skips and the absolute ignored folders as missing. Python 349 passed, 1 skipped; TypeScript 32, Kotlin 39, VS Code 20 passed; IntelliJ plugin built. A TypeScript gzip export of the fixture restored byte-identical, and a second restore was refused without force and succeeded with it.
+- Commit. This change.
+
 Where: product · codex
 Scope: product-only (README export behavior claims)
 

@@ -18,6 +18,7 @@ class BaicSettings : PersistentStateComponent<BaicSettings.State> {
         var updateGitignore: Boolean = true,
         var outputDir: String = "",
         var transport: String = "tar-gz",
+        var binaryPolicy: String = "include",
         var forceBundle: Boolean = false,
         var forceIgnored: Boolean = false,
         var forceIgnoredPaths: String = "",

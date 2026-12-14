@@ -20,6 +20,7 @@ class BaicSettingsConfigurable : Configurable {
     private val split = JBCheckBox("Split gzip payloads under 19.9 MB")
     private val writeGraph = ComboBox(arrayOf("off", "txt", "json"))
     private val transport = ComboBox(arrayOf("tar-gz", "text"))
+    private val binaryPolicy = ComboBox(arrayOf("include", "skip", "compressed-only"))
     private val excludePaths = JBTextField()
     private val forceIncludeFormats = JBTextField()
     private val task = JBTextField()
@@ -40,6 +41,9 @@ class BaicSettingsConfigurable : Configurable {
             }
             row("Transport:") {
                 cell(transport).comment("gzip default matches CLI")
+            }
+            row("Binary policy:") {
+                cell(binaryPolicy).comment("PDF and .gz files (CLI --binary-policy): compressed-only keeps them out of text bundles")
             }
             row("Exclude paths:") {
                 cell(excludePaths).align(AlignX.FILL)
@@ -90,6 +94,7 @@ class BaicSettingsConfigurable : Configurable {
             split.isSelected != s.split ||
             (writeGraph.selectedItem as String) != s.writeGraph ||
             (transport.selectedItem as String) != s.transport ||
+            (binaryPolicy.selectedItem as String) != s.binaryPolicy ||
             excludePaths.text != s.excludePaths ||
             forceIncludeFormats.text != s.forceIncludeFormats ||
             task.text != s.task
@@ -105,6 +110,7 @@ class BaicSettingsConfigurable : Configurable {
         s.updateGitignore = updateGitignore.isSelected
         s.writeGraph = writeGraph.selectedItem as String
         s.transport = transport.selectedItem as String
+        s.binaryPolicy = binaryPolicy.selectedItem as String
         s.forceBundle = forceBundle.isSelected
         s.forceIgnored = forceIgnored.isSelected
         s.split = split.isSelected
@@ -123,6 +129,7 @@ class BaicSettingsConfigurable : Configurable {
         updateGitignore.isSelected = s.updateGitignore
         writeGraph.selectedItem = s.writeGraph
         transport.selectedItem = s.transport
+        binaryPolicy.selectedItem = s.binaryPolicy
         forceBundle.isSelected = s.forceBundle
         forceIgnored.isSelected = s.forceIgnored
         split.isSelected = s.split

@@ -155,13 +155,15 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("read_error")
             continue
         }
-        val binary = snapshotBytes.take(4096).any { it == 0.toByte() } ||
+        val binaryFormat = isBinaryFormat(rel)
+        val nulByte = snapshotBytes.take(4096).any { it == 0.toByte() } ||
             (forceFormat && suffix == ".sqlite3")
-        if (binary && !forceFormat) {
+        if (nulByte && !binaryFormat && !forceFormat) {
             bump("binary")
             continue
         }
-        val lines = if (binary) emptyList() else decodeTextLines(snapshotBytes)
+        val binary = binaryFormat || nulByte
+        val lines = if (binary) base64Lines(snapshotBytes) else decodeTextLines(snapshotBytes)
         val mode = try {
             val permissions = Files.getPosixFilePermissions(abs)
             PosixFilePermission.entries.foldIndexed(0) { index, bits, permission ->
@@ -184,7 +186,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
                 lines = lines,
                 snapshotBytes = snapshotBytes,
                 mode = mode,
-                encoding = if (binary) "binary" else "text",
+                encoding = if (binary) "base64" else "text",
             ),
         )
     }

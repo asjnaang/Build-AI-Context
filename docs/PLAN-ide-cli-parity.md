@@ -52,16 +52,17 @@ None requested by the owner (2026-12-14).
 | 4 | All three versions remain aligned with release rules; build and inspect both IDE packages and Python distribution. | Pending |
 
 ## Status
-- [ ] 1 Match chunk encoding metadata and text Bundle output to the CLI. (in progress)
-- [ ] 2 Match CLI path behavior in all engines and Hosts. (in progress)
-- [ ] 3 Expose the remaining export/restore options in both Hosts.
-- [ ] 4 Bump versions and record results.
+- [x] 1 Match chunk encoding metadata and text Bundle output to the CLI.
+- [x] 2 Match CLI path behavior in all engines and Hosts (engine goldens; Host UI flow on real data still pending).
+- [x] 3 Binary formats and binary policy in both engines (shared `binary-formats` goldens), `baic.binaryPolicy` / IntelliJ binary policy setting, confirmed forced restore in both Hosts. Merged `feat/cli-export-progress` first (`26fe042`).
+- [x] 4 IDE plugins bumped to 0.2.0; Python stays at the unreleased 1.2.0 from the merged progress branch.
+- [ ] 5 Real-data-copy IDE UI flows (both Hosts) with a local recording; release-runbook package checks.
 
 ## Results
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
-| Absolute ignored paths and responsive selection | Pending | not verified |
-| Host options match CLI artifacts | Pending | not verified |
+| Absolute ignored paths and responsive selection | `forced-paths` golden passes in TS and Kotlin; on `main` TS returned only `main.py` | engine verified, UI not verified |
+| Host options match CLI artifacts | `binary-formats` include/compressed-only goldens pass in TS and Kotlin; on `main` TS skipped both as `binary` | engine verified, UI not verified |
 | Real-data-copy CLI and IDE flows, restores, release checks, version sync | Pending | not verified |
 
 ## Left for later

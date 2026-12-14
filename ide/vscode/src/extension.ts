@@ -373,7 +373,19 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       if (!dest?.[0]) return;
       try {
-        const result = restoreExport(picked[0].fsPath, dest[0].fsPath, false);
+        let result;
+        try {
+          result = restoreExport(picked[0].fsPath, dest[0].fsPath, false);
+        } catch (err) {
+          if (!(err instanceof RestoreError) || !err.message.startsWith("Output is not empty")) throw err;
+          const pick = await vscode.window.showWarningMessage(
+            `${dest[0].fsPath} is not empty. Replace its contents with the restored files? (CLI --restore-force)`,
+            { modal: true },
+            "Replace",
+          );
+          if (pick !== "Replace") return;
+          result = restoreExport(picked[0].fsPath, dest[0].fsPath, true);
+        }
         vscode.window.showInformationMessage(`Restored ${result.restoredCount} file(s) to ${result.destination}`);
       } catch (err) {
         const message = err instanceof RestoreError || err instanceof Error ? err.message : String(err);

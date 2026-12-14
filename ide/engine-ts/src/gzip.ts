@@ -34,7 +34,7 @@ export interface GzipSource {
   sha256: string;
   data: Buffer;
   mode: number;
-  encoding: "text" | "binary";
+  encoding: "text" | "base64";
 }
 
 export interface PayloadRecord {
@@ -109,7 +109,7 @@ function partSource(source: GzipSource, partData: Buffer, memberPath: string): G
     sha256: sha256(partData),
     data: partData,
     mode: source.mode,
-    encoding: "binary",
+    encoding: "base64",
   };
 }
 

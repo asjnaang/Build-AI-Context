@@ -15,6 +15,8 @@ WORKSPACE = ROOT / "ide" / "testdata" / "workspaces" / "small-py"
 GOLDEN = ROOT / "ide" / "testdata" / "golden" / "small-py"
 FORCED_PATHS_WORKSPACE = ROOT / "ide" / "testdata" / "workspaces" / "forced-paths"
 FORCED_PATHS_GOLDEN = ROOT / "ide" / "testdata" / "golden" / "forced-paths"
+BINARY_WORKSPACE = ROOT / "ide" / "testdata" / "workspaces" / "binary-formats"
+BINARY_GOLDEN = ROOT / "ide" / "testdata" / "golden" / "binary-formats"
 
 TIMESTAMP_RE = re.compile(r"\d{8}T\d{6}(?:Z|[+-]\d{4})?")
 ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:\+00:00|Z)")
@@ -140,6 +142,28 @@ def main() -> int:
             ),
         }
         (FORCED_PATHS_GOLDEN / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+
+    # Registered binary formats (.pdf, .gz) under each text-transport binary policy.
+    BINARY_GOLDEN.mkdir(parents=True, exist_ok=True)
+    for policy in ("include", "compressed-only"):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dest = tmp_path / "binary-formats"
+            shutil.copytree(BINARY_WORKSPACE, dest, ignore=shutil.ignore_patterns(".DS_Store"))
+            export_dir = tmp_path / "binary-formats-export"
+            code = _run_cli(
+                [str(dest), "--all", "--transport", "text", "--binary-policy", policy, "--output-dir", str(export_dir)]
+            )
+            if code != 0:
+                print(f"binary formats export failed ({policy}): {code}", file=sys.stderr)
+                return code
+            for path in sorted(export_dir.iterdir()):
+                stable = TIMESTAMP_RE.sub("TIMESTAMP", path.name)
+                text = _normalize(path.read_text(encoding="utf-8"), dest)
+                if "_bundle_001_TIMESTAMP.txt" in stable:
+                    (BINARY_GOLDEN / f"{policy}-bundle.txt").write_text(text, encoding="utf-8")
+                elif "_manifest_TIMESTAMP.json" in stable:
+                    (BINARY_GOLDEN / f"{policy}-manifest.json").write_text(text, encoding="utf-8")
 
     print(f"wrote goldens to {GOLDEN} and {FORCED_PATHS_GOLDEN}")
     return 0

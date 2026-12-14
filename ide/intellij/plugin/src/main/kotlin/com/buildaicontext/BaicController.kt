@@ -164,6 +164,7 @@ class BaicController(private val project: Project) {
                             updateGitignore = settings.updateGitignore,
                             includeSecretFiles = includeSecretFiles,
                             transport = settings.transport.ifBlank { "tar-gz" },
+                            binaryPolicy = settings.binaryPolicy.ifBlank { "include" },
                             forceBundle = settings.forceBundle,
                             split = settings.split,
                             task = settings.task.trim().ifEmpty { null },
@@ -240,7 +241,21 @@ class BaicController(private val project: Project) {
             null,
         ) ?: return
         try {
-            val (path, count) = restoreExport(Path.of(source.path), Path.of(dest.path), false)
+            val (path, count) = try {
+                restoreExport(Path.of(source.path), Path.of(dest.path), false)
+            } catch (err: RestoreError) {
+                if (err.message?.startsWith("Output is not empty") != true) throw err
+                val choice = Messages.showYesNoDialog(
+                    project,
+                    "${dest.path} is not empty. Replace its contents with the restored files? (CLI --restore-force)",
+                    "Restore Into Non-Empty Folder",
+                    "Replace",
+                    "Cancel",
+                    Messages.getWarningIcon(),
+                )
+                if (choice != Messages.YES) return
+                restoreExport(Path.of(source.path), Path.of(dest.path), true)
+            }
             notifyPath("Restored $count file(s)", path.toString())
         } catch (err: RestoreError) {
             Messages.showErrorDialog(project, err.message, "Restore failed")

@@ -115,3 +115,12 @@ test("AI Context is a single export-first panel, not three tree views", () => {
   const menu = pkg.contributes?.menus?.["view/title"] ?? [];
   assert.ok(menu.some((item) => item.command === "baic.export" && item.when?.includes("baic.panel")));
 });
+
+test("binary policy setting matches CLI --binary-policy choices", () => {
+  const setting = pkg.contributes?.configuration?.properties?.["baic.binaryPolicy"] as
+    | { type?: string; default?: unknown; enum?: string[] }
+    | undefined;
+  assert.equal(setting?.type, "string");
+  assert.equal(setting?.default, "include");
+  assert.deepEqual(setting?.enum, ["include", "skip", "compressed-only"]);
+});

@@ -62,7 +62,8 @@ fun splitIntoChunks(
         val totalLines = lines.size
         if (totalLines == 0) continue
 
-        if (skipThreshold > 0 && totalLines >= skipThreshold) {
+        val lineLimitsApply = !isBinaryFormat(source.relPath)
+        if (lineLimitsApply && skipThreshold > 0 && totalLines >= skipThreshold) {
             skipped.add(
                 linkedMapOf(
                     "path" to source.relPath,
@@ -74,7 +75,7 @@ fun splitIntoChunks(
             continue
         }
 
-        if (totalLines >= policy.largeFileWarnLines) {
+        if (lineLimitsApply && totalLines >= policy.largeFileWarnLines) {
             skipped.add(
                 linkedMapOf(
                     "path" to source.relPath,

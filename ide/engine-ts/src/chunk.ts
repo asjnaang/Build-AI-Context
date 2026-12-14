@@ -1,3 +1,4 @@
+import { isBinaryFormat } from "./formats.ts";
 import { loadPolicy } from "./policy.ts";
 import { redactText } from "./redact.ts";
 import type { FileChunk, SourceFile } from "./types.ts";
@@ -64,7 +65,8 @@ export function splitIntoChunks(
     const totalLines = lines.length;
     if (totalLines === 0) continue;
 
-    if (skipThreshold > 0 && totalLines >= skipThreshold) {
+    const lineLimitsApply = !isBinaryFormat(source.relPath);
+    if (lineLimitsApply && skipThreshold > 0 && totalLines >= skipThreshold) {
       skipped.push({
         path: source.relPath,
         reason: "large_file_exceeds_skip_threshold",
@@ -74,7 +76,7 @@ export function splitIntoChunks(
       continue;
     }
 
-    if (totalLines >= policy.largeFileWarnLines) {
+    if (lineLimitsApply && totalLines >= policy.largeFileWarnLines) {
       skipped.push({
         path: source.relPath,
         reason: "large_file_warning",

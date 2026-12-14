@@ -63,6 +63,7 @@ data class ExportOptions(
     val writeGraph: String? = null,
     val updateGitignore: Boolean = true,
     val includeSecretFiles: Boolean = false,
+    val binaryPolicy: String = "include",
     val transport: String = "tar-gz",
     val forceBundle: Boolean = false,
     val split: Boolean = false,
