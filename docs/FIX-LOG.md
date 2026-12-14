@@ -1,4 +1,12 @@
 Where: product · claude
+Scope: product-only (IntelliJ engine `.gitignore` directory patterns)
+
+- Problem and cause. A `.gitignore` pattern without a trailing slash, such as `.claude`, compiled to a regex anchored at the end of the name, so the Kotlin engine skipped the directory entry but still exported the files beneath it. The CLI and the TypeScript engine ignore the whole directory, as git does.
+- Fix. Every rule also matches paths beneath the matched name.
+- Verification. New `GitIgnoreDirectoryRuleTest` failed before the fix and passes after; all 40 IntelliJ engine and plugin tests pass. In Android Studio on a copy of a real workspace, the export carried `.claude/launch.json` and `.claude/settings.local.json` that the CLI left out.
+- Commit. This change.
+
+Where: product · claude
 Scope: product-only (VS Code and IntelliJ Host rescans)
 
 - Problem and cause. Every option change starts a catalog scan. In VS Code, an older scan that finished last overwrote the newer result, so after setting several options the panel showed 493 results instead of 697. In IntelliJ, a change made during a running scan was dropped, leaving results for old options.
