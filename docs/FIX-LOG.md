@@ -1,4 +1,12 @@
 Where: product · claude
+Scope: product-only (VS Code and IntelliJ Host rescans)
+
+- Problem and cause. Every option change starts a catalog scan. In VS Code, an older scan that finished last overwrote the newer result, so after setting several options the panel showed 493 results instead of 697. In IntelliJ, a change made during a running scan was dropped, leaving results for old options.
+- Fix. VS Code stamps each scan, cancels superseded ones, and applies only the newest catalog. IntelliJ queues one rescan with the newest settings when a change arrives mid-scan.
+- Verification. In an isolated VS Code with the built VSIX, the same panel steps on a copy of a real workspace showed 493 results before the fix and 697 after, matching the CLI. VS Code 20 and IntelliJ 40 tests pass.
+- Commit. This change.
+
+Where: product · claude
 Scope: product-only (IDE engines and Hosts: binary formats, binary policy, forced restore, absolute ignored paths)
 
 - Problem and cause. The VS Code and IntelliJ engines skipped the CLI's registered binary formats (`.pdf`, `.gz`) as unreadable, ignored `--binary-policy`, wrote no `transport_policy` omissions, and dropped absolute ignored paths that the CLI forced in. Restore into a non-empty folder could only fail in both Hosts.
