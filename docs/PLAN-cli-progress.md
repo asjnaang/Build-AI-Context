@@ -13,7 +13,7 @@ Non-goals: change the export format or IDE hosts, or rewrite the engine in Rust 
 - [x] CLI progress stays visible during scan, preparation, and write/compression; TTY and redirected output are readable and do not invent a percentage.
 - [x] Existing export bytes/manifest behavior stays the same; focused tests and full Python suite pass.
 - [x] Separate copied workloads exercise the 32+ snapshot-reader path and large split compression. Record actual reader/fallback, exact content and split settings, stage timings, and before/after observations.
-- [ ] Apply the required Python minor version bump in its own commit and complete the CLI checks in `docs/RELEASING.md` that apply to this CLI-only change.
+- [x] Apply the required Python minor version bump in its own commit and complete the CLI checks in `docs/RELEASING.md` that apply to this CLI-only change.
 
 ## Analysis
 - CLI prints scan, detected, and selected messages, then synchronously chunks/packs/writes without interim status (`src/build_ai_context/cli.py:435-620`).
@@ -66,12 +66,12 @@ Owner supplied an independent review report on 2026-12-14; all findings accepted
 | 2 | 64 x 1 MiB supported `.py` files; unsplit tar-gz; reader threshold is 32 | Three-run median: baseline 0.1706 s total (0.0611 scan, 0.0991 write); after 0.1628 s (0.0580 scan, 0.0954 write). One payload, exact restore. Native module unavailable; Python thread-pool fallback ran. Differences are within run-to-run spread. |
 | 2 | One 48 MiB deterministic incompressible `.pdf`; `--transport tar-gz --split` | Three-run median: baseline 1.4963 s total (0.0284 scan, 1.4660 write); after 1.5186 s (0.0281 scan, 1.4865 write). Four payloads, exact restore; no material speed change. |
 | 2 | Same 48 MiB `.pdf` and split settings; compression level 4 vs 1, three runs each | Level 4 median 1.4441 s; level 1 1.3444 s (6.9% faster), four payloads and exact restore both; max payload 19,814,768/19,900,000 bytes. Kept level 4 because the gain misses 15%. |
-| 3 | Python distribution version | Planned: validate `pyproject.toml` is the intended minor version and release commit is separate. |
+| 3 | Python distribution version | `pyproject.toml` is 1.2.0; wheel and sdist built, strict Twine check passed, and the version bump is staged for its separate release commit. Python 3.9 is unavailable on this machine, so the full Python suite ran on 3.13. |
 
 ## Status
 - [x] 1 Correct README payload and secret claims (commit subject: `Qualify README export behavior claims`).
 - [x] 2 Add truthful CLI progress and measure reader/compression paths (commit subject: `Show live progress during CLI exports`).
-- [ ] 3 Bump Python package version in a separate release commit.
+- [x] 3 Bump Python package version in a separate release commit (commit subject: `Release build-ai-context 1.2.0`).
 
 ## Results
 | Goal / Done-when line | Evidence | State |
@@ -80,7 +80,7 @@ Owner supplied an independent review report on 2026-12-14; all findings accepted
 | CLI progress rules | Approved by owner in this turn. | done |
 | CLI progress / tests | Focused suite: 14 passed. Full Python suite: 347 passed, 1 skipped. TTY and redirected CLI flows passed; gzip restore matched the 50,331,648-byte source exactly. | done |
 | Reader/compression benchmark | Explicit 64-file and 48 MiB split workloads; actual Python fallback recorded; before/after artifact restore passed. Rust reader unavailable; compression level 1 below 15% adoption threshold. | done |
-| Python version bump | | not done |
+| Python version bump and release checks | `pyproject.toml` 1.2.0; wheel/sdist build and strict Twine checks passed. Python tests: 347 passed, 1 skipped on Python 3.13. TypeScript engine: 28 passed; VS Code: 17 passed and package check passed; JetBrains tests/build and package check passed. CLI gzip, text/redaction, path/task, tree/graph, and restore flows passed on isolated fixtures; restore was byte-identical. Python 3.9 is not installed locally. | done |
 
 ## Left for later
 - Rust rewrite or additional native modules: defer unless the measured pipeline identifies Python work as a material bottleneck and a representative benchmark shows a meaningful end-to-end gain.
