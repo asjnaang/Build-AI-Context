@@ -205,3 +205,11 @@ Scope: product-only (JetBrains publishing status)
 - Fix. Report the missing environment secret and require an HTTP success status.
 - Verification. actionlint passed. A local stub verified missing credentials, redirect rejection, and a successful upload response.
 - Commit. Require an accepted response for JetBrains uploads.
+
+Where: product · claude
+Scope: product-only (both IDE Hosts; a real-workspace copy showed 228 of 236 files checked with Include large files ticked)
+
+- Problem and cause. Ticking Include large files exported oversized files only after the user checked them by hand, because the Hosts kept the line limit when choosing what starts checked. The CLI's `--force-bundle` includes them.
+- Fix. Include large files lifts the line limit in Host state, so oversized files start checked; unticking it unchecks them again.
+- Verification. New TS and Kotlin Host tests check, uncheck and export an oversized file, and cover space-separated absolute ignored folders in the Paths box. In VS Code, a real-workspace copy with four ignored folders went from 0 results (0.1.4) to 236 results, 236 selected; the export matched the CLI file list, and a CLI restore matched the source byte for byte.
+- Commit. Check large files when Include large files is ticked.

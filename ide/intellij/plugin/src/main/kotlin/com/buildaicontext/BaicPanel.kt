@@ -171,7 +171,10 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
         val forceBundleBox = JCheckBox("Include large files").apply {
             isSelected = settings.forceBundle
-            addActionListener { BaicSettings.getInstance().state.forceBundle = isSelected }
+            addActionListener {
+                BaicSettings.getInstance().state.forceBundle = isSelected
+                controller.applyLargeFileSetting()
+            }
         }
         val forceIgnoredBox = JCheckBox("Include ignored paths").apply {
             isSelected = settings.forceIgnored

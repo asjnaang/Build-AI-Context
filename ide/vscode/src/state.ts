@@ -113,6 +113,12 @@ export function addPath(state: HostState, relPath: string): void {
   if (state.catalog) applyScan(state, state.catalog);
 }
 
+/** "Include large files" lifts the line limit, so oversized files are checked like the CLI's --force-bundle. */
+export function setLargeFileLimit(state: HostState, maxFileLines: number, forceBundle: boolean): void {
+  state.maxFileLines = forceBundle ? 0 : maxFileLines;
+  if (state.catalog) applyScan(state, state.catalog);
+}
+
 export function setNameFilters(state: HostState, raw: string): void {
   state.filters.nameFilters = raw
     .split(/[,;\s]+/)

@@ -18,6 +18,7 @@ import {
   selectionFiles,
   selectSearchResults,
   setNameFilters,
+  setLargeFileLimit,
   setPathFilters,
   setSearchResultsChecked,
   toggleCategory,
@@ -69,8 +70,10 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const readMaxFileLines = () => {
-    state.maxFileLines = cfg().get<number>("maxFileLines") ?? 3000;
+    state.maxFileLines = (cfg().get<boolean>("forceBundle") ?? false) ? 0 : (cfg().get<number>("maxFileLines") ?? 3000);
   };
+  const applyLargeFileSetting = () =>
+    setLargeFileLimit(state, cfg().get<number>("maxFileLines") ?? 3000, cfg().get<boolean>("forceBundle") ?? false);
 
   const csv = (raw: string | undefined) =>
     (raw ?? "")
@@ -305,7 +308,10 @@ export function activate(context: vscode.ExtensionContext): void {
       case "setting":
         void cfg().update(message.key, message.checked, vscode.ConfigurationTarget.Workspace).then(async () => {
           if (message.key === "forceIgnored") await scanCmd(true);
-          else refreshAll();
+          else {
+            if (message.key === "forceBundle") applyLargeFileSetting();
+            refreshAll();
+          }
         });
         return;
       case "excludePaths":
@@ -401,7 +407,11 @@ export function activate(context: vscode.ExtensionContext): void {
       await cfg().update("transport", current === "tar-gz" ? "text" : "tar-gz", vscode.ConfigurationTarget.Workspace);
       refreshAll();
     }),
-    vscode.commands.registerCommand("baic.toggleForceBundle", () => toggleSetting("forceBundle")),
+    vscode.commands.registerCommand("baic.toggleForceBundle", async () => {
+      await toggleSetting("forceBundle");
+      applyLargeFileSetting();
+      refreshAll();
+    }),
     vscode.commands.registerCommand("baic.toggleForceIgnored", async () => {
       await toggleSetting("forceIgnored");
       await scanCmd(true);
