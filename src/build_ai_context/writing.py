@@ -17,7 +17,7 @@ import json
 import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set
+from typing import Callable, Dict, List, Optional, Sequence, Set
 
 from build_ai_context.chunking import render_chunk_block
 from build_ai_context.constants import (
@@ -366,12 +366,17 @@ def write_bundles_and_manifest(
     policy_omissions: Sequence[Dict[str, object]] = (),
     split: bool = False,
     split_payload_max_bytes: int = 19_900_000,
+    on_progress: Optional[Callable[[str, int, int, str], None]] = None,
 ) -> Path:
     """Write bundles and manifest to the output directory."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if transport_files is None:
         transport_files = selected_files
+
+    def report_progress(phase: str, completed: int, total: int, detail: str) -> None:
+        if on_progress:
+            on_progress(phase, completed, total, detail)
 
     source_lookup: Dict[str, SourceFile] = {
         item.rel_path.as_posix(): item for item in transport_files
@@ -448,12 +453,24 @@ def write_bundles_and_manifest(
 
         def archive_bytes_for(sources: Sequence[SourceFile]) -> bytes:
             output = io.BytesIO()
+            report_progress(
+                "Compressing",
+                0,
+                len(sources),
+                f"{len(sources):,} {'file' if len(sources) == 1 else 'files'}",
+            )
             with gzip.GzipFile(
                 filename="", mode="wb", fileobj=output, mtime=0,
                 compresslevel=GZIP_COMPRESSLEVEL,
             ) as gz_output:
                 with tarfile.open(fileobj=gz_output, mode="w", format=tarfile.PAX_FORMAT) as archive:
-                    for source in sources:
+                    for index, source in enumerate(sources, start=1):
+                        report_progress(
+                            "Compressing",
+                            index - 1,
+                            len(sources),
+                            f"{source.rel_path.as_posix()} · {source.size_bytes:,} bytes",
+                        )
                         data = source_bytes(source)
                         info = tarfile.TarInfo(source.rel_path.as_posix())
                         info.size = len(data)
@@ -462,6 +479,12 @@ def write_bundles_and_manifest(
                         info.uid = info.gid = 0
                         info.uname = info.gname = ""
                         archive.addfile(info, io.BytesIO(data))
+                        report_progress(
+                            "Compressing",
+                            index,
+                            len(sources),
+                            f"Compressed {source.rel_path.as_posix()}",
+                        )
             return output.getvalue()
 
         def payload_bytes_for(archive_name: str, archive_bytes: bytes) -> tuple[bytes, bytes]:
@@ -562,10 +585,31 @@ def write_bundles_and_manifest(
                     gz_output.write(member_bytes)
                 return compressed_output.getvalue()
 
-            compressed_members = {
-                source.rel_path.as_posix(): compressed_tar_member(source)
-                for source in sorted_sources
-            }
+            compressed_members: Dict[str, bytes] = {}
+            member_total = len(sorted_sources)
+            report_progress(
+                "Compressing",
+                0,
+                member_total,
+                f"{member_total:,} TAR {'member' if member_total == 1 else 'members'}",
+            )
+            for index, source in enumerate(sorted_sources, start=1):
+                display_path = part_owner.get(
+                    source.rel_path.as_posix(), source.rel_path.as_posix()
+                )
+                report_progress(
+                    "Compressing",
+                    index - 1,
+                    member_total,
+                    f"{display_path} · {source.size_bytes:,} bytes",
+                )
+                compressed_members[source.rel_path.as_posix()] = compressed_tar_member(source)
+                report_progress(
+                    "Compressing",
+                    index,
+                    member_total,
+                    f"Compressed {display_path}",
+                )
             end_blocks_output = io.BytesIO()
             with gzip.GzipFile(
                 filename="", mode="wb", fileobj=end_blocks_output, mtime=0,
@@ -705,9 +749,21 @@ def write_bundles_and_manifest(
         payload_records: List[Dict[str, object]] = []
         entry_part_lookup: Dict[str, int] = {}
         part_count = len(source_groups)
+        report_progress(
+            "Writing payloads",
+            0,
+            part_count,
+            f"{part_count:,} {'payload' if part_count == 1 else 'payloads'}",
+        )
         for part_index, (sources, archive_bytes) in enumerate(
             zip(source_groups, group_archives), start=1
         ):
+            report_progress(
+                "Writing payloads",
+                part_index - 1,
+                part_count,
+                f"Payload {part_index}/{part_count}",
+            )
             suffix = f"_part_{part_index:03d}_of_{part_count:03d}" if split else ""
             archive_name = f"{folder_name}_context{suffix}_{timestamp}.tar.gz"
             payload_name = f"{folder_name}_payload{suffix}_{timestamp}.txt"
@@ -732,6 +788,12 @@ def write_bundles_and_manifest(
                     "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
                     "entries": paths,
                 }
+            )
+            report_progress(
+                "Writing payloads",
+                part_index,
+                part_count,
+                f"Wrote {payload_name}",
             )
 
         entries = [
@@ -783,7 +845,19 @@ def write_bundles_and_manifest(
         return manifest_path
     if transport != "text":
         raise ValueError("transport must be 'tar-gz' or 'text'")
+    report_progress(
+        "Writing bundles",
+        0,
+        len(bundles),
+        f"{len(bundles):,} {'bundle' if len(bundles) == 1 else 'bundles'}",
+    )
     for index, bundle in enumerate(bundles, start=1):
+        report_progress(
+            "Writing bundles",
+            index - 1,
+            len(bundles),
+            f"Bundle {index}/{len(bundles)}",
+        )
         bundle_name = f"{folder_name}_bundle_{index:03d}_{timestamp}.txt"
         bundle_path = output_dir / bundle_name
         text_parts: List[str] = []
@@ -847,6 +921,12 @@ def write_bundles_and_manifest(
             )
 
         bundle_path.write_text("".join(text_parts), encoding="utf-8")
+        report_progress(
+            "Writing bundles",
+            index,
+            len(bundles),
+            f"Wrote {bundle_name}",
+        )
 
         manifest["bundles"].append(
             {

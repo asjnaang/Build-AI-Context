@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import List, Sequence
 
 from build_ai_context import __version__
+from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
     interactive_select_files,
     prompt_yes_no,
@@ -359,7 +360,10 @@ def run_quick_artifacts(args) -> int:
             exporter.print_warning("No supported files found.")
             return 1
 
-        exporter.print_info(f"Detected {len(all_files)} supported file(s).")
+        exporter.print_info(
+            f"Detected {len(all_files):,} supported "
+            f"{'file' if len(all_files) == 1 else 'files'}."
+        )
 
         timestamp = generate_timestamp()
         folder_name = root.name.replace(" ", "_")
@@ -401,6 +405,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
     """Run the exporter with given arguments."""
     if exporter is None:
         exporter = CodeExporter(redact=getattr(args, "redact", False))
+    progress = ExportProgress(exporter._console)
 
     try:
         task = resolve_task_content(args)
@@ -432,20 +437,27 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         if pre_scanned:
             all_files, skipped_reasons = pre_scanned
         else:
-            exporter.print_path("Scanning project: ", root, style="cyan")
             forced_scan_paths = (
                 expand_explicit_path_inputs(args.paths, root)
                 if getattr(args, "force_ignored", False)
                 else []
             )
-            all_files, skipped_reasons = exporter.scan_supported_files(
-                root,
-                skip_secret_files=skip_secret_files,
-                force_ignored_paths=forced_scan_paths,
-                force_include_formats=args.force_include_formats,
-                exclude_formats=args.exclude_formats,
-                metadata_only=args.transport == "tar-gz",
-            )
+            with progress.stage("Scanning workspace") as stage:
+                stage.describe(root.name)
+                all_files, skipped_reasons = exporter.scan_supported_files(
+                    root,
+                    skip_secret_files=skip_secret_files,
+                    force_ignored_paths=forced_scan_paths,
+                    force_include_formats=args.force_include_formats,
+                    exclude_formats=args.exclude_formats,
+                    metadata_only=args.transport == "tar-gz",
+                    on_progress=stage.describe,
+                )
+                stage.complete(
+                    f"{len(all_files):,} supported "
+                    f"{'file' if len(all_files) == 1 else 'files'} · "
+                    f"{sum(source.size_bytes for source in all_files):,} bytes"
+                )
 
         if not all_files:
             exporter.print_warning(
@@ -453,7 +465,10 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             )
             return 0, None, None
 
-        exporter.print_info(f"Detected {len(all_files)} supported file(s).")
+        exporter.print_info(
+            f"Detected {len(all_files):,} supported "
+            f"{'file' if len(all_files) == 1 else 'files'}."
+        )
 
         if args.non_interactive:
             if args.select_all:
@@ -473,7 +488,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
                 if matched_files:
                     exporter.print_info(
-                        f"Found {len(matched_files)} file(s) containing keywords: {', '.join(matched_keywords)}"
+                        f"Found {len(matched_files):,} "
+                        f"{'file' if len(matched_files) == 1 else 'files'} containing "
+                        f"keywords: {', '.join(matched_keywords)}"
                     )
                     selected_files = matched_files
                     selection_metadata = {
@@ -519,14 +536,26 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             return 0, None, None
 
         exporter.print_info(
-            f"Selected {len(selected_files)} file(s) out of {len(all_files)} supported file(s)."
+            f"Selected {len(selected_files):,} "
+            f"{'file' if len(selected_files) == 1 else 'files'} out of "
+            f"{len(all_files):,} supported "
+            f"{'file' if len(all_files) == 1 else 'files'}."
         )
 
         force_bundle_events: List[dict] = []
         if args.force_bundle and args.transport == "text":
-            selected_files, force_bundle_events = exporter.force_bundle_json_files(
-                selected_files, args.max_file_lines
-            )
+            with progress.stage("Sampling selected JSON files") as stage:
+                stage.describe(
+                    f"{len(selected_files):,} selected "
+                    f"{'file' if len(selected_files) == 1 else 'files'}"
+                )
+                selected_files, force_bundle_events = exporter.force_bundle_json_files(
+                    selected_files, args.max_file_lines
+                )
+                stage.complete(
+                    f"{len(selected_files):,} selected "
+                    f"{'file' if len(selected_files) == 1 else 'files'}"
+                )
         export_plan = build_export_plan(selected_files, args.transport, args.binary_policy)
         transport_files = list(export_plan.transport_files)
         if args.transport == "tar-gz":
@@ -544,11 +573,17 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             skipped_during_split = []
         else:
             effective_max_file_lines = 0 if args.force_bundle else args.max_file_lines
-            chunks, split_items = exporter.split_into_chunks(
-                transport_files,
-                bundle_max_lines,
-                max_file_lines=effective_max_file_lines,
-            )
+            with progress.stage("Preparing file chunks", total=len(transport_files)) as stage:
+                chunks, split_items = exporter.split_into_chunks(
+                    transport_files,
+                    bundle_max_lines,
+                    max_file_lines=effective_max_file_lines,
+                    on_progress=stage.update,
+                )
+                stage.complete(
+                    f"{len(chunks):,} chunks from {len(transport_files):,} "
+                    f"{'file' if len(transport_files) == 1 else 'files'}"
+                )
             warnings = [
                 item for item in split_items if item.get("reason") == "large_file_warning"
             ]
@@ -562,9 +597,14 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             )
             if forced_files:
                 forced_paths = {source.rel_path.as_posix() for source in forced_files}
-                forced_chunks, forced_items = exporter.split_into_chunks(
-                    forced_files, bundle_max_lines, max_file_lines=0
-                )
+                with progress.stage("Preparing selected large files", total=len(forced_files)) as stage:
+                    forced_chunks, forced_items = exporter.split_into_chunks(
+                        forced_files,
+                        bundle_max_lines,
+                        max_file_lines=0,
+                        on_progress=stage.update,
+                    )
+                    stage.complete(f"{len(forced_chunks):,} chunks")
                 chunks.extend(forced_chunks)
                 warnings.extend(
                     item for item in forced_items if item.get("reason") == "large_file_warning"
@@ -575,7 +615,13 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         if args.transport == "tar-gz":
             bundles, skipped_during_pack = [], []
         else:
-            bundles, skipped_during_pack = exporter.pack_chunks(chunks, bundle_max_lines)
+            with progress.stage("Packing file chunks", total=len(chunks)) as stage:
+                bundles, skipped_during_pack = exporter.pack_chunks(
+                    chunks,
+                    bundle_max_lines,
+                    on_progress=stage.update,
+                )
+                stage.complete(f"{len(bundles):,} bundles from {len(chunks):,} chunks")
         skipped_during_processing = skipped_during_split + skipped_during_pack
 
         output_dir = (
@@ -590,44 +636,67 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
 
         # Always generate filetree from ALL files - AI needs full project view
         output_dir.mkdir(parents=True, exist_ok=True)
-        filetree_content = exporter.generate_filetree(all_files, root)
+        with progress.stage("Writing filetree") as stage:
+            filetree_content = exporter.generate_filetree(all_files, root)
+            stage.complete(f"{len(all_files):,} {'path' if len(all_files) == 1 else 'paths'}")
         folder_name = root.name.replace(" ", "_")
         filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
         exporter.update_gitignore(root, filetree_name)
 
-        manifest_path = exporter.write_bundles_and_manifest(
-            root=root,
-            selected_files=selected_files,
-            transport_files=transport_files,
-            bundles=bundles,
-            output_dir=output_dir,
-            max_lines=bundle_max_lines,
-            max_file_lines=args.max_file_lines,
-            skipped_reasons=skipped_reasons,
-            selection_metadata=selection_metadata,
-            skip_secret_files=skip_secret_files,
-            skipped_during_pack=skipped_during_processing,
-            warnings=warnings,
-            filetree_name=filetree_name,
-            filetree_content=filetree_content,
-            timestamp=timestamp,
-            task=task,
-            transport=args.transport,
-            binary_policy=args.binary_policy,
-            policy_omissions=export_plan.omitted_files,
-            split=args.split,
-        )
+        write_total = len(bundles) if args.transport == "text" else None
+        with progress.stage("Writing export", total=write_total) as stage:
+            stage.describe(
+                f"{len(transport_files):,} "
+                f"{'file' if len(transport_files) == 1 else 'files'} · "
+                f"{sum(source.size_bytes for source in transport_files):,} bytes"
+            )
+            manifest_path = exporter.write_bundles_and_manifest(
+                root=root,
+                selected_files=selected_files,
+                transport_files=transport_files,
+                bundles=bundles,
+                output_dir=output_dir,
+                max_lines=bundle_max_lines,
+                max_file_lines=args.max_file_lines,
+                skipped_reasons=skipped_reasons,
+                selection_metadata=selection_metadata,
+                skip_secret_files=skip_secret_files,
+                skipped_during_pack=skipped_during_processing,
+                warnings=warnings,
+                filetree_name=filetree_name,
+                filetree_content=filetree_content,
+                timestamp=timestamp,
+                task=task,
+                transport=args.transport,
+                binary_policy=args.binary_policy,
+                policy_omissions=export_plan.omitted_files,
+                split=args.split,
+                on_progress=lambda phase, completed, total, detail: stage.update(
+                    completed, total, f"{phase} · {detail}"
+                ),
+            )
+            stage.complete(
+                f"{len(transport_files):,} "
+                f"{'file' if len(transport_files) == 1 else 'files'} · "
+                f"{len(bundles):,} text "
+                f"{'bundle' if len(bundles) == 1 else 'bundles'}"
+                if args.transport == "text"
+                else f"{len(transport_files):,} "
+                f"{'file' if len(transport_files) == 1 else 'files'}"
+            )
 
         overview_path = None
         if args.project_overview:
-            overview_path = exporter.write_project_overview(
-                root=root,
-                all_files=all_files,
-                selected_files=selected_files,
-                output_dir=output_dir,
-                selection_metadata=selection_metadata,
-                manifest_name=manifest_path.name,
-            )
+            with progress.stage("Writing project overview") as stage:
+                overview_path = exporter.write_project_overview(
+                    root=root,
+                    all_files=all_files,
+                    selected_files=selected_files,
+                    output_dir=output_dir,
+                    selection_metadata=selection_metadata,
+                    manifest_name=manifest_path.name,
+                )
+                stage.complete("project summary")
 
         exporter.print_success("\nExport complete.")
         exporter.print_path("Output directory : ", output_dir)
