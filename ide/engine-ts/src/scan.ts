@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import ignore from "ignore";
 import { minimatch } from "minimatch";
+import { base64Lines, isBinaryFormat } from "./formats.ts";
 import { loadPolicy } from "./policy.ts";
 import { normalizeSelectionPaths } from "./select.ts";
 import { EngineCanceled, type Catalog, type ScanOptions, type SourceFile } from "./types.ts";
@@ -224,13 +225,17 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
       bump("read_error");
       continue;
     }
-    const binary = snapshotBytes.subarray(0, 4096).includes(0) || (forceFormat && suffix === ".sqlite3");
-    if (binary && !forceFormat) {
+    const binaryFormat = isBinaryFormat(rel);
+    const nulByte = snapshotBytes.subarray(0, 4096).includes(0) || (forceFormat && suffix === ".sqlite3");
+    if (nulByte && !binaryFormat && !forceFormat) {
       bump("binary");
       continue;
     }
+    const binary = binaryFormat || nulByte;
     let lines: string[] = [];
-    if (!binary) {
+    if (binary) {
+      lines = base64Lines(snapshotBytes);
+    } else {
       try {
         lines = splitLines(decodeText(snapshotBytes));
       } catch {
@@ -250,7 +255,7 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
       lines,
       snapshotBytes,
       mode,
-      encoding: binary ? "binary" : "text",
+      encoding: binary ? "base64" : "text",
     });
   }
 

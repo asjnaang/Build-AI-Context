@@ -314,6 +314,16 @@
           "default": "",
           "description": "Comma-separated file extensions to exclude (CLI --exclude-formats)."
         },
+        "baic.binaryPolicy": {
+          "type": "string",
+          "enum": [
+            "include",
+            "skip",
+            "compressed-only"
+          ],
+          "default": "include",
+          "description": "Registered binary formats such as PDF (CLI --binary-policy): include them, skip them, or include them only in gzip transport."
+        },
         "baic.forceIncludeFormats": {
           "type": "string",
           "default": "",

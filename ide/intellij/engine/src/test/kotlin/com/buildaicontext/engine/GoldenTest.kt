@@ -88,4 +88,41 @@ class GoldenTest {
             normalizeExport(Files.readString(Path.of(result.promptPath)), catalog.workspace),
         )
     }
+
+    @Test
+    fun binaryFormatsUnderIncludePolicyMatchPythonCliGolden(@TempDir dir: Path) = assertBinaryGolden(dir, "include")
+
+    @Test
+    fun binaryFormatsUnderCompressedOnlyPolicyMatchPythonCliGolden(@TempDir dir: Path) = assertBinaryGolden(dir, "compressed-only")
+
+    private fun assertBinaryGolden(dir: Path, binaryPolicy: String) {
+        val workspace = testdataRoot().resolve("workspaces/binary-formats")
+        val golden = testdataRoot().resolve("golden/binary-formats")
+        val catalog = scan(workspace.toString(), ScanOptions(includeSecretFiles = false))
+        val base = select(catalog, Filters())
+        val selection = base.copy(
+            metadata = base.metadata.copy(selectionMode = "all", excludedPaths = emptyList(), excludedFormats = emptyList()),
+        )
+        val result = exportCatalog(
+            catalog,
+            selection,
+            ExportOptions(
+                outputDir = dir.toString(),
+                maxFileLines = 3000,
+                redact = false,
+                projectOverview = false,
+                updateGitignore = false,
+                transport = "text",
+                binaryPolicy = binaryPolicy,
+            ),
+        )
+        assertEquals(
+            Files.readString(golden.resolve("$binaryPolicy-manifest.json")),
+            normalizeExport(Files.readString(Path.of(result.manifestPath)), catalog.workspace),
+        )
+        assertEquals(
+            Files.readString(golden.resolve("$binaryPolicy-bundle.txt")),
+            normalizeExport(Files.readString(Path.of(result.bundlePaths[0])), catalog.workspace),
+        )
+    }
 }

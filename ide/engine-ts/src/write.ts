@@ -1,3 +1,4 @@
+import { binarySizeWarnings, buildExportPlan } from "./formats.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { packChunks, renderChunkBlock, splitIntoChunks } from "./chunk.ts";
@@ -48,6 +49,9 @@ export async function exportCatalog(
     ? selection.files
     : selection.files.filter((f) => !pathMatchesAnyPattern(f.relPath, policy.defaultSecretPatterns));
   const effective = { ...selection, files };
+  const binaryPolicy = options.binaryPolicy ?? "include";
+  const plan = buildExportPlan(files, transport, binaryPolicy);
+  const transportFiles = plan.transportFiles;
   const maxLines = policy.bundleMaxLines;
   const maxFileLines = options.forceBundle ? 0 : options.maxFileLines;
   const outDir = resolveOutputDir(root, options.outputDir);
@@ -62,7 +66,7 @@ export async function exportCatalog(
 
   if (transport === "tar-gz") {
     throwIfCanceled(options.isCanceled);
-    const gzipSources: GzipSource[] = effective.files.map((file) => ({
+    const gzipSources: GzipSource[] = transportFiles.map((file) => ({
       relPath: file.relPath,
       category: file.category,
       sizeBytes: file.sizeBytes,
@@ -78,7 +82,7 @@ export async function exportCatalog(
       sources: gzipSources,
       split: options.split === true,
     });
-    const warnings = effective.files
+    const warnings: Array<Record<string, unknown>> = transportFiles
       .filter((file) => options.maxFileLines > 0 && file.lineCount >= options.maxFileLines)
       .map((file) => ({
         path: file.relPath,
@@ -86,6 +90,7 @@ export async function exportCatalog(
         line_count: file.lineCount,
         threshold: options.maxFileLines,
       }));
+    warnings.push(...binarySizeWarnings(transportFiles, transport));
     const manifest: Record<string, unknown> = {
       tool: "build-ai-context",
       created_at_utc: new Date().toISOString(),
@@ -106,7 +111,7 @@ export async function exportCatalog(
       },
       selected_files: effective.files.map((f) => f.relPath),
       transported_files: gzip.logicalPaths,
-      transport_policy: { transport, binary_policy: "include", omitted_files: [] },
+      transport_policy: { transport, binary_policy: binaryPolicy, omitted_files: plan.omittedFiles },
       filetree: filetreeName,
       summary: {
         selected_file_count: effective.files.length,
@@ -114,7 +119,7 @@ export async function exportCatalog(
         selected_total_bytes: effective.files.reduce((n, f) => n + f.sizeBytes, 0),
         transported_file_count: gzip.archiveEntries.length,
         transported_total_bytes: gzip.archiveEntries.reduce((n, e) => n + Number(e.size_bytes), 0),
-        policy_omitted_count: 0,
+        policy_omitted_count: plan.omittedFiles.length,
         skipped_counts: catalog.skipped,
         skipped_during_pack_count: 0,
         warning_count: warnings.length,
@@ -153,18 +158,19 @@ export async function exportCatalog(
   }
 
   const { chunks, skipped: splitSkipped } = splitIntoChunks(
-    effective.files,
+    transportFiles,
     maxLines,
     options.redact,
     maxFileLines,
   );
   throwIfCanceled(options.isCanceled);
   const warnings = splitSkipped.filter((item) => item.reason === "large_file_warning");
+  warnings.push(...binarySizeWarnings(transportFiles, transport));
   const skippedDuringSplit = splitSkipped.filter((item) => item.reason !== "large_file_warning");
   const packed = packChunks(chunks, maxLines, options.redact);
   const skippedDuringPack = [...skippedDuringSplit, ...packed.skipped];
 
-  const sourceLookup = new Map(effective.files.map((s) => [s.relPath, s]));
+  const sourceLookup = new Map(transportFiles.map((s) => [s.relPath, s]));
   const manifest: Record<string, unknown> = {
     tool: "build-ai-context",
     created_at_utc: new Date().toISOString(),
@@ -183,16 +189,16 @@ export async function exportCatalog(
       excluded_formats: selection.metadata.excludedFormats ?? [],
     },
     selected_files: effective.files.map((f) => f.relPath),
-    transported_files: effective.files.map((f) => f.relPath),
-    transport_policy: { transport, binary_policy: "include", omitted_files: [] },
+    transported_files: transportFiles.map((f) => f.relPath),
+    transport_policy: { transport, binary_policy: binaryPolicy, omitted_files: plan.omittedFiles },
     filetree: filetreeName,
     summary: {
       selected_file_count: effective.files.length,
       selected_total_lines: effective.files.reduce((n, f) => n + f.lineCount, 0),
       selected_total_bytes: effective.files.reduce((n, f) => n + f.sizeBytes, 0),
-      transported_file_count: effective.files.length,
-      transported_total_bytes: effective.files.reduce((n, f) => n + f.sizeBytes, 0),
-      policy_omitted_count: 0,
+      transported_file_count: transportFiles.length,
+      transported_total_bytes: transportFiles.reduce((n, f) => n + f.sizeBytes, 0),
+      policy_omitted_count: plan.omittedFiles.length,
       skipped_counts: catalog.skipped,
       skipped_during_pack_count: skippedDuringPack.length,
       warning_count: warnings.length,

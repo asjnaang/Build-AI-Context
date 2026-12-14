@@ -32,6 +32,9 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         selection.files.filterNot { pathMatchesAnyPattern(it.relPath, policy.defaultSecretPatterns) }
     }
     val effective = selection.copy(files = files)
+    val transportEarly = if (options.transport == "text") "text" else "tar-gz"
+    val plan = buildExportPlan(files, transportEarly, options.binaryPolicy)
+    val transportFiles = plan.transportFiles
     val maxLines = policy.bundleMaxLines
     val maxFileLines = if (options.forceBundle) 0 else options.maxFileLines
     val transport = if (options.transport == "text") "text" else "tar-gz"
@@ -46,7 +49,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         throwIfCanceled(options.isCanceled)
         val promptPath = outDirEarly.resolve("baic_prompt.md")
         Files.writeString(promptPath, loadPromptMd("tar-gz", options.task))
-        val gzipSources = effective.files.map {
+        val gzipSources = transportFiles.map {
             GzipSource(
                 relPath = it.relPath,
                 category = it.category,
@@ -61,9 +64,9 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             outDirEarly, folderNameEarly, timestampEarly, gzipSources,
             split = options.split, isCanceled = options.isCanceled,
         )
-        val warnings = effective.files.filter { maxFileLines > 0 && it.lineCount >= options.maxFileLines }.map {
+        val warnings = transportFiles.filter { maxFileLines > 0 && it.lineCount >= options.maxFileLines }.map {
             mapOf("path" to it.relPath, "reason" to "large_file_warning", "line_count" to it.lineCount, "threshold" to options.maxFileLines)
-        }
+        } + binarySizeWarnings(transportFiles, transport)
         val firstPayload = gzip.payloadRecords.first()
         val manifest = linkedMapOf<String, Any?>(
             "tool" to "build-ai-context",
@@ -87,8 +90,8 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             "transported_files" to gzip.logicalPaths,
             "transport_policy" to linkedMapOf(
                 "transport" to transport,
-                "binary_policy" to "include",
-                "omitted_files" to emptyList<Any?>(),
+                "binary_policy" to options.binaryPolicy,
+                "omitted_files" to plan.omittedFiles,
             ),
             "filetree" to "${folderNameEarly}_file_tree_$timestampEarly.txt",
             "summary" to linkedMapOf(
@@ -97,7 +100,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 "selected_total_bytes" to effective.files.sumOf { it.sizeBytes },
                 "transported_file_count" to gzip.archiveEntries.size,
                 "transported_total_bytes" to gzip.archiveEntries.sumOf { (it["size_bytes"] as? Number)?.toLong() ?: 0L },
-                "policy_omitted_count" to 0,
+                "policy_omitted_count" to plan.omittedFiles.size,
                 "skipped_counts" to catalog.skipped,
                 "skipped_during_pack_count" to 0,
                 "warning_count" to warnings.size,
@@ -132,13 +135,13 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         )
     }
     val (chunks, splitSkipped) = splitIntoChunks(
-        effective.files,
+        transportFiles,
         maxLines,
         options.redact,
         maxFileLines,
     )
     throwIfCanceled(options.isCanceled)
-    val warnings = splitSkipped.filter { it["reason"] == "large_file_warning" }
+    val warnings = splitSkipped.filter { it["reason"] == "large_file_warning" } + binarySizeWarnings(transportFiles, transport)
     val skippedDuringSplit = splitSkipped.filter { it["reason"] != "large_file_warning" }
     val (packedBundles, packedSkipped) = packChunks(chunks, maxLines, options.redact)
     val skippedDuringPack = skippedDuringSplit + packedSkipped
@@ -150,7 +153,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     val folderName = Path.of(root).fileName.toString().replace(" ", "_")
     val filetreeName = "${folderName}_file_tree_$timestamp.txt"
 
-    val sourceLookup = effective.files.associateBy { it.relPath }
+    val sourceLookup = transportFiles.associateBy { it.relPath }
     val manifest = linkedMapOf<String, Any?>(
         "tool" to "build-ai-context",
         "created_at_utc" to Instant.now().toString(),
@@ -169,20 +172,20 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             "excluded_formats" to selection.metadata.excludedFormats,
         ),
         "selected_files" to effective.files.map { it.relPath },
-        "transported_files" to effective.files.map { it.relPath },
+        "transported_files" to transportFiles.map { it.relPath },
         "transport_policy" to linkedMapOf(
             "transport" to transport,
-            "binary_policy" to "include",
-            "omitted_files" to emptyList<Any?>(),
+            "binary_policy" to options.binaryPolicy,
+            "omitted_files" to plan.omittedFiles,
         ),
         "filetree" to filetreeName,
         "summary" to linkedMapOf(
             "selected_file_count" to effective.files.size,
             "selected_total_lines" to effective.files.sumOf { it.lineCount },
             "selected_total_bytes" to effective.files.sumOf { it.sizeBytes },
-            "transported_file_count" to effective.files.size,
-            "transported_total_bytes" to effective.files.sumOf { it.sizeBytes },
-            "policy_omitted_count" to 0,
+            "transported_file_count" to transportFiles.size,
+            "transported_total_bytes" to transportFiles.sumOf { it.sizeBytes },
+            "policy_omitted_count" to plan.omittedFiles.size,
             "skipped_counts" to catalog.skipped,
             "skipped_during_pack_count" to skippedDuringPack.size,
             "warning_count" to warnings.size,
