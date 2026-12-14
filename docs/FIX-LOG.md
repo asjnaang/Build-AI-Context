@@ -6,6 +6,14 @@ Scope: product-only (README export behavior claims)
 - Verification. Compared the wording with `--split` payload generation, scanner path patterns, and the redaction implementation.
 - Commit. This change.
 
+Where: product · codex
+Scope: product-only (Python CLI export progress)
+
+- Problem and cause. The CLI printed scan and selection summaries, then went quiet while it split, packed, compressed, and wrote large exports.
+- Fix. Show a live TTY stage with elapsed time and truthful counters where available; redirected output gets concise stage start/completion lines. Optional callbacks leave non-CLI callers unchanged.
+- Verification. Progress tests and the full Python suite passed. TTY output showed live elapsed status and advancing compression/payload counts; redirected gzip, text and path/task flows emitted concise stage logs. Gzip restored the 50,331,648-byte fixture exactly. Three-run before/after timings showed no material speed change; split compression level 1 was 6.9% faster than level 4 but missed the 15% threshold, so level 4 remains. The 64-file workload used the Python fallback because the optional native module is unavailable here.
+- Commit. This change.
+
 Where: product · agent
 Scope: all-users (CLI `--tree` and `--graph`)
 

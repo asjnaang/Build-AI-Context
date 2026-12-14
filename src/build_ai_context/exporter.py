@@ -5,7 +5,7 @@ Core export functionality for build_ai_context package.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from build_ai_context import chunking, filetree, graph, scanner, writing
 from build_ai_context.constants import extract_timestamp_from_dir_name
@@ -187,17 +187,25 @@ class CodeExporter:
         files: Sequence[SourceFile],
         max_lines: int,
         max_file_lines: int | None = None,
+        on_progress: Optional[Callable[[int, int, str], None]] = None,
     ) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
         """Split files into chunks respecting max lines."""
         return chunking.split_into_chunks(
-            files, max_lines, self.redact, max_file_lines=max_file_lines
+            files,
+            max_lines,
+            self.redact,
+            max_file_lines=max_file_lines,
+            on_progress=on_progress,
         )
 
     def pack_chunks(
-        self, chunks: Sequence[FileChunk], max_lines: int
+        self,
+        chunks: Sequence[FileChunk],
+        max_lines: int,
+        on_progress: Optional[Callable[[int, int, str], None]] = None,
     ) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
         """Pack chunks into bundles respecting max lines."""
-        return chunking.pack_chunks(chunks, max_lines, self.redact)
+        return chunking.pack_chunks(chunks, max_lines, self.redact, on_progress=on_progress)
 
     # -------------------------------------------------------------------------
     # Delegated methods from filetree module
@@ -268,6 +276,7 @@ class CodeExporter:
         policy_omissions: Sequence[Dict[str, object]] = (),
         split: bool = False,
         split_payload_max_bytes: int = 19_900_000,
+        on_progress: Optional[Callable[[str, int, int, str], None]] = None,
     ) -> Path:
         """Write bundles and manifest to the output directory."""
         return writing.write_bundles_and_manifest(
@@ -293,6 +302,7 @@ class CodeExporter:
             policy_omissions=policy_omissions,
             split=split,
             split_payload_max_bytes=split_payload_max_bytes,
+            on_progress=on_progress,
         )
 
     # -------------------------------------------------------------------------
