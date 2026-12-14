@@ -50,6 +50,8 @@ baic . --all --force-ignored --paths outputs/knowledge outputs/latest-run
 baic . --non-interactive --categories python typescript
 ```
 
+Long CLI exports show the active stage and elapsed time. File, chunk, and payload counts appear when the work has a known total; redirected output uses concise stage start and completion lines.
+
 ## IDE hosts
 
 

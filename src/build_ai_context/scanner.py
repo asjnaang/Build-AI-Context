@@ -11,7 +11,7 @@ import os
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pathspec
 
@@ -359,6 +359,7 @@ def scan_supported_files(
     exclude_formats: Sequence[str] = (),
     metadata_only: bool = False,
     read_mode: Optional[str] = None,
+    on_progress: Optional[Callable[[str], None]] = None,
 ) -> Tuple[List[SourceFile], Dict[str, int]]:
     """Scan supported files after applying authoritative format exclusions.
 
@@ -438,6 +439,8 @@ def scan_supported_files(
                 category = "config_docs"
             encoding = policy_for_path(path).scanner_encoding
             pending.append((path, rel_path, category, encoding, force_format))
+            if on_progress and len(pending) % 32 == 0:
+                on_progress(f"Found {len(pending):,} supported files · {rel_path.as_posix()}")
 
     body_indexes = [
         index
@@ -447,6 +450,9 @@ def scan_supported_files(
     ]
     snapshots: Dict[int, Optional[Tuple[int, bytes, str]]] = {}
     if body_indexes:
+        if on_progress:
+            count = len(body_indexes)
+            on_progress(f"Reading snapshots for {count:,} {'file' if count == 1 else 'files'}")
         loaded = load_snapshots([pending[index][0] for index in body_indexes])
         snapshots = dict(zip(body_indexes, loaded))
 
@@ -468,6 +474,9 @@ def scan_supported_files(
             continue
         discovered.append(source)
     discovered.sort(key=lambda item: item.rel_path.as_posix())
+    if on_progress:
+        count = len(discovered)
+        on_progress(f"Catalogued {count:,} supported {'file' if count == 1 else 'files'}")
     return discovered, dict(sorted(skipped_reasons.items()))
 
 
