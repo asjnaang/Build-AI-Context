@@ -56,14 +56,15 @@ None requested by the owner (2026-12-14).
 - [x] 2 Match CLI path behavior in all engines and Hosts (engine goldens; Host UI flow on real data still pending).
 - [x] 3 Binary formats and binary policy in both engines (shared `binary-formats` goldens), `baic.binaryPolicy` / IntelliJ binary policy setting, confirmed forced restore in both Hosts. Merged `feat/cli-export-progress` first (`26fe042`).
 - [x] 4 IDE plugins bumped to 0.2.0; Python stays at the unreleased 1.2.0 from the merged progress branch.
-- [ ] 5 Real-data-copy IDE UI flows (both Hosts) with a local recording; release-runbook package checks.
+- [x] 5a Real-data-copy IDE UI flows in both Hosts (screenshots kept locally).
+- [ ] 5b Local UI recording; release-runbook package checks.
 
 ## Results
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
-| Absolute ignored paths and responsive selection | `forced-paths` golden passes in TS and Kotlin; on `main` TS returned only `main.py` | engine verified, UI not verified |
-| Host options match CLI artifacts | `binary-formats` include/compressed-only goldens pass in TS and Kotlin; on `main` TS skipped both as `binary` | engine verified, UI not verified |
-| Real-data-copy CLI and IDE flows, restores, release checks, version sync | Pending | not verified |
+| Absolute ignored paths and responsive selection | `forced-paths` golden passes in TS and Kotlin; on `main` TS returned only `main.py` | verified in both Hosts on a real-data copy |
+| Host options match CLI artifacts | `binary-formats` include/compressed-only goldens pass in TS and Kotlin; on `main` TS skipped both as `binary` | verified in both Hosts on a real-data copy |
+| Real-data-copy CLI and IDE flows, restores, release checks, version sync | Same CLI options on a real-workspace copy: before the fix both Hosts showed 0 results with Export disabled; after it, VS Code and Android Studio both showed 697 results and exported the CLI's 697 paths; a CLI restore of each IDE export matched its source byte for byte (106 pdf/gz). The UI runs found and fixed the stale-scan race and the IntelliJ gitignored-directory bug. | UI and restore verified; recording and package checks pending |
 
 ## Left for later
 - None identified.
