@@ -89,6 +89,8 @@ export function activate(context: vscode.ExtensionContext): void {
     excludeFormats: csv(cfg().get<string>("excludeFormats")),
   });
 
+  // Each option change starts a scan; only the newest may apply its catalog.
+  let scanGeneration = 0;
   const scanCmd = async (quiet = false) => {
     if (!requireTrusted()) return;
     const root = workspaceRoot();
@@ -98,6 +100,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     readMaxFileLines();
     state.filters.excludePaths = csv(cfg().get<string>("excludePaths"));
+    const generation = ++scanGeneration;
+    const superseded = () => generation !== scanGeneration;
     activeScans++;
     attemptedScan = true;
     refreshAll();
@@ -111,9 +115,9 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           const catalog = await scan(root, {
             ...scanOptions(),
-            isCanceled: () => token.isCancellationRequested,
+            isCanceled: () => token.isCancellationRequested || superseded(),
           });
-          if (token.isCancellationRequested) return;
+          if (token.isCancellationRequested || superseded()) return;
           applyScan(state, catalog);
         } catch (err) {
           if (err instanceof EngineCanceled) return;

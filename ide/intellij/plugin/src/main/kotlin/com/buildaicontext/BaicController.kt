@@ -41,6 +41,8 @@ class BaicController(private val project: Project) {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     @Volatile private var exportWhenReady = false
     @Volatile var scanning = false
+    // An option changed during a scan: scan again with the newest settings when it ends.
+    @Volatile private var rescanRequested = false
         private set
 
     fun addListener(listener: () -> Unit) {
@@ -63,7 +65,10 @@ class BaicController(private val project: Project) {
         val root = workspacePath() ?: return
         synchronized(this) {
             if (thenExport) exportWhenReady = true
-            if (scanning) return
+            if (scanning) {
+                rescanRequested = true
+                return
+            }
             scanning = true
         }
         notifyChanged()
@@ -100,8 +105,17 @@ class BaicController(private val project: Project) {
                         Messages.showErrorDialog(project, err.message ?: err.toString(), "Catalog failed")
                     }
                 } finally {
-                    val shouldExport = synchronized(this@BaicController) {
+                    val rescan = synchronized(this@BaicController) {
                         scanning = false
+                        val again = rescanRequested
+                        rescanRequested = false
+                        again
+                    }
+                    if (rescan) {
+                        ApplicationManager.getApplication().invokeLater { scanProject() }
+                        return
+                    }
+                    val shouldExport = synchronized(this@BaicController) {
                         val queued = completed && exportWhenReady
                         exportWhenReady = false
                         queued
