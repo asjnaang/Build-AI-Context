@@ -213,3 +213,11 @@ Scope: product-only (both IDE Hosts; a real-workspace copy showed 228 of 236 fil
 - Fix. Include large files lifts the line limit in Host state, so oversized files start checked; unticking it unchecks them again.
 - Verification. New TS and Kotlin Host tests check, uncheck and export an oversized file, and cover space-separated absolute ignored folders in the Paths box. In VS Code, a real-workspace copy with four ignored folders went from 0 results (0.1.4) to 236 results, 236 selected; the export matched the CLI file list, and a CLI restore matched the source byte for byte.
 - Commit. Check large files when Include large files is ticked.
+
+Where: product · claude
+Scope: product-only (CI on a fresh checkout; 2 Python and 3 Kotlin tests failed)
+
+- Problem and cause. The forced-paths fixture ignores its own `outputs/` folder, so its files were never committed; tests passed only where the files existed locally.
+- Fix. Commit the fixture files under `outputs/` with a forced add. A synthetic `server.pem` stands in as the secret-shaped file the export must skip.
+- Verification. In a fresh clone: Python 349 passed, TS engine 32, VS Code 22, Kotlin engine 42; goldens unchanged.
+- Commit. Commit the ignored forced-paths fixture files.
