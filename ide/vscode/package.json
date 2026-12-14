@@ -294,6 +294,11 @@
           "type": "boolean",
           "default": false
         },
+        "baic.forceIgnoredPaths": {
+          "type": "string",
+          "default": "",
+          "description": "Comma- or space-separated paths to add from ignored directories when Include ignored paths is enabled (CLI --all --paths)."
+        },
         "baic.split": {
           "type": "boolean",
           "default": false,
@@ -303,6 +308,11 @@
           "type": "string",
           "default": "",
           "description": "Comma-separated relative paths to exclude (CLI --exclude-paths)."
+        },
+        "baic.excludeFormats": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated file extensions to exclude (CLI --exclude-formats)."
         },
         "baic.forceIncludeFormats": {
           "type": "string",

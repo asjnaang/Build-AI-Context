@@ -41,8 +41,10 @@ export function activate(context: vscode.ExtensionContext): void {
     transport: cfg().get<string>("transport") ?? "tar-gz",
     forceBundle: cfg().get<boolean>("forceBundle") ?? false,
     forceIgnored: cfg().get<boolean>("forceIgnored") ?? false,
+    forceIgnoredPaths: cfg().get<string>("forceIgnoredPaths") ?? "",
     split: cfg().get<boolean>("split") ?? false,
     excludePaths: cfg().get<string>("excludePaths") ?? "",
+    excludeFormats: cfg().get<string>("excludeFormats") ?? "",
     forceIncludeFormats: cfg().get<string>("forceIncludeFormats") ?? "",
   });
   let activeScans = 0;
@@ -78,9 +80,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const scanOptions = () => ({
     includeSecretFiles: cfg().get<boolean>("includeSecretFiles") ?? false,
-    forceIgnoredPaths: cfg().get<boolean>("forceIgnored") ? state.filters.paths : [],
+    forceIgnoredPaths: cfg().get<boolean>("forceIgnored")
+      ? (csv(cfg().get<string>("forceIgnoredPaths")).length
+          ? csv(cfg().get<string>("forceIgnoredPaths"))
+          : state.filters.paths)
+      : [],
     forceIncludeFormats: csv(cfg().get<string>("forceIncludeFormats")),
-    excludePaths: csv(cfg().get<string>("excludePaths")),
+    excludeFormats: csv(cfg().get<string>("excludeFormats")),
   });
 
   const scanCmd = async (quiet = false) => {
@@ -91,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     readMaxFileLines();
+    state.filters.excludePaths = csv(cfg().get<string>("excludePaths"));
     activeScans++;
     attemptedScan = true;
     refreshAll();
@@ -174,6 +181,7 @@ export function activate(context: vscode.ExtensionContext): void {
               writeGraph: writeGraph === "off" ? undefined : (writeGraph as "txt" | "json"),
               updateGitignore: cfg().get<boolean>("updateGitignore") ?? true,
               includeSecretFiles,
+              binaryPolicy: cfg().get<"include" | "skip" | "compressed-only">("binaryPolicy") ?? "include",
               transport,
               forceBundle,
               split,
@@ -281,7 +289,14 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       case "paths":
         setPathFilters(state, message.value);
-        refreshAll();
+        if ((cfg().get<boolean>("forceIgnored") ?? false) && !csv(cfg().get<string>("forceIgnoredPaths")).length) void scanCmd(true);
+        else refreshAll();
+        return;
+      case "ignoredPaths":
+        void cfg().update("forceIgnoredPaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
+          if (cfg().get<boolean>("forceIgnored") ?? false) void scanCmd(true);
+          else refreshAll();
+        });
         return;
       case "setting":
         void cfg().update(message.key, message.checked, vscode.ConfigurationTarget.Workspace).then(async () => {
@@ -290,7 +305,13 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         return;
       case "excludePaths":
-        void cfg().update("excludePaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
+        void cfg().update("excludePaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
+          state.filters.excludePaths = csv(message.value);
+          refreshAll();
+        });
+        return;
+      case "excludeFormats":
+        void cfg().update("excludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
         return;
       case "extraFormats":
         void cfg().update("forceIncludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));

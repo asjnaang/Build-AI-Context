@@ -18,6 +18,10 @@ internal fun smallPyWorkspace(): Path = testdataRoot().resolve("workspaces/small
 
 internal fun smallPyGolden(): Path = testdataRoot().resolve("golden/small-py")
 
+internal fun forcedPathsWorkspace(): Path = testdataRoot().resolve("workspaces/forced-paths")
+
+internal fun forcedPathsGolden(): Path = testdataRoot().resolve("golden/forced-paths")
+
 internal fun normalizeExport(text: String, projectRoot: String): String {
     return text
         .replace(Regex("\\d{8}T\\d{6}Z"), "TIMESTAMP")

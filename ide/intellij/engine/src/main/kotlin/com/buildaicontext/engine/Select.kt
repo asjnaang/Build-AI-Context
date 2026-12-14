@@ -181,8 +181,35 @@ fun select(catalog: Catalog, filters: Filters): Selection {
         selected = filterFilesByKeywords(selected, filters.keywords).first
     }
 
+    val parsedExcludedPaths = if (filters.excludePaths.isNotEmpty()) {
+        parseIntelligentInput(filters.excludePaths.joinToString("\n"), selected, catalog.workspace)
+    } else emptyList()
+    val pathInputs = if (parsedExcludedPaths.isNotEmpty()) parsedExcludedPaths else filters.excludePaths.toList()
+    val excludedResult = if (pathInputs.isNotEmpty()) {
+        filterFilesByPaths(selected, catalog.workspace, pathInputs)
+    } else Triple(emptyList(), emptyList(), emptyList())
+    val excludedFilePaths = excludedResult.first.map { it.relPath }.toSet()
+    selected = selected.filterNot { it.relPath in excludedFilePaths }
+
+    val excludedFormats = filters.excludeFormats.flatMap { it.split(',', ';', ' ', '\n', '\r') }
+        .mapNotNull { raw ->
+            val value = raw.trim().lowercase()
+            when {
+                value.isEmpty() -> null
+                value.startsWith("*.") -> value.drop(1)
+                value.startsWith(".") -> value
+                else -> ".$value"
+            }
+        }
+    val excludedFormatSet = excludedFormats.toSet()
+    selected = selected.filterNot { file ->
+        val name = Path.of(file.relPath).fileName.toString().lowercase()
+        val dot = name.lastIndexOf('.')
+        dot >= 0 && name.substring(dot) in excludedFormatSet
+    }
+
     selected = selected.sortedWith { a, b -> a.relPath.compareTo(b.relPath) }
-    val anyFilter = hasCat || constrainedEmpty || hasPath || hasName || hasKw
+    val anyFilter = hasCat || constrainedEmpty || hasPath || hasName || hasKw || pathInputs.isNotEmpty() || excludedFormats.isNotEmpty()
     return Selection(
         files = selected,
         metadata = SelectionMetadata(
@@ -195,6 +222,8 @@ fun select(catalog: Catalog, filters: Filters): Selection {
                 else -> emptyList()
             },
             missingPaths = missingPaths,
+            excludedPaths = excludedResult.second,
+            excludedFormats = excludedFormats,
         ),
     )
 }
@@ -211,7 +240,7 @@ fun applyMaxFileLines(selection: Selection, maxFileLines: Int): Pair<List<Source
     return included to oversized
 }
 
-private fun normalizeSelectionPaths(rawPaths: List<String>, root: String): List<String> {
+internal fun normalizeSelectionPaths(rawPaths: List<String>, root: String): List<String> {
     val normalized = ArrayList<String>()
     val rootPath = Path.of(root)
     for (raw in rawPaths) {

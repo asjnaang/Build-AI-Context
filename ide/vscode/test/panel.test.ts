@@ -13,6 +13,7 @@ const settings: PanelSettings = {
   task: "",
   forceBundle: false,
   forceIgnored: false,
+  forceIgnoredPaths: "",
   split: false,
   excludePaths: "",
   forceIncludeFormats: "",
@@ -48,10 +49,21 @@ test("export-first panel lists search, format, export, files, options, last expo
   assert.match(html, /<details[^>]*id="files"[^>]*open>/);
   assert.match(html, /<summary>Files<\/summary>/);
   assert.match(html, /<summary>Export options<\/summary>/);
+  assert.match(html, /id="ignoredPaths" aria-label="Ignored paths to add"/);
+  assert.match(html, /Paths<\/label><input id="paths"/);
   assert.doesNotMatch(html, /No export yet/);
   assert.equal(snap.transportLabel, "gzip");
   assert.ok(snap.selectedCount > 0);
   assert.ok(html.includes("README.md"));
+});
+
+test("additive ignored paths have a separate value from the Selection Paths filter", async () => {
+  const state = createState();
+  applyScan(state, await scan(root, { includeSecretFiles: false }));
+  state.filters.paths = ["src"];
+  const html = panelMarkup(panelSnapshot(state, { ...settings, forceIgnoredPaths: "outputs/a outputs/b" }));
+  assert.match(html, /id="paths" value="src"/);
+  assert.match(html, /id="ignoredPaths"[^>]*value="outputs\/a outputs\/b"/);
 });
 
 test("select-all checkbox reflects whether every visible result is checked", async () => {

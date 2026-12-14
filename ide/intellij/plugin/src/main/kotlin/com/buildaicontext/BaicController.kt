@@ -78,9 +78,14 @@ class BaicController(private val project: Project) {
                         root,
                         ScanOptions(
                             includeSecretFiles = settings.includeSecretFiles,
-                            forceIgnoredPaths = if (settings.forceIgnored) state.filters.paths.toList() else emptyList(),
+                            forceIgnoredPaths = if (settings.forceIgnored) {
+                                settings.forceIgnoredPaths.split(Regex("[,;\\s]+"))
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .ifEmpty { state.filters.paths.toList() }
+                            } else emptyList(),
                             forceIncludeFormats = settings.forceIncludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
-                            excludePaths = settings.excludePaths.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() },
+                            excludeFormats = settings.excludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
                             isCanceled = { indicator.isCanceled },
                         ),
                     )

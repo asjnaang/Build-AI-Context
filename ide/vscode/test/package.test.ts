@@ -15,6 +15,7 @@ const pkg = JSON.parse(
   author: { name: string; email: string };
   capabilities?: { untrustedWorkspaces?: { supported?: unknown }; virtualWorkspaces?: { supported?: unknown } };
   contributes?: {
+    configuration?: { properties?: Record<string, { type?: string; default?: unknown; description?: string }> };
     commands?: Array<{ command: string; enablement?: string }>;
     menus?: Record<string, Array<{ command: string; when?: string }>>;
     views?: Record<string, Array<{ id: string; name?: string; type?: string; visibility?: string }>>;
@@ -90,6 +91,13 @@ test("filter commands include filename, paths, and setting toggles", () => {
   ]) {
     assert.ok(ids.has(id), id);
   }
+});
+
+test("ignored paths setting documents additive CLI --all --paths behavior", () => {
+  const setting = pkg.contributes?.configuration?.properties?.["baic.forceIgnoredPaths"];
+  assert.equal(setting?.type, "string");
+  assert.equal(setting?.default, "");
+  assert.match(setting?.description ?? "", /--all --paths/);
 });
 
 test("AI Context is a single export-first panel, not three tree views", () => {

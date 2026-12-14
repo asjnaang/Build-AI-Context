@@ -9,6 +9,7 @@ export interface ScanOptions {
   includeSecretFiles: boolean;
   forceIgnoredPaths?: string[];
   forceIncludeFormats?: string[];
+  excludeFormats?: string[];
   excludePaths?: string[];
   isCanceled?: () => boolean;
 }
@@ -40,6 +41,7 @@ export interface Filters {
   nameFilters: string[];
   keywords: string[];
   excludePaths?: string[];
+  excludeFormats?: string[];
 }
 
 export interface SelectionMetadata {
@@ -48,6 +50,8 @@ export interface SelectionMetadata {
   selectedPaths: string[];
   nameFilters: string[];
   missingPaths: string[];
+  excludedPaths?: string[];
+  excludedFormats?: string[];
 }
 
 export interface Selection {
@@ -87,6 +91,7 @@ export interface ExportResult {
 export interface FileChunk {
   relPath: string;
   category: string;
+  encoding: "text" | "binary";
   chunkIndex: number;
   chunkCount: number;
   startLine: number;

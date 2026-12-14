@@ -25,6 +25,25 @@ class ScanTest {
     }
 
     @Test
+    fun absoluteForcedPathsIncludeSeveralIgnoredDirectoriesUnderTheWorkspace() {
+        val workspace = testdataRoot().resolve("workspaces/forced-paths")
+        val alpha = workspace.resolve("outputs/alpha").toAbsolutePath().normalize().toString()
+        val beta = workspace.resolve("outputs/beta").toAbsolutePath().normalize().toString()
+        val catalog = scan(
+            workspace.toString(),
+            ScanOptions(
+                forceIgnoredPaths = listOf(alpha, beta),
+                forceIncludeFormats = listOf(".sqlite3"),
+            ),
+        )
+        val ignored = catalog.files.map { it.relPath }.filter { it.startsWith("outputs/") }
+        assertEquals(
+            listOf("outputs/alpha/alpha.py", "outputs/beta/beta.py", "outputs/beta/cache.sqlite3"),
+            ignored,
+        )
+    }
+
+    @Test
     fun scanPreservesExecutablePermission(@TempDir workspace: Path) {
         assumeTrue(Files.getFileStore(workspace).supportsFileAttributeView("posix"))
         val script = Files.writeString(workspace.resolve("run.sh"), "#!/bin/sh\n")

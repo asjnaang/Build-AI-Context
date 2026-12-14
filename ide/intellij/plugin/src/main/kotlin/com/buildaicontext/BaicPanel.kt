@@ -124,6 +124,16 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         listen(keywordField) { controller.state.setKeywords(keywordField.text.orEmpty()) }
         listen(nameField) { controller.state.setNameFilters(nameField.text.orEmpty()) }
         listen(pathField) { controller.state.setPaths(pathField.text.orEmpty()) }
+        pathField.addActionListener {
+            val settings = BaicSettings.getInstance().state
+            if (settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+        }
+        pathField.addFocusListener(object : java.awt.event.FocusAdapter() {
+            override fun focusLost(event: java.awt.event.FocusEvent?) {
+                val settings = BaicSettings.getInstance().state
+                if (!rebuilding && settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+            }
+        })
         searchField.emptyText.text = "Search files…"
         searchField.accessibleContext.accessibleName = "Search files"
         listen(searchField) { controller.state.searchQuery = searchField.text.orEmpty() }
@@ -170,6 +180,20 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 controller.scanProject()
             }
         }
+        val ignoredPathsField = JBTextField(settings.forceIgnoredPaths).apply {
+            emptyText.text = "outputs/cache/, generated/"
+            addActionListener {
+                if (BaicSettings.getInstance().state.forceIgnored) controller.scanProject()
+            }
+            addFocusListener(object : java.awt.event.FocusAdapter() {
+                override fun focusLost(event: java.awt.event.FocusEvent?) {
+                    if (!rebuilding && BaicSettings.getInstance().state.forceIgnored) controller.scanProject()
+                }
+            })
+        }
+        listen(ignoredPathsField) {
+            BaicSettings.getInstance().state.forceIgnoredPaths = ignoredPathsField.text.orEmpty()
+        }
         val splitBox = JCheckBox("Split gzip payloads").apply {
             isSelected = settings.split
             addActionListener { BaicSettings.getInstance().state.split = isSelected }
@@ -179,7 +203,26 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
         listen(excludeField) {
             BaicSettings.getInstance().state.excludePaths = excludeField.text.orEmpty()
+            controller.state.filters.excludePaths.clear()
+            controller.state.filters.excludePaths.addAll(excludeField.text.orEmpty().split(',', ';').map { it.trim() }.filter { it.isNotEmpty() })
+            updateSummary()
         }
+        excludeField.addActionListener { reload() }
+        excludeField.addFocusListener(object : java.awt.event.FocusAdapter() {
+            override fun focusLost(event: java.awt.event.FocusEvent?) { if (!rebuilding) reload() }
+        })
+        controller.state.filters.excludePaths.clear()
+        controller.state.filters.excludePaths.addAll(settings.excludePaths.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() })
+        val excludeFormatsField = JBTextField(settings.excludeFormats).apply {
+            emptyText.text = ".md, .pdf"
+        }
+        listen(excludeFormatsField) {
+            BaicSettings.getInstance().state.excludeFormats = excludeFormatsField.text.orEmpty()
+        }
+        excludeFormatsField.addActionListener { controller.scanProject() }
+        excludeFormatsField.addFocusListener(object : java.awt.event.FocusAdapter() {
+            override fun focusLost(event: java.awt.event.FocusEvent?) { if (!rebuilding) controller.scanProject() }
+        })
         val formatsField = JBTextField(settings.forceIncludeFormats).apply {
             emptyText.text = ".sqlite3"
         }
@@ -193,8 +236,10 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         val advanced = panel {
             row { cell(forceBundleBox) }
             row { cell(forceIgnoredBox) }
+            row("Ignored paths to add") { cell(ignoredPathsField).align(AlignX.FILL) }
             row { cell(splitBox) }
             row("Exclude paths") { cell(excludeField).align(AlignX.FILL) }
+            row("Exclude formats") { cell(excludeFormatsField).align(AlignX.FILL) }
             row("Extra formats") { cell(formatsField).align(AlignX.FILL) }
         }.apply { isVisible = false }
         val advancedButton = disclosure("Advanced options", open = false) { open ->

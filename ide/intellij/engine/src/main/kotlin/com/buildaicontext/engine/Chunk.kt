@@ -5,6 +5,7 @@ fun bundleHeader(chunk: FileChunk): String {
         "=".repeat(60) + "\n" +
             "===== BEGIN FILE: ${chunk.relPath} =====\n" +
             "# category : ${chunk.category}\n" +
+              "# encoding : ${chunk.encoding}\n" +
             "# chunk : ${chunk.chunkIndex}/${chunk.chunkCount}\n" +
             "# line_range : ${chunk.startLine}-${chunk.endLine}\n" +
             "# total_lines : ${chunk.totalFileLines}\n" +
@@ -92,6 +93,7 @@ fun splitIntoChunks(
                 FileChunk(
                     relPath = source.relPath,
                     category = source.category,
+                    encoding = source.encoding,
                     chunkIndex = 1,
                     chunkCount = 1,
                     startLine = 1,
@@ -109,6 +111,7 @@ fun splitIntoChunks(
                     FileChunk(
                         relPath = source.relPath,
                         category = source.category,
+                        encoding = source.encoding,
                         chunkIndex = i + 1,
                         chunkCount = chunkCount,
                         startLine = start + 1,

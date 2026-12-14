@@ -510,6 +510,52 @@ class TestForceIgnoredTraversal:
 
         assert [item.rel_path.as_posix() for item in files] == [".gen_files/requested/include.txt"]
 
+    def test_absolute_forced_paths_match_shared_ignored_workspace(self):
+        root = Path("ide/testdata/workspaces/forced-paths").resolve()
+        alpha = root / "outputs" / "alpha"
+        beta = root / "outputs" / "beta"
+
+        files, _ = scan_supported_files(
+            root,
+            skip_secret_files=True,
+            force_ignored_paths=[str(alpha), str(beta)],
+            force_include_formats=[".sqlite3"],
+        )
+        selected, _, missing = filter_files_by_paths(files, root, [str(alpha), str(beta)])
+
+        assert not missing
+        assert [item.rel_path.as_posix() for item in selected] == [
+            "outputs/alpha/alpha.py",
+            "outputs/beta/beta.py",
+            "outputs/beta/cache.sqlite3",
+        ]
+
+    def test_multiple_absolute_paths_do_not_resolve_each_source_per_path(self, monkeypatch):
+        root = Path("ide/testdata/workspaces/forced-paths").resolve()
+        alpha = root / "outputs" / "alpha"
+        beta = root / "outputs" / "beta"
+        files, _ = scan_supported_files(
+            root,
+            skip_secret_files=True,
+            force_ignored_paths=[str(alpha), str(beta)],
+            force_include_formats=[".sqlite3"],
+        )
+        source_paths = {item.abs_path for item in files}
+        original_resolve = Path.resolve
+        resolved_sources = []
+
+        def tracked_resolve(path, *args, **kwargs):
+            if path in source_paths:
+                resolved_sources.append(path)
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", tracked_resolve)
+        selected, _, missing = filter_files_by_paths(files, root, [str(alpha), str(beta)])
+
+        assert not missing
+        assert len(selected) == 3
+        assert len(resolved_sources) <= len(files)
+
     def test_force_ignored_does_not_bypass_secret_safety(self, tmp_path):
         generated = tmp_path / ".gen_files" / "requested"
         generated.mkdir(parents=True)
