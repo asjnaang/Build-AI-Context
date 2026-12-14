@@ -628,13 +628,19 @@ def filter_files_by_paths(
     matched: List[SourceFile] = []
     missing_inputs: List[str] = []
 
+    absolute_candidates = {
+        Path(normalized) for normalized in normalized_paths if Path(normalized).is_absolute()
+    }
+    absolute_candidate_text = {str(candidate) for candidate in absolute_candidates}
+    resolved_files: Dict[Path, List[SourceFile]] = defaultdict(list)
+    if absolute_candidates:
+        # Resolve each source once. Resolving inside the per-input scan multiplies
+        # filesystem work by the number of requested paths.
+        for item in files:
+            resolved_files[item.abs_path.resolve()].append(item)
+
     for raw_input, normalized in zip(raw_paths, normalized_paths):
         raw_candidate = Path(raw_input).expanduser()
-        abs_candidate = (
-            raw_candidate.resolve()
-            if raw_candidate.is_absolute()
-            else (root / raw_candidate).resolve()
-        )
         raw_name = raw_candidate.name
         looks_like_file_name_only = (
             not raw_candidate.is_absolute() and "/" not in raw_input and "\\" not in raw_input
@@ -645,8 +651,11 @@ def filter_files_by_paths(
             for item in files
             if item.rel_path.as_posix() == normalized
             or item.rel_path.as_posix().startswith(normalized.rstrip("/") + "/")
-            or item.abs_path.resolve() == abs_candidate
         ]
+        if normalized in absolute_candidate_text:
+            exact_matches.extend(
+                item for item in resolved_files.get(Path(normalized), []) if item not in exact_matches
+            )
 
         if exact_matches:
             for item in exact_matches:

@@ -56,6 +56,7 @@ class ChunkTest {
             "=".repeat(60),
             "===== BEGIN FILE: dummy.py =====",
             "# category : python",
+            "# encoding : text",
             "# chunk : 1/1",
             "# line_range : 1-1",
             "# total_lines : 1",

@@ -20,8 +20,10 @@ class BaicSettings : PersistentStateComponent<BaicSettings.State> {
         var transport: String = "tar-gz",
         var forceBundle: Boolean = false,
         var forceIgnored: Boolean = false,
+        var forceIgnoredPaths: String = "",
         var split: Boolean = false,
         var excludePaths: String = "",
+        var excludeFormats: String = "",
         var forceIncludeFormats: String = "",
         var task: String = "",
     )

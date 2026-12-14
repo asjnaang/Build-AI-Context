@@ -1,0 +1,123 @@
+{
+  "tool": "build-ai-context",
+  "created_at_utc": "TIMESTAMP",
+  "project_root": "forced-paths",
+  "max_lines_per_bundle": 8000,
+  "max_file_lines": 3000,
+  "bundle_count": 1,
+  "skip_secret_like_files": true,
+  "selection": {
+    "selection_mode": "all",
+    "selected_categories": [],
+    "selected_paths": [
+      "outputs/alpha",
+      "outputs/beta"
+    ],
+    "name_filters": [],
+    "missing_paths": [],
+    "excluded_paths": [],
+    "excluded_formats": []
+  },
+  "selected_files": [
+    "main.py",
+    "outputs/alpha/alpha.py",
+    "outputs/beta/beta.py"
+  ],
+  "transported_files": [
+    "main.py",
+    "outputs/alpha/alpha.py",
+    "outputs/beta/beta.py"
+  ],
+  "transport_policy": {
+    "transport": "text",
+    "binary_policy": "include",
+    "omitted_files": []
+  },
+  "filetree": "forced-paths_file_tree_TIMESTAMP.txt",
+  "summary": {
+    "selected_file_count": 3,
+    "selected_total_lines": 3,
+    "selected_total_bytes": 53,
+    "transported_file_count": 3,
+    "transported_total_bytes": 53,
+    "policy_omitted_count": 0,
+    "skipped_counts": {
+      ".gitignore": 2,
+      "unsupported_type": 2
+    },
+    "skipped_during_pack_count": 0,
+    "warning_count": 0
+  },
+  "skipped_during_pack": [],
+  "warnings": [],
+  "bundles": [
+    {
+      "bundle": "forced-paths_bundle_001_TIMESTAMP.txt",
+      "files": [
+        {
+          "path": "forced-paths_file_tree_TIMESTAMP.txt",
+          "category": "filetree",
+          "size_bytes": 113,
+          "sha256": "",
+          "total_file_lines": 16,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 16,
+          "file_line_count": 16,
+          "bundle_start_line": 1,
+          "bundle_end_line": 16,
+          "bundle_line_count": 16
+        },
+        {
+          "path": "main.py",
+          "category": "python",
+          "encoding": "text",
+          "size_bytes": 24,
+          "sha256": "b989bf57e0d0b4cfbba01555aaeecd9c429f7cf87b19c05146c7392d9bed2307",
+          "total_file_lines": 1,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 1,
+          "file_line_count": 1,
+          "bundle_start_line": 17,
+          "bundle_end_line": 28,
+          "bundle_line_count": 12
+        },
+        {
+          "path": "outputs/alpha/alpha.py",
+          "category": "python",
+          "encoding": "text",
+          "size_bytes": 15,
+          "sha256": "25db40aeda69ceaad9b035648b58f5987dd0f940292c76e23340642b57cf2c66",
+          "total_file_lines": 1,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 1,
+          "file_line_count": 1,
+          "bundle_start_line": 29,
+          "bundle_end_line": 40,
+          "bundle_line_count": 12
+        },
+        {
+          "path": "outputs/beta/beta.py",
+          "category": "python",
+          "encoding": "text",
+          "size_bytes": 14,
+          "sha256": "cd54b070798351ba05c1479e201c727f1a851fcfc4dbcb178aa90de7b85e8cc0",
+          "total_file_lines": 1,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 1,
+          "file_line_count": 1,
+          "bundle_start_line": 41,
+          "bundle_end_line": 52,
+          "bundle_line_count": 12
+        }
+      ]
+    }
+  ]
+}

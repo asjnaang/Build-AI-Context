@@ -7,6 +7,7 @@ import test from "node:test";
 import { scan } from "../src/scan.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../testdata/workspaces/small-py");
+const forcedPathsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../testdata/workspaces/forced-paths");
 
 test("scan finds supported files and skips secrets and excluded dirs", async () => {
   const catalog = await scan(root, { includeSecretFiles: false });
@@ -17,6 +18,22 @@ test("scan finds supported files and skips secrets and excluded dirs", async () 
   assert.ok(!rels.some((r) => r.includes("node_modules")));
   assert.ok(!rels.includes(".env"));
   assert.equal(catalog.files.find((f) => f.relPath === "main.py")?.category, "python");
+});
+
+test("absolute forced paths include several ignored directories under the workspace", async () => {
+  const alpha = path.join(forcedPathsRoot, "outputs", "alpha");
+  const beta = path.join(forcedPathsRoot, "outputs", "beta");
+  const catalog = await scan(forcedPathsRoot, {
+    includeSecretFiles: false,
+    forceIgnoredPaths: [alpha, beta],
+    forceIncludeFormats: [".sqlite3"],
+  });
+  const ignored = catalog.files.map((file) => file.relPath).filter((rel) => rel.startsWith("outputs/"));
+  assert.deepEqual(ignored, [
+    "outputs/alpha/alpha.py",
+    "outputs/beta/beta.py",
+    "outputs/beta/cache.sqlite3",
+  ]);
 });
 
 test("latin-1 encoded file is readable", async () => {
