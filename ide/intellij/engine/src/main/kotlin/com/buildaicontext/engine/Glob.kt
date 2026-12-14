@@ -71,7 +71,8 @@ internal class GitIgnore(text: String) {
         val hasSlash = line.contains("/")
         val body = gitGlobBody(line)
         val prefix = if (anchored || hasSlash) "^" else "^(?:.*/)?"
-        val suffix = if (dirOnly) "(?:/.*)?$" else "$"
+        // Git ignores everything beneath a matched directory, with or without a trailing slash.
+        val suffix = "(?:/.*)?$"
         return Rule(negated, (prefix + body + suffix).toRegex())
     }
 
