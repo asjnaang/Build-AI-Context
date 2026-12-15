@@ -14,7 +14,7 @@ Run every command from the repository root.
 
 - Node 20+ and npm.
 - JDK 21. If `JAVA_HOME` points at a JDK that was removed, set it for the command:
-  `JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew ...`
+  `(cd ide/intellij && JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew ...)`
 - The `code` CLI is often not on `PATH` on macOS. Use the full path, or add it with
   **Shell Command: Install 'code' command in PATH**:
   `CODE="/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"`

@@ -116,6 +116,10 @@ products (CLI with `--paths`, and both IDE panels):
   in one paste. Tick **Include ignored paths**. Do not press Enter.
 - Pass when **Files selected** shows only the files inside those run folders, every
   pasted folder is represented, no source file is selected, and the export matches.
+- Repeat with a pasted path that contains a space, and with the **Ignored paths to add**
+  setting non-empty. The pasted folders must still be selected.
+- CLI: the same paths through `--paths` with `--force-ignored`. Without `--force-ignored`,
+  ignored folders are not scanned, and the CLI must say so instead of exporting nothing.
 
 ## Versions and packages
 
