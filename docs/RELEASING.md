@@ -77,6 +77,10 @@ Use semantic versions. Never reuse a version: every store rejects a second uploa
 
 ## Local verification before the release pull request
 
+[`TESTING.md`](TESTING.md) is the mandatory gate: reproduce first, then before/after for every
+product the change touches (CLI, VS Code, JetBrains), then nothing is merged or
+published without the owner's explicit yes.
+
 Run everything on this machine first. Work on a copy of a sample project, never on
 the original: exports write `.gen_files/` and update `.gitignore`. The reference
 sample is [Now in Android](https://github.com/android/nowinandroid).
