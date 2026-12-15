@@ -4,71 +4,88 @@
 
 <p align="center">
 Copy-pasting files into ChatGPT, Claude or Gemini loses some, mangles others and leaks secrets.<br>
-<code>baic</code> packs exactly the files you choose into three uploads the AI can unpack and verify.
+Build AI Context packs exactly the files you choose into three uploads the AI can unpack and check,
+from your terminal, VS Code or a JetBrains IDE.
 </p>
 
 <p align="center">
-<a href="#quick-start">Quick start</a> ·
+<a href="#get-started">Get started</a> ·
 <a href="#what-changes">What changes</a> ·
-<a href="#ide-hosts">VS Code and JetBrains</a> ·
-<a href="#cli-reference">CLI reference</a>
+<a href="#vs-code-and-jetbrains-ides">VS Code and JetBrains</a> ·
+<a href="#reference">Reference</a>
+</p>
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/asjnaang/build-ai-context/main/docs/assets/vscode-export.webp" width="760" alt="In VS Code, narrowing the file list to Python files under src and clicking Export writes the package and opens the generated prompt">
 </p>
 
 ---
 
+## Get started
+
+| Where you work | Install | First export |
+| --- | --- | --- |
+| Terminal (Python 3.9+) | `pip install build-ai-context` | Run `baic` in your project and follow the menu |
+| VS Code | [Build AI Context (baic)](https://marketplace.visualstudio.com/items?itemName=asjnaang.baic) on the Visual Studio Marketplace | Open **Build AI Context** in the Activity Bar, tick files, click **Export** |
+| IntelliJ IDEA, Android Studio, PyCharm, WebStorm and other JetBrains IDEs | [Build AI Context (baic)](https://plugins.jetbrains.com/plugin/36665-build-ai-context) on JetBrains Marketplace | Open the **Build AI Context** tool window, tick files, click **Export** |
+
+The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
+file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach all three to your AI chat and add your question.
+
 ## What changes
 
-| Without it | With `baic` |
-| --- | --- |
-| Paste files one by one and hope nothing is cut off | One default payload, one manifest and one prompt; `--split` adds payloads for large exports |
-| The AI guesses which file a snippet came from | Every file keeps its path, and the manifest checks the payload and each file byte for byte |
-| `node_modules`, builds and `.env` files slip in | Build output, dependencies, known secret-like paths and old exports are skipped automatically |
-| You explain the repo layout in the chat | `--tree` and `--graph` hand the AI a map of files, definitions and imports |
-| Credentials end up in a chat log | `--redact` replaces API keys, tokens and passwords with `<REDACTED>` (text transport) |
+| You want to | Copy-pasting by hand | With Build AI Context |
+| --- | --- | --- |
+| Share a whole project | Paste files one by one and hope nothing is cut off | Three attachments: the files, a manifest and a ready prompt; very large exports can be split into more parts |
+| Know which file the AI means | The AI guesses where a snippet came from | Every file keeps its path, and the manifest lets the AI check each file byte for byte |
+| Keep junk and secrets out | Dependencies, build output and `.env` files slip in | Those, known secret-like files and old exports are skipped automatically; an optional redaction mode replaces API keys, tokens and passwords |
+| Explain the project layout | You describe it in the chat | An optional file tree and code map (definitions and imports) go with the export |
 
 **Pick files your way:** everything, by language, by path, a mix with name filters, or by words in
 the code (find every file that mentions `authenticate`).
 
-## Quick Start
+## In the terminal
 
 The command is `build-ai-context`, or `baic` for short.
 
-```bash
-# Install
-pip install build-ai-context
+<p align="center">
+<img src="https://raw.githubusercontent.com/asjnaang/build-ai-context/main/docs/assets/cli-export.svg" width="760" alt="baic selects 39 Python files out of 172 supported files and writes the export and its manifest">
+</p>
 
+```bash
 # Interactive mode (recommended for first use)
 baic
 
-# Non-interactive - export everything supported
+# Export everything supported
 baic . --all
 
-# Export normal project files plus explicitly requested ignored/generated paths
-baic . --all --force-ignored --paths outputs/knowledge outputs/latest-run
-
-# Non-interactive - export specific categories
+# Export specific languages
 baic . --non-interactive --categories python typescript
+
+# Also export ignored or generated paths you name
+baic . --all --force-ignored --paths outputs/knowledge outputs/latest-run
 ```
 
-Long CLI exports show the active stage and elapsed time. File, chunk, and payload counts appear when the work has a known total; redirected output uses concise stage start and completion lines.
+Long exports show the active stage and elapsed time. File, chunk and payload counts appear when the work has a
+known total; redirected output uses concise stage start and completion lines. The image above was drawn from a
+real run on this repository by [`docs/assets/render_cli_demo.py`](docs/assets/render_cli_demo.py).
 
-## IDE hosts
+## VS Code and JetBrains IDEs
 
+Each IDE shows one **Build AI Context** panel: search, file format, Export, a checkable file tree, Options and
+Last export (Reveal output, Manifest, Open prompt). The panel uses the same compressed package as the CLI's
+default (`tar-gz`, labelled **gzip** in the IDE) and writes the same `baic_prompt.md`. No Python is needed.
 
-Developers who cannot install Python can use the same Export workflow from the editor. Each Host is one **AI Context** panel: search, file format, Export, a checkable tree, Options, and Last export. gzip is the default and writes `baic_prompt.md`.
+**Staying up to date.** Plugin releases are published to the Visual Studio Marketplace and JetBrains
+Marketplace from this repository, so your IDE offers each new version through its normal extension or plugin
+updates. The panel footer shows the installed version (for example `Build AI Context v0.2.1`). If an older VS
+Code copy installed under the previous ID `asjnaang.build-ai-context` is still present, the extension tells you
+to uninstall it and reload the window.
 
-- **VS Code** — Search for **Build AI Context (baic)** in Extensions.
-- **IntelliJ Platform** — See the [plugin listing](https://plugins.jetbrains.com/plugin/36665-build-ai-context) for availability in IntelliJ IDEA, Android Studio, WebStorm, PyCharm, and other platform IDEs.
+To build the plugins yourself, see [`ide/README.md`](ide/README.md), [`ide/vscode/README.md`](ide/vscode/README.md)
+and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
-Both extensions run without Python. For local builds, see `ide/vscode/README.md` and `ide/intellij/plugin/README.md` in the checkout.
-
-## Installation
-
-```bash
-pip install build-ai-context
-```
-
-For development, run these commands from the repository checkout:
+## Develop from a checkout
 
 ```bash
 python3 -m venv .venv
@@ -81,6 +98,9 @@ Use `.venv/bin/baic` directly or activate the environment with
 If a Python upgrade leaves an existing virtual environment unable to start,
 create a fresh one in a new directory with the current interpreter.
 
+## Reference
+
+Everything below is folded; open the part you need.
 <details>
 <summary><b>Interactive Mode (5 Ways to Select Files)</b></summary>
 
@@ -213,7 +233,9 @@ Shortcuts you can use: `py`→`python`, `ts`→`typescript`, `js`→`javascript`
 
 </details>
 
-## Output Files
+<details>
+<summary><b>Output files</b></summary>
+
 
 The default `tar-gz` transport keeps the generated package within the three-attachment workflow: one payload text file, one manifest, and one `baic_prompt.md`. The optional `text` transport preserves the readable framed-bundle behavior: BAIC writes readable, framed
 `*_bundle_*.txt` files capped at 8000 rendered lines, one manifest JSON, and the single `baic_prompt.md`.
@@ -254,7 +276,11 @@ of duplicating scanner, line-limit, redaction, transport, and warning conditions
 transport-neutral; renderers consume an explicit plan rather than inferring compressed archive membership from
 text-bundle chunks.
 
-## Filetree Feature
+</details>
+
+<details>
+<summary><b>File tree</b></summary>
+
 
 Generate a path list that AI agents can parse: one full relative path per line, each ending with a comma:
 
@@ -284,7 +310,11 @@ java_kotlin: 1
 python: 1
 ```
 
-## Code graph
+</details>
+
+<details>
+<summary><b>Code graph</b></summary>
+
 
 `baic --graph` writes a small map of the repo for AI agents: a per-file catalog of defs, plus import edges. Same flag style as `--tree`. One scan, then exit.
 
@@ -330,7 +360,11 @@ Catalog files are ordered by PageRank on local import edges (same idea as Aider'
 
 This is not a full call graph. Local imports are resolved to project files when we can; third-party / stdlib names stay as module strings.
 
-## Redaction
+</details>
+
+<details>
+<summary><b>Redaction and what gets skipped</b></summary>
+
 
 Redaction is off by default. Use the text transport to redact common credential patterns before sharing:
 
@@ -382,6 +416,8 @@ baic . --non-interactive --paths .gen_files/git_commit_exports/run \
 - Certificates, keystores, Firebase configs
 
 These exclusions match known file and path patterns; they do not detect or remove credentials embedded in ordinary source files. `--redact` replaces common credential patterns only in text transport, and is off by default. Review the selected files and output before sharing.
+
+</details>
 
 </details>
 
@@ -477,17 +513,23 @@ baic
 
 </details>
 
-## Using with AI Assistants
+<details>
+<summary><b>Using the export with an AI assistant</b></summary>
 
-1. **Run the exporter**: `baic . --categories python`
-2. **Upload the generated text**: Attach readable bundle files, or the single payload text file produced by `--transport tar-gz`.
-3. **Upload the manifest and prompt**: Attach the manifest and the generated `baic_prompt.md`.
-4. **Ask away**: The AI validates and extracts exact repository files before working.
+1. **Run the exporter**: `baic . --categories python`, or click **Export** in the IDE panel.
+2. **Upload the payload**: attach the `*_payload_*.txt` file from the default `tar-gz` package, or the readable
+   `*_bundle_*.txt` files if you chose `--transport text`.
+3. **Upload the manifest and prompt**: attach the `*_manifest_*.json` file and the generated `baic_prompt.md`.
+4. **Ask away**: the AI validates and extracts the exact repository files before working.
 
 Example prompt to AI:
-> "I've uploaded my Python project. Using the MANIFEST.json, find the authentication logic in src/auth.py and help me add password reset functionality."
+> "I've uploaded my Python project. Using the manifest, find the authentication logic in src/auth.py and help me add password reset functionality."
 
-## CLI Reference
+</details>
+
+<details>
+<summary><b>CLI options (full list)</b></summary>
+
 
 ```
 usage: build-ai-context [-h] [--max-file-lines N] [--output-dir OUTPUT_DIR]
@@ -528,22 +570,16 @@ options:
   --project-overview    Generate PROJECT_OVERVIEW.txt
 ```
 
-## Contributing
+</details>
 
-Contributions welcome! Please feel free to submit a Pull Request.
+<details>
+<summary><b>Large exports and restore</b></summary>
 
-Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
-
-## License
-
-MIT License - see LICENSE file for details.
-
-
-### Large files with compressed split transport
+#### Large files with compressed split transport
 
 With `--transport tar-gz --split`, a single PDF, SQLite database, or existing compressed file may exceed the payload limit. Such files are divided into deterministic transport members, recorded in `transport.reassembly`, and restored byte-for-byte by the generated extractor. Each payload remains an independently validated tar+gzip+base64 document.
 
-### How compressed split transport is packed
+#### How compressed split transport is packed
 
 With `--transport tar-gz --split`, BAIC limits each complete text payload to **19,900,000 bytes**. The limit
 includes the payload header, wrapped Base64 body, and line breaks, not only the gzip archive.
@@ -563,7 +599,7 @@ cost. Every payload except the unavoidable final residual is filled as closely a
 Oversized source files remain represented by deterministic `.baic-file-parts/` members and are reassembled from
 `transport.reassembly` after extraction and SHA-256 validation.
 
-### Restore a compressed export
+#### Restore a compressed export
 
 A `tar-gz` export can be rebuilt byte-for-byte from its generated manifest and payload files. The restore source
 and destination both have useful defaults:
@@ -599,3 +635,15 @@ should be replaced. BAIC never restores over or deletes the export source direct
 Restore validates the manifest, every payload and Base64 body, decoded archives, safe paths, entry hashes, and
 split-file reassembly before atomically publishing the rebuilt files. Readable `text` bundles are not accepted
 because they may be redacted and do not preserve every selected source byte.
+
+</details>
+
+## Contributing
+
+Contributions welcome! Please feel free to submit a Pull Request.
+
+Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
+
+## License
+
+MIT License - see LICENSE file for details.

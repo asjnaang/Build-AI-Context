@@ -1,4 +1,12 @@
 Where: product · claude
+Scope: product-only (README: AI-assistant steps and manifest name)
+
+- Problem and cause. The README's AI-assistant steps described readable bundles as the main output and `tar-gz` as an opt-in, while `tar-gz` is the default; the example prompt named `MANIFEST.json`, but exports write `*_manifest_*.json`.
+- Fix. The steps name the default payload, the optional `text` bundles and the real manifest pattern. The README makeover also adds a real VS Code clip, a CLI image drawn from a real run, one install table for the terminal, VS Code and JetBrains, and how plugin updates arrive.
+- Verification. Defaults checked in `cli.py`; manifest pattern in `restore.py` and in a real export. Anchors and relative links checked by script.
+- Commit. This change.
+
+Where: product · claude
 Scope: product-only (Paths input in the CLI, VS Code and IntelliJ: pasted folders, names with spaces, unmatched paths)
 
 - Problem and cause. Pasted Paths could leave the user's folders out of **Files selected** with no message. A saved "Ignored paths to add" setting replaced the pasted Paths in the ignored-folder scan, so pasting five folders when the setting held one selected that one folder; both IDEs split Paths on every space, which broke folder names containing a space; paths that matched nothing (a typo, a folder outside the workspace, an ignored folder with Include ignored paths unticked) were dropped silently in all three products, and the CLI exported nothing when a missing path shared a value with a valid one. In 0.2.0, a paste applied only after Enter or focus loss, so code files stayed selected.
