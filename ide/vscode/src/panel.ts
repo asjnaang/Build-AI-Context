@@ -138,6 +138,7 @@ select { width: auto; min-width: 88px; max-width: 60%; }
 .field-label { display: block; margin: 8px 0 4px; color: var(--vscode-descriptionForeground); }
 .advanced { margin-top: 8px; color: var(--vscode-descriptionForeground); font-size: 12px; }
 .advanced > * { margin: 6px 0; display: block; }
+.version { margin-top: 12px; font-size: 11px; opacity: 0.8; }
 </style>
 </head>
 <body>
@@ -146,6 +147,7 @@ select { width: auto; min-width: 88px; max-width: 60%; }
 const vscode = acquireVsCodeApi();
 const root = document.getElementById('root');
 function send(msg) { vscode.postMessage(msg); }
+const lastSent = {};
 function bind() {
   const search = document.getElementById('search');
   search?.addEventListener('input', (e) => send({ type: 'search', value: e.target.value }));
@@ -158,8 +160,22 @@ function bind() {
   document.getElementById('restore')?.addEventListener('click', () => send({ type: 'restore' }));
   document.getElementById('transport')?.addEventListener('change', (e) => send({ type: 'transport', value: e.target.value }));
   document.getElementById('keywords')?.addEventListener('change', (e) => send({ type: 'keywords', value: e.target.value }));
+  // Text fields apply on Enter, on focus loss and shortly after a paste. A redraw replaces the
+  // element and restores its text by script, after which the browser no longer fires 'change',
+  // so compare against the last value sent instead of relying on 'change' alone.
   for (const field of ['paths', 'task', 'filename']) {
-    document.getElementById(field)?.addEventListener('change', (e) => send({ type: field, value: e.target.value }));
+    const el = document.getElementById(field);
+    if (!el) continue;
+    if (lastSent[field] === undefined) lastSent[field] = el.value;
+    const commit = () => {
+      if (lastSent[field] === el.value) return;
+      lastSent[field] = el.value;
+      send({ type: field, value: el.value });
+    };
+    el.addEventListener('change', commit);
+    el.addEventListener('blur', commit);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+    el.addEventListener('paste', () => setTimeout(commit, 0));
   }
   document.getElementById('forceBundle')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceBundle', checked: e.target.checked }));
   document.getElementById('forceIgnored')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceIgnored', checked: e.target.checked }));

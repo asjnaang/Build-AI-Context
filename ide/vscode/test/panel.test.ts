@@ -40,6 +40,7 @@ test("export-first panel lists search, format, export, files, options, last expo
     "actions",
     "options",
     "lastExport",
+    "version",
   ]);
   assert.match(html, /Search files/);
   assert.match(html, /File format/);
@@ -104,4 +105,12 @@ test("export progress disables duplicate submission and success offers output ac
   const html = panelMarkup(panelSnapshot(state, settings));
   assert.match(html, />Reveal output</);
   assert.match(html, />Open prompt</);
+});
+
+test("the panel footer shows the running extension version", async () => {
+  const state = createState();
+  applyScan(state, await scan(root, { includeSecretFiles: false }));
+  const html = panelMarkup(panelSnapshot(state, { ...settings, version: "9.8.7" }));
+  assert.match(html, /<footer data-section="version"[^>]*>Build AI Context v9\.8\.7<\/footer>/);
+  assert.equal(headingOrder(html).at(-1), "version");
 });

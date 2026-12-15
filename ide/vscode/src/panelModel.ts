@@ -14,6 +14,7 @@ export type PanelSettings = {
   forceBundle: boolean;
   forceIgnored: boolean;
   forceIgnoredPaths: string;
+  version?: string;
   split: boolean;
   excludePaths: string;
   excludeFormats: string;
@@ -50,6 +51,7 @@ export type PanelSnapshot = {
   forceBundle: boolean;
   forceIgnored: boolean;
   ignoredPaths: string;
+  version: string;
   split: boolean;
   excludePaths: string;
   excludeFormats: string;
@@ -118,6 +120,7 @@ export function panelSnapshot(
     forceBundle: settings.forceBundle,
     forceIgnored: settings.forceIgnored,
     ignoredPaths: settings.forceIgnoredPaths,
+    version: settings.version ?? "",
     split: settings.split,
     excludePaths: settings.excludePaths,
     excludeFormats: settings.excludeFormats ?? "",
@@ -207,5 +210,6 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
   </details>
 </details>
 <section data-section="lastExport" class="actions"${last ? "" : " hidden"}>${last}</section>
+<footer data-section="version" class="meta version">Build AI Context v${escapeHtml(snapshot.version)}</footer>
 `.trim();
 }
