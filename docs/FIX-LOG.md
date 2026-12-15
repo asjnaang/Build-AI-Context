@@ -221,3 +221,11 @@ Scope: product-only (CI on a fresh checkout; 2 Python and 3 Kotlin tests failed)
 - Fix. Commit the fixture files under `outputs/` with a forced add. A synthetic `server.pem` stands in as the secret-shaped file the export must skip.
 - Verification. In a fresh clone: Python 349 passed, TS engine 32, VS Code 22, Kotlin engine 42; goldens unchanged.
 - Commit. Commit the ignored forced-paths fixture files.
+
+Where: product · claude
+Scope: product-only (VS Code with the earlier `asjnaang.build-ai-context` 0.1.0 still installed beside `asjnaang.baic` 0.2.0)
+
+- Problem and cause. The old extension ID registers the same `baic.panel` view and commands. Whichever starts first wins; when the old one won, 0.2.0 failed to activate ("View provider for 'baic.panel' already registered") and the panel showed 0.1.0 behavior, so ignored folders in Paths gave 0 results although the Extensions page said 0.2.0. Separately, a panel redraw restored the Paths text by script, after which the browser stopped firing `change`, so Enter could be lost.
+- Fix. VS Code detects the old ID at activation and offers Uninstall plus reload instead of failing silently. Both panels show the running version at the bottom. Paths applies on Enter, on focus loss and right after a paste in VS Code, and in IntelliJ also 0.7 s after typing stops.
+- Verification. A test profile with both extensions showed the warning; Uninstall reloaded the window, and three ignored folders pasted into Paths gave 208 results in a full copy of the real workspace. Android Studio with the new build: pasting the same folders without Enter gave 208 results; both footers read the version. VS Code 25 tests, Kotlin engine tests and buildPlugin passed.
+- Commit. Warn about the old extension ID, show the version, and apply Paths on paste.

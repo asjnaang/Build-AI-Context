@@ -123,15 +123,25 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         pathField.emptyText.text = "Paths"
         listen(keywordField) { controller.state.setKeywords(keywordField.text.orEmpty()) }
         listen(nameField) { controller.state.setNameFilters(nameField.text.orEmpty()) }
-        listen(pathField) { controller.state.setPaths(pathField.text.orEmpty()) }
-        pathField.addActionListener {
+        // Paths feed the ignored-folder scan: rescan on Enter, on focus loss, and shortly after typing or a paste stops.
+        val rescanForPaths = {
             val settings = BaicSettings.getInstance().state
-            if (settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+            if (!rebuilding && settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+        }
+        val pathsRescanTimer = javax.swing.Timer(700) { rescanForPaths() }.apply { isRepeats = false }
+        listen(pathField) {
+            controller.state.setPaths(pathField.text.orEmpty())
+            pathsRescanTimer.restart()
+        }
+        pathField.addActionListener {
+            pathsRescanTimer.stop()
+            rescanForPaths()
         }
         pathField.addFocusListener(object : java.awt.event.FocusAdapter() {
             override fun focusLost(event: java.awt.event.FocusEvent?) {
-                val settings = BaicSettings.getInstance().state
-                if (!rebuilding && settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+                if (!pathsRescanTimer.isRunning) return
+                pathsRescanTimer.stop()
+                rescanForPaths()
             }
         })
         searchField.emptyText.text = "Search files…"
@@ -315,6 +325,11 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(hug(filtersButton))
             add(filters)
             add(hug(resultPanel))
+            add(hug(JLabel("Build AI Context v${pluginVersion()}").apply {
+                foreground = UIUtil.getContextHelpForeground()
+                font = JBUI.Fonts.smallFont()
+                border = JBUI.Borders.emptyTop(8)
+            }))
         }
 
         val wrapper = column().apply {
@@ -604,3 +619,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
     }
 }
+
+/** The installed plugin version, shown in the panel so a stale or duplicate install is visible. */
+internal fun pluginVersion(): String =
+    com.intellij.ide.plugins.PluginManagerCore.getPlugin(com.intellij.openapi.extensions.PluginId.getId("com.asjnaang.buildaicontext"))?.version ?: "unknown"

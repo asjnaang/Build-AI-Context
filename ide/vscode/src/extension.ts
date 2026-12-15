@@ -1,3 +1,4 @@
+import { findLegacyExtension, legacyConflictMessage } from "./legacy";
 import { join, relative } from "node:path";
 import * as vscode from "vscode";
 import { scan } from "../../engine-ts/src/scan.ts";
@@ -33,11 +34,22 @@ function cfg() {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  const legacy = findLegacyExtension((id) => vscode.extensions.getExtension(id) !== undefined);
+  if (legacy) {
+    void vscode.window.showErrorMessage(legacyConflictMessage(legacy), "Uninstall").then(async (choice) => {
+      if (choice !== "Uninstall") return;
+      await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", legacy);
+      await vscode.commands.executeCommand("workbench.action.reloadWindow");
+    });
+    return;
+  }
   setPolicyPath(join(context.extensionPath, "resources", "policy.json"));
   setPromptDir(join(context.extensionPath, "resources"));
 
   const state: HostState = createState();
+  const extensionVersion = String(context.extension.packageJSON.version ?? "");
   const panelSettings = () => ({
+    version: extensionVersion,
     task: cfg().get<string>("task") ?? "",
     transport: cfg().get<string>("transport") ?? "tar-gz",
     forceBundle: cfg().get<boolean>("forceBundle") ?? false,
