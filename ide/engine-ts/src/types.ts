@@ -9,6 +9,7 @@ export interface ScanOptions {
   includeSecretFiles: boolean;
   forceIgnoredPaths?: string[];
   forceIncludeFormats?: string[];
+  excludeFormats?: string[];
   excludePaths?: string[];
   isCanceled?: () => boolean;
 }
@@ -23,7 +24,7 @@ export interface SourceFile {
   lines: string[];
   snapshotBytes: Buffer;
   mode: number;
-  encoding: "text" | "binary";
+  encoding: "text" | "base64";
 }
 
 export interface Catalog {
@@ -40,6 +41,7 @@ export interface Filters {
   nameFilters: string[];
   keywords: string[];
   excludePaths?: string[];
+  excludeFormats?: string[];
 }
 
 export interface SelectionMetadata {
@@ -48,6 +50,8 @@ export interface SelectionMetadata {
   selectedPaths: string[];
   nameFilters: string[];
   missingPaths: string[];
+  excludedPaths?: string[];
+  excludedFormats?: string[];
 }
 
 export interface Selection {
@@ -63,6 +67,7 @@ export interface ExportOptions {
   writeGraph?: "txt" | "json";
   updateGitignore: boolean;
   includeSecretFiles?: boolean;
+  binaryPolicy?: "include" | "skip" | "compressed-only";
   transport?: "tar-gz" | "text";
   forceBundle?: boolean;
   split?: boolean;
@@ -87,6 +92,7 @@ export interface ExportResult {
 export interface FileChunk {
   relPath: string;
   category: string;
+  encoding: "text" | "base64";
   chunkIndex: number;
   chunkCount: number;
   startLine: number;

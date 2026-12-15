@@ -6,6 +6,7 @@ data class ScanOptions(
     val includeSecretFiles: Boolean = false,
     val forceIgnoredPaths: List<String> = emptyList(),
     val forceIncludeFormats: List<String> = emptyList(),
+    val excludeFormats: List<String> = emptyList(),
     val excludePaths: List<String> = emptyList(),
     val isCanceled: () -> Boolean = { false },
 )
@@ -35,6 +36,8 @@ data class Filters(
     val nameFilters: MutableList<String> = mutableListOf(),
     val keywords: MutableList<String> = mutableListOf(),
     var categoriesConstrained: Boolean = false,
+    val excludePaths: MutableList<String> = mutableListOf(),
+    val excludeFormats: MutableList<String> = mutableListOf(),
 )
 
 data class SelectionMetadata(
@@ -43,6 +46,8 @@ data class SelectionMetadata(
     val selectedPaths: List<String>,
     val nameFilters: List<String>,
     val missingPaths: List<String>,
+    val excludedPaths: List<String> = emptyList(),
+    val excludedFormats: List<String> = emptyList(),
 )
 
 data class Selection(
@@ -58,6 +63,7 @@ data class ExportOptions(
     val writeGraph: String? = null,
     val updateGitignore: Boolean = true,
     val includeSecretFiles: Boolean = false,
+    val binaryPolicy: String = "include",
     val transport: String = "tar-gz",
     val forceBundle: Boolean = false,
     val split: Boolean = false,
@@ -88,6 +94,7 @@ data class FileChunk(
     val endLine: Int,
     val totalFileLines: Int,
     val lines: List<String>,
+    val encoding: String = "text",
 )
 
 data class EnginePolicy(

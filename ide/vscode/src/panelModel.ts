@@ -13,8 +13,10 @@ export type PanelSettings = {
   task: string;
   forceBundle: boolean;
   forceIgnored: boolean;
+  forceIgnoredPaths: string;
   split: boolean;
   excludePaths: string;
+  excludeFormats: string;
   forceIncludeFormats: string;
 };
 
@@ -47,8 +49,10 @@ export type PanelSnapshot = {
   paths: string;
   forceBundle: boolean;
   forceIgnored: boolean;
+  ignoredPaths: string;
   split: boolean;
   excludePaths: string;
+  excludeFormats: string;
   extraFormats: string;
   lastExportDir?: string;
   lastPromptPath?: string;
@@ -113,8 +117,10 @@ export function panelSnapshot(
     paths: state.filters.paths.join(", "),
     forceBundle: settings.forceBundle,
     forceIgnored: settings.forceIgnored,
+    ignoredPaths: settings.forceIgnoredPaths,
     split: settings.split,
     excludePaths: settings.excludePaths,
+    excludeFormats: settings.excludeFormats ?? "",
     extraFormats: settings.forceIncludeFormats,
     lastExportDir: state.lastExportDir,
     lastPromptPath: state.lastPromptPath,
@@ -193,8 +199,10 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
   <details class="advanced" id="advanced"><summary>Advanced options</summary>
     <label class="chip"><input type="checkbox" id="forceBundle" ${snapshot.forceBundle ? "checked" : ""}/> Include large files</label>
     <label class="chip"><input type="checkbox" id="forceIgnored" ${snapshot.forceIgnored ? "checked" : ""}/> Include ignored paths</label>
+    <div class="option"><label for="ignoredPaths">Ignored paths to add</label><input id="ignoredPaths" aria-label="Ignored paths to add" placeholder="outputs/cache/,generated/" value="${attr(snapshot.ignoredPaths)}" /></div>
     <label class="chip"><input type="checkbox" id="split" ${snapshot.split ? "checked" : ""}/> Split gzip payloads</label>
     <input id="excludePaths" aria-label="Exclude paths" placeholder="Exclude paths" value="${attr(snapshot.excludePaths)}" />
+    <input id="excludeFormats" aria-label="Exclude formats" placeholder="Exclude formats (.pdf, .md)" value="${attr(snapshot.excludeFormats)}" />
     <input id="extraFormats" aria-label="Extra formats" placeholder="Extra formats (.sqlite3)" value="${attr(snapshot.extraFormats)}" />
   </details>
 </details>

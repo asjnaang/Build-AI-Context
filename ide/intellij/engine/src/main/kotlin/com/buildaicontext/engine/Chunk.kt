@@ -5,6 +5,7 @@ fun bundleHeader(chunk: FileChunk): String {
         "=".repeat(60) + "\n" +
             "===== BEGIN FILE: ${chunk.relPath} =====\n" +
             "# category : ${chunk.category}\n" +
+              "# encoding : ${chunk.encoding}\n" +
             "# chunk : ${chunk.chunkIndex}/${chunk.chunkCount}\n" +
             "# line_range : ${chunk.startLine}-${chunk.endLine}\n" +
             "# total_lines : ${chunk.totalFileLines}\n" +
@@ -61,7 +62,8 @@ fun splitIntoChunks(
         val totalLines = lines.size
         if (totalLines == 0) continue
 
-        if (skipThreshold > 0 && totalLines >= skipThreshold) {
+        val lineLimitsApply = !isBinaryFormat(source.relPath)
+        if (lineLimitsApply && skipThreshold > 0 && totalLines >= skipThreshold) {
             skipped.add(
                 linkedMapOf(
                     "path" to source.relPath,
@@ -73,7 +75,7 @@ fun splitIntoChunks(
             continue
         }
 
-        if (totalLines >= policy.largeFileWarnLines) {
+        if (lineLimitsApply && totalLines >= policy.largeFileWarnLines) {
             skipped.add(
                 linkedMapOf(
                     "path" to source.relPath,
@@ -92,6 +94,7 @@ fun splitIntoChunks(
                 FileChunk(
                     relPath = source.relPath,
                     category = source.category,
+                    encoding = source.encoding,
                     chunkIndex = 1,
                     chunkCount = 1,
                     startLine = 1,
@@ -109,6 +112,7 @@ fun splitIntoChunks(
                     FileChunk(
                         relPath = source.relPath,
                         category = source.category,
+                        encoding = source.encoding,
                         chunkIndex = i + 1,
                         chunkCount = chunkCount,
                         startLine = start + 1,

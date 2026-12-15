@@ -3,7 +3,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import ignore from "ignore";
 import { minimatch } from "minimatch";
+import { base64Lines, isBinaryFormat } from "./formats.ts";
 import { loadPolicy } from "./policy.ts";
+import { normalizeSelectionPaths } from "./select.ts";
 import { EngineCanceled, type Catalog, type ScanOptions, type SourceFile } from "./types.ts";
 
 export function detectCategory(filePath: string): string | undefined {
@@ -97,6 +99,20 @@ function normalizeIncludeFormats(values: string[] | undefined): Set<string> {
   return out;
 }
 
+function normalizeExcludedFormats(values: string[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const raw of values ?? []) {
+    for (let ext of raw.split(/[,;\s]+/)) {
+      ext = ext.trim().toLowerCase();
+      if (!ext) continue;
+      if (ext.startsWith("*.")) ext = ext.slice(1);
+      else if (!ext.startsWith(".")) ext = `.${ext}`;
+      out.add(ext);
+    }
+  }
+  return out;
+}
+
 function matchesForcedPath(rel: string, forced: string[]): boolean {
   const posix = posixRel(rel).replace(/\/$/, "");
   return forced.some((requested) => {
@@ -151,14 +167,22 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
   const bump = (reason: string) => {
     skipped[reason] = (skipped[reason] ?? 0) + 1;
   };
-  const forcedPaths = (options.forceIgnoredPaths ?? []).map((p) => posixRel(p));
+  const forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths ?? [], root);
   const forcedFormats = normalizeIncludeFormats(options.forceIncludeFormats);
+  const excludedFormats = normalizeExcludedFormats(options.excludeFormats);
   const excluded = (options.excludePaths ?? []).map((p) => posixRel(p).replace(/\/$/, "")).filter(Boolean);
 
   for (const abs of walkFiles(root)) {
     if (options.isCanceled?.()) throw new EngineCanceled();
     const rel = posixRel(relative(root, abs));
-    const forceThis = matchesForcedPath(rel, forcedPaths) && !rel.split("/").includes(".git");
+    if (excludedFormats.has(extname(abs).toLowerCase())) {
+      bump("excluded_format");
+      continue;
+    }
+    const forceThis =
+      matchesForcedPath(rel, forcedPaths) &&
+      !rel.split("/").includes(".git") &&
+      (options.includeSecretFiles || !pathMatchesAnyPattern(rel, policy.defaultSecretPatterns));
     if (excluded.some((ex) => rel === ex || rel.startsWith(ex + "/"))) {
       bump("excluded_path");
       continue;
@@ -201,13 +225,17 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
       bump("read_error");
       continue;
     }
-    const binary = snapshotBytes.subarray(0, 4096).includes(0) || (forceFormat && suffix === ".sqlite3");
-    if (binary && !forceFormat) {
+    const binaryFormat = isBinaryFormat(rel);
+    const nulByte = snapshotBytes.subarray(0, 4096).includes(0) || (forceFormat && suffix === ".sqlite3");
+    if (nulByte && !binaryFormat && !forceFormat) {
       bump("binary");
       continue;
     }
+    const binary = binaryFormat || nulByte;
     let lines: string[] = [];
-    if (!binary) {
+    if (binary) {
+      lines = base64Lines(snapshotBytes);
+    } else {
       try {
         lines = splitLines(decodeText(snapshotBytes));
       } catch {
@@ -227,7 +255,7 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
       lines,
       snapshotBytes,
       mode,
-      encoding: binary ? "binary" : "text",
+      encoding: binary ? "base64" : "text",
     });
   }
 

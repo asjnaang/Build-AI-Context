@@ -1,4 +1,4 @@
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { loadPolicy } from "./policy.ts";
 import type { Catalog, Filters, Selection, SourceFile } from "./types.ts";
 
@@ -120,7 +120,7 @@ function joinRoot(root: string, rel: string): string {
   return resolve(root, rel);
 }
 
-function normalizeSelectionPaths(rawPaths: string[], root: string): string[] {
+export function normalizeSelectionPaths(rawPaths: string[], root: string): string[] {
   const normalized: string[] = [];
   for (const raw of rawPaths) {
     let value = raw.trim();
@@ -203,15 +203,30 @@ export function select(catalog: Catalog, filters: Filters): Selection {
     selected = filterFilesByKeywords(selected, filters.keywords).matched;
   }
 
-  if (filters.excludePaths?.length) {
-    const excluded = filters.excludePaths.map((p) => posix(p).replace(/\/$/, "")).filter(Boolean);
-    selected = selected.filter(
-      (f) => !excluded.some((ex) => f.relPath === ex || f.relPath.startsWith(ex + "/")),
-    );
-  }
+  const rawExcludedPaths = filters.excludePaths ?? [];
+  const parsedExcludedPaths = rawExcludedPaths.length
+    ? parseIntelligentInput(rawExcludedPaths.join("\n"), selected, catalog.workspace)
+    : [];
+  const pathInputs = rawExcludedPaths.length ? (parsedExcludedPaths.length ? parsedExcludedPaths : rawExcludedPaths) : [];
+  const excludedMatch = pathInputs.length
+    ? filterFilesByPaths(selected, catalog.workspace, pathInputs)
+    : { matched: [], normalized: [] };
+  const excludedFiles = new Set(excludedMatch.matched.map((file) => file.relPath));
+  selected = selected.filter((file) => !excludedFiles.has(file.relPath));
+
+  const excludedFormats = (filters.excludeFormats ?? []).flatMap((raw) => raw.split(/[,;\s]+/))
+    .map((raw) => {
+      let value = raw.trim().toLowerCase();
+      if (value.startsWith("*.")) value = value.slice(1);
+      else if (value && !value.startsWith(".")) value = `.${value}`;
+      return value;
+    })
+    .filter(Boolean);
+  const excludedFormatSet = new Set(excludedFormats);
+  selected = selected.filter((file) => !excludedFormatSet.has(extname(file.relPath).toLowerCase()));
 
   selected.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
-  const anyFilter = hasCat || constrainedEmpty || hasPath || hasName || hasKw;
+  const anyFilter = hasCat || constrainedEmpty || hasPath || hasName || hasKw || pathInputs.length > 0 || excludedFormats.length > 0;
   return {
     files: selected,
     metadata: {
@@ -220,6 +235,8 @@ export function select(catalog: Catalog, filters: Filters): Selection {
       selectedPaths,
       nameFilters: hasName ? filters.nameFilters : hasKw ? filters.keywords : [],
       missingPaths,
+      excludedPaths: excludedMatch.normalized,
+      excludedFormats,
     },
   };
 }

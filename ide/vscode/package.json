@@ -2,7 +2,7 @@
   "name": "baic",
   "displayName": "Build AI Context (baic)",
   "description": "Build AI Context (baic). Search baic or build-ai-context. The CLI and PyPI package stay build-ai-context. Export a workspace into AI-readable text bundles without Python.",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "publisher": "asjnaang",
   "author": {
     "name": "Build AI Context"
@@ -294,6 +294,11 @@
           "type": "boolean",
           "default": false
         },
+        "baic.forceIgnoredPaths": {
+          "type": "string",
+          "default": "",
+          "description": "Comma- or space-separated paths to add from ignored directories when Include ignored paths is enabled (CLI --all --paths)."
+        },
         "baic.split": {
           "type": "boolean",
           "default": false,
@@ -303,6 +308,21 @@
           "type": "string",
           "default": "",
           "description": "Comma-separated relative paths to exclude (CLI --exclude-paths)."
+        },
+        "baic.excludeFormats": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated file extensions to exclude (CLI --exclude-formats)."
+        },
+        "baic.binaryPolicy": {
+          "type": "string",
+          "enum": [
+            "include",
+            "skip",
+            "compressed-only"
+          ],
+          "default": "include",
+          "description": "Registered binary formats such as PDF (CLI --binary-policy): include them, skip them, or include them only in gzip transport."
         },
         "baic.forceIncludeFormats": {
           "type": "string",

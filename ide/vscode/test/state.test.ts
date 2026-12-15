@@ -16,7 +16,9 @@ import {
   searchResults,
   selectSearchResults,
   selectionFiles,
+  setLargeFileLimit,
   setNameFilters,
+  setPathFilters,
   toggleCategory,
   visibleFileTree,
 } from "../src/state.ts";
@@ -135,4 +137,32 @@ test("recordExport keeps artifact paths", () => {
   assert.deepEqual(state.bundlePaths, ["/tmp/out/bundle.txt"]);
   assert.equal(state.graphPath, "/tmp/out/graph.txt");
   assert.equal(state.lastPromptPath, "/tmp/out/prompt.md");
+});
+
+test("Paths box with space-separated absolute ignored folders lists their files", async () => {
+  const ws = path.resolve(root, "../forced-paths");
+  const state = createState(3000);
+  setPathFilters(state, `${path.join(ws, "outputs/alpha")} ${path.join(ws, "outputs/beta")}`);
+  const catalog = await scan(ws, { includeSecretFiles: false, forceIgnoredPaths: state.filters.paths, forceIncludeFormats: [".sqlite3"] });
+  applyScan(state, catalog);
+  assert.deepEqual(searchResults(state).map((f) => f.relPath).sort(), ["outputs/alpha/alpha.py", "outputs/beta/beta.py", "outputs/beta/cache.sqlite3"]);
+  assert.equal(state.checked.size, 3);
+});
+
+test("Include large files checks oversized files, and unticking unchecks them", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "baic-large-"));
+  try {
+    writeFileSync(path.join(dir, "small.py"), "print(1)\n");
+    writeFileSync(path.join(dir, "big.py"), Array.from({ length: 3000 }, () => "x").join("\n") + "\n");
+    const state = createState(3000);
+    applyScan(state, await scan(dir, { includeSecretFiles: false }));
+    assert.ok(!state.checked.has("big.py"));
+    setLargeFileLimit(state, 3000, true);
+    assert.ok(state.checked.has("big.py") && state.checked.has("small.py"));
+    assert.equal(exportMaxFileLines(state), 0);
+    setLargeFileLimit(state, 3000, false);
+    assert.ok(!state.checked.has("big.py"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

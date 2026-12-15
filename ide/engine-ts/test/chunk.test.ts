@@ -7,6 +7,7 @@ test("chunk block matches python header form", () => {
   const chunk: FileChunk = {
     relPath: "dummy.py",
     category: "python",
+    encoding: "text",
     chunkIndex: 1,
     chunkCount: 1,
     startLine: 1,
@@ -18,6 +19,7 @@ test("chunk block matches python header form", () => {
     "=".repeat(60),
     "===== BEGIN FILE: dummy.py =====",
     "# category : python",
+    "# encoding : text",
     "# chunk : 1/1",
     "# line_range : 1-1",
     "# total_lines : 1",

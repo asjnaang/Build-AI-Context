@@ -18,6 +18,7 @@ import {
   selectionFiles,
   selectSearchResults,
   setNameFilters,
+  setLargeFileLimit,
   setPathFilters,
   setSearchResultsChecked,
   toggleCategory,
@@ -41,8 +42,10 @@ export function activate(context: vscode.ExtensionContext): void {
     transport: cfg().get<string>("transport") ?? "tar-gz",
     forceBundle: cfg().get<boolean>("forceBundle") ?? false,
     forceIgnored: cfg().get<boolean>("forceIgnored") ?? false,
+    forceIgnoredPaths: cfg().get<string>("forceIgnoredPaths") ?? "",
     split: cfg().get<boolean>("split") ?? false,
     excludePaths: cfg().get<string>("excludePaths") ?? "",
+    excludeFormats: cfg().get<string>("excludeFormats") ?? "",
     forceIncludeFormats: cfg().get<string>("forceIncludeFormats") ?? "",
   });
   let activeScans = 0;
@@ -67,8 +70,10 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const readMaxFileLines = () => {
-    state.maxFileLines = cfg().get<number>("maxFileLines") ?? 3000;
+    state.maxFileLines = (cfg().get<boolean>("forceBundle") ?? false) ? 0 : (cfg().get<number>("maxFileLines") ?? 3000);
   };
+  const applyLargeFileSetting = () =>
+    setLargeFileLimit(state, cfg().get<number>("maxFileLines") ?? 3000, cfg().get<boolean>("forceBundle") ?? false);
 
   const csv = (raw: string | undefined) =>
     (raw ?? "")
@@ -78,11 +83,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const scanOptions = () => ({
     includeSecretFiles: cfg().get<boolean>("includeSecretFiles") ?? false,
-    forceIgnoredPaths: cfg().get<boolean>("forceIgnored") ? state.filters.paths : [],
+    forceIgnoredPaths: cfg().get<boolean>("forceIgnored")
+      ? (csv(cfg().get<string>("forceIgnoredPaths")).length
+          ? csv(cfg().get<string>("forceIgnoredPaths"))
+          : state.filters.paths)
+      : [],
     forceIncludeFormats: csv(cfg().get<string>("forceIncludeFormats")),
-    excludePaths: csv(cfg().get<string>("excludePaths")),
+    excludeFormats: csv(cfg().get<string>("excludeFormats")),
   });
 
+  // Each option change starts a scan; only the newest may apply its catalog.
+  let scanGeneration = 0;
   const scanCmd = async (quiet = false) => {
     if (!requireTrusted()) return;
     const root = workspaceRoot();
@@ -91,6 +102,9 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     readMaxFileLines();
+    state.filters.excludePaths = csv(cfg().get<string>("excludePaths"));
+    const generation = ++scanGeneration;
+    const superseded = () => generation !== scanGeneration;
     activeScans++;
     attemptedScan = true;
     refreshAll();
@@ -104,9 +118,9 @@ export function activate(context: vscode.ExtensionContext): void {
         try {
           const catalog = await scan(root, {
             ...scanOptions(),
-            isCanceled: () => token.isCancellationRequested,
+            isCanceled: () => token.isCancellationRequested || superseded(),
           });
-          if (token.isCancellationRequested) return;
+          if (token.isCancellationRequested || superseded()) return;
           applyScan(state, catalog);
         } catch (err) {
           if (err instanceof EngineCanceled) return;
@@ -174,6 +188,7 @@ export function activate(context: vscode.ExtensionContext): void {
               writeGraph: writeGraph === "off" ? undefined : (writeGraph as "txt" | "json"),
               updateGitignore: cfg().get<boolean>("updateGitignore") ?? true,
               includeSecretFiles,
+              binaryPolicy: cfg().get<"include" | "skip" | "compressed-only">("binaryPolicy") ?? "include",
               transport,
               forceBundle,
               split,
@@ -281,16 +296,32 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       case "paths":
         setPathFilters(state, message.value);
-        refreshAll();
+        if ((cfg().get<boolean>("forceIgnored") ?? false) && !csv(cfg().get<string>("forceIgnoredPaths")).length) void scanCmd(true);
+        else refreshAll();
+        return;
+      case "ignoredPaths":
+        void cfg().update("forceIgnoredPaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
+          if (cfg().get<boolean>("forceIgnored") ?? false) void scanCmd(true);
+          else refreshAll();
+        });
         return;
       case "setting":
         void cfg().update(message.key, message.checked, vscode.ConfigurationTarget.Workspace).then(async () => {
           if (message.key === "forceIgnored") await scanCmd(true);
-          else refreshAll();
+          else {
+            if (message.key === "forceBundle") applyLargeFileSetting();
+            refreshAll();
+          }
         });
         return;
       case "excludePaths":
-        void cfg().update("excludePaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
+        void cfg().update("excludePaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
+          state.filters.excludePaths = csv(message.value);
+          refreshAll();
+        });
+        return;
+      case "excludeFormats":
+        void cfg().update("excludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
         return;
       case "extraFormats":
         void cfg().update("forceIncludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
@@ -352,7 +383,19 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       if (!dest?.[0]) return;
       try {
-        const result = restoreExport(picked[0].fsPath, dest[0].fsPath, false);
+        let result;
+        try {
+          result = restoreExport(picked[0].fsPath, dest[0].fsPath, false);
+        } catch (err) {
+          if (!(err instanceof RestoreError) || !err.message.startsWith("Output is not empty")) throw err;
+          const pick = await vscode.window.showWarningMessage(
+            `${dest[0].fsPath} is not empty. Replace its contents with the restored files? (CLI --restore-force)`,
+            { modal: true },
+            "Replace",
+          );
+          if (pick !== "Replace") return;
+          result = restoreExport(picked[0].fsPath, dest[0].fsPath, true);
+        }
         vscode.window.showInformationMessage(`Restored ${result.restoredCount} file(s) to ${result.destination}`);
       } catch (err) {
         const message = err instanceof RestoreError || err instanceof Error ? err.message : String(err);
@@ -364,7 +407,11 @@ export function activate(context: vscode.ExtensionContext): void {
       await cfg().update("transport", current === "tar-gz" ? "text" : "tar-gz", vscode.ConfigurationTarget.Workspace);
       refreshAll();
     }),
-    vscode.commands.registerCommand("baic.toggleForceBundle", () => toggleSetting("forceBundle")),
+    vscode.commands.registerCommand("baic.toggleForceBundle", async () => {
+      await toggleSetting("forceBundle");
+      applyLargeFileSetting();
+      refreshAll();
+    }),
     vscode.commands.registerCommand("baic.toggleForceIgnored", async () => {
       await toggleSetting("forceIgnored");
       await scanCmd(true);

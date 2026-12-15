@@ -83,6 +83,17 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     val policy = loadPolicy()
     val root = Path.of(workspace).toAbsolutePath().normalize()
     val gitignore = loadGitignore(root)
+    val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString())
+    val excludedFormats = options.excludeFormats.flatMap { it.split(',', ';', ' ', '\n', '\r') }
+        .mapNotNull { raw ->
+            val value = raw.trim().lowercase()
+            when {
+                value.isEmpty() -> null
+                value.startsWith("*.") -> value.drop(1)
+                value.startsWith(".") -> value
+                else -> ".$value"
+            }
+        }.toSet()
     val files = ArrayList<SourceFile>()
     val skipped = LinkedHashMap<String, Int>()
     fun bump(reason: String) {
@@ -92,7 +103,14 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     for (abs in walkFiles(root)) {
         if (options.isCanceled()) throw EngineCanceled()
         val rel = posixRel(root, abs)
-        val forceThis = matchesForcedPath(rel, options.forceIgnoredPaths) && ".git" !in rel.split('/')
+        val suffix = suffixOf(abs.fileName.toString())
+        if (suffix in excludedFormats) {
+            bump("excluded_format")
+            continue
+        }
+        val forceThis = matchesForcedPath(rel, forcedPaths) &&
+            ".git" !in rel.split('/') &&
+            (options.includeSecretFiles || !pathMatchesAnyPattern(rel, policy.defaultSecretPatterns))
         if (options.excludePaths.any { ex ->
                 val want = ex.trim().trimEnd('/')
                 want.isNotEmpty() && (rel == want || rel.startsWith("$want/"))
@@ -121,7 +139,6 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("secret_like_file")
             continue
         }
-        val suffix = suffixOf(abs.fileName.toString())
         val forceFormat = options.forceIncludeFormats.any {
             val ext = it.trim().lowercase().removePrefix("*").let { e -> if (e.startsWith(".")) e else ".$e" }
             ext == suffix
@@ -138,13 +155,15 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("read_error")
             continue
         }
-        val binary = snapshotBytes.take(4096).any { it == 0.toByte() } ||
+        val binaryFormat = isBinaryFormat(rel)
+        val nulByte = snapshotBytes.take(4096).any { it == 0.toByte() } ||
             (forceFormat && suffix == ".sqlite3")
-        if (binary && !forceFormat) {
+        if (nulByte && !binaryFormat && !forceFormat) {
             bump("binary")
             continue
         }
-        val lines = if (binary) emptyList() else decodeTextLines(snapshotBytes)
+        val binary = binaryFormat || nulByte
+        val lines = if (binary) base64Lines(snapshotBytes) else decodeTextLines(snapshotBytes)
         val mode = try {
             val permissions = Files.getPosixFilePermissions(abs)
             PosixFilePermission.entries.foldIndexed(0) { index, bits, permission ->
@@ -167,7 +186,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
                 lines = lines,
                 snapshotBytes = snapshotBytes,
                 mode = mode,
-                encoding = if (binary) "binary" else "text",
+                encoding = if (binary) "base64" else "text",
             ),
         )
     }

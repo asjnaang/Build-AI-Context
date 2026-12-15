@@ -13,6 +13,8 @@ import { select } from "../src/select.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(here, "../../testdata/workspaces/small-py");
 const golden = path.resolve(here, "../../testdata/golden/small-py");
+const forcedPathsWorkspace = path.resolve(here, "../../testdata/workspaces/forced-paths");
+const forcedPathsGolden = path.resolve(here, "../../testdata/golden/forced-paths");
 
 function normalize(text: string, projectRoot: string): string {
   return text
@@ -55,3 +57,71 @@ test("export bundle body matches golden", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("absolute ignored path export matches the Python CLI golden", async () => {
+  const alpha = path.join(forcedPathsWorkspace, "outputs", "alpha");
+  const beta = path.join(forcedPathsWorkspace, "outputs", "beta");
+  const catalog = await scan(forcedPathsWorkspace, {
+    includeSecretFiles: false,
+    forceIgnoredPaths: [alpha, beta],
+  });
+  const baseSelection = select(catalog, { categories: [], paths: [], nameFilters: [], keywords: [] });
+  const selection = {
+    ...baseSelection,
+    metadata: {
+      ...baseSelection.metadata,
+      selectionMode: "all",
+      selectedPaths: ["outputs/alpha", "outputs/beta"],
+      excludedPaths: [],
+      excludedFormats: [],
+    },
+  };
+  const dir = mkdtempSync(path.join(tmpdir(), "baic-"));
+  try {
+    const result = await exportCatalog(catalog, selection, {
+      outputDir: dir,
+      maxFileLines: 3000,
+      redact: false,
+      projectOverview: false,
+      updateGitignore: false,
+      transport: "text",
+    });
+    const bundle = normalize(readFileSync(result.bundlePaths[0], "utf8"), catalog.workspace);
+    const manifest = normalize(readFileSync(result.manifestPath, "utf8"), catalog.workspace);
+    const prompt = normalize(readFileSync(result.promptPath, "utf8"), catalog.workspace);
+    assert.equal(bundle, readFileSync(path.join(forcedPathsGolden, "bundle.txt"), "utf8"));
+    assert.equal(manifest, readFileSync(path.join(forcedPathsGolden, "manifest.json"), "utf8"));
+    assert.equal(prompt, readFileSync(path.join(forcedPathsGolden, "prompt.md"), "utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const binaryWorkspace = path.resolve(here, "../../testdata/workspaces/binary-formats");
+const binaryGolden = path.resolve(here, "../../testdata/golden/binary-formats");
+
+for (const binaryPolicy of ["include", "compressed-only"] as const) {
+  test(`binary formats under ${binaryPolicy} policy match the Python CLI golden`, async () => {
+    const catalog = await scan(binaryWorkspace, { includeSecretFiles: false });
+    const base = select(catalog, { categories: [], paths: [], nameFilters: [], keywords: [] });
+    const selection = { ...base, metadata: { ...base.metadata, selectionMode: "all", excludedPaths: [], excludedFormats: [] } };
+    const dir = mkdtempSync(path.join(tmpdir(), "baic-"));
+    try {
+      const result = await exportCatalog(catalog, selection, {
+        outputDir: dir,
+        maxFileLines: 3000,
+        redact: false,
+        projectOverview: false,
+        updateGitignore: false,
+        transport: "text",
+        binaryPolicy,
+      });
+      const manifest = normalize(readFileSync(result.manifestPath, "utf8"), catalog.workspace);
+      assert.equal(manifest, readFileSync(path.join(binaryGolden, `${binaryPolicy}-manifest.json`), "utf8"));
+      const bundle = normalize(readFileSync(result.bundlePaths[0], "utf8"), catalog.workspace);
+      assert.equal(bundle, readFileSync(path.join(binaryGolden, `${binaryPolicy}-bundle.txt`), "utf8"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

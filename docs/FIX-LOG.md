@@ -1,3 +1,43 @@
+Where: product · claude
+Scope: product-only (IntelliJ engine `.gitignore` directory patterns)
+
+- Problem and cause. A `.gitignore` pattern without a trailing slash, such as `.claude`, compiled to a regex anchored at the end of the name, so the Kotlin engine skipped the directory entry but still exported the files beneath it. The CLI and the TypeScript engine ignore the whole directory, as git does.
+- Fix. Every rule also matches paths beneath the matched name.
+- Verification. New `GitIgnoreDirectoryRuleTest` failed before the fix and passes after; all 40 IntelliJ engine and plugin tests pass. In Android Studio on a copy of a real workspace, the export carried `.claude/launch.json` and `.claude/settings.local.json` that the CLI left out.
+- Commit. This change.
+
+Where: product · claude
+Scope: product-only (VS Code and IntelliJ Host rescans)
+
+- Problem and cause. Every option change starts a catalog scan. In VS Code, an older scan that finished last overwrote the newer result, so after setting several options the panel showed 493 results instead of 697. In IntelliJ, a change made during a running scan was dropped, leaving results for old options.
+- Fix. VS Code stamps each scan, cancels superseded ones, and applies only the newest catalog. IntelliJ queues one rescan with the newest settings when a change arrives mid-scan.
+- Verification. In an isolated VS Code with the built VSIX, the same panel steps on a copy of a real workspace showed 493 results before the fix and 697 after, matching the CLI. VS Code 20 and IntelliJ 40 tests pass.
+- Commit. This change.
+
+Where: product · claude
+Scope: product-only (IDE engines and Hosts: binary formats, binary policy, forced restore, absolute ignored paths)
+
+- Problem and cause. The VS Code and IntelliJ engines skipped the CLI's registered binary formats (`.pdf`, `.gz`) as unreadable, ignored `--binary-policy`, wrote no `transport_policy` omissions, and dropped absolute ignored paths that the CLI forced in. Restore into a non-empty folder could only fail in both Hosts.
+- Fix. Both engines scan registered binary formats as Base64 lines (encoding `base64`, no line limits), apply the include/skip/compressed-only plan with the CLI's omission records and large-binary warnings, and normalize absolute forced paths. Both Hosts gained a binary policy setting and a confirmed forced restore.
+- Verification. New Python-generated `binary-formats` goldens (include, compressed-only) match byte-for-byte in TypeScript and Kotlin. On `main` the same fixture gave the PDF and gzip as `binary` skips and the absolute ignored folders as missing. Python 349 passed, 1 skipped; TypeScript 32, Kotlin 39, VS Code 20 passed; IntelliJ plugin built. A TypeScript gzip export of the fixture restored byte-identical, and a second restore was refused without force and succeeded with it.
+- Commit. This change.
+
+Where: product · codex
+Scope: product-only (README export behavior claims)
+
+- Problem and cause. The README promised exactly three attachments for every project and implied automatic secret-value protection. Split exports can contain multiple payloads, and default exclusions match secret-like paths rather than credentials inside file contents.
+- Fix. Qualify the default payload count and distinguish path-based exclusions from text-transport redaction.
+- Verification. Compared the wording with `--split` payload generation, scanner path patterns, and the redaction implementation.
+- Commit. This change.
+
+Where: product · codex
+Scope: product-only (Python CLI export progress)
+
+- Problem and cause. The CLI printed scan and selection summaries, then went quiet while it split, packed, compressed, and wrote large exports.
+- Fix. Show a live TTY stage with elapsed time and truthful counters where available; redirected output gets concise stage start/completion lines. Optional callbacks leave non-CLI callers unchanged.
+- Verification. Progress tests and the full Python suite passed. TTY output showed live elapsed status and advancing compression/payload counts; redirected gzip, text and path/task flows emitted concise stage logs. Gzip restored the 50,331,648-byte fixture exactly. Three-run before/after timings showed no material speed change; split compression level 1 was 6.9% faster than level 4 but missed the 15% threshold, so level 4 remains. The 64-file workload used the Python fallback because the optional native module is unavailable here.
+- Commit. This change.
+
 Where: product · agent
 Scope: all-users (CLI `--tree` and `--graph`)
 
@@ -165,3 +205,19 @@ Scope: product-only (JetBrains publishing status)
 - Fix. Report the missing environment secret and require an HTTP success status.
 - Verification. actionlint passed. A local stub verified missing credentials, redirect rejection, and a successful upload response.
 - Commit. Require an accepted response for JetBrains uploads.
+
+Where: product · claude
+Scope: product-only (both IDE Hosts; a real-workspace copy showed 228 of 236 files checked with Include large files ticked)
+
+- Problem and cause. Ticking Include large files exported oversized files only after the user checked them by hand, because the Hosts kept the line limit when choosing what starts checked. The CLI's `--force-bundle` includes them.
+- Fix. Include large files lifts the line limit in Host state, so oversized files start checked; unticking it unchecks them again.
+- Verification. New TS and Kotlin Host tests check, uncheck and export an oversized file, and cover space-separated absolute ignored folders in the Paths box. In VS Code, a real-workspace copy with four ignored folders went from 0 results (0.1.4) to 236 results, 236 selected; the export matched the CLI file list, and a CLI restore matched the source byte for byte.
+- Commit. Check large files when Include large files is ticked.
+
+Where: product · claude
+Scope: product-only (CI on a fresh checkout; 2 Python and 3 Kotlin tests failed)
+
+- Problem and cause. The forced-paths fixture ignores its own `outputs/` folder, so its files were never committed; tests passed only where the files existed locally.
+- Fix. Commit the fixture files under `outputs/` with a forced add. A synthetic `server.pem` stands in as the secret-shaped file the export must skip.
+- Verification. In a fresh clone: Python 349 passed, TS engine 32, VS Code 22, Kotlin engine 42; goldens unchanged.
+- Commit. Commit the ignored forced-paths fixture files.

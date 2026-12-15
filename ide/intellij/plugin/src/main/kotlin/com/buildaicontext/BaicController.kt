@@ -41,6 +41,8 @@ class BaicController(private val project: Project) {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     @Volatile private var exportWhenReady = false
     @Volatile var scanning = false
+    // An option changed during a scan: scan again with the newest settings when it ends.
+    @Volatile private var rescanRequested = false
         private set
 
     fun addListener(listener: () -> Unit) {
@@ -63,7 +65,10 @@ class BaicController(private val project: Project) {
         val root = workspacePath() ?: return
         synchronized(this) {
             if (thenExport) exportWhenReady = true
-            if (scanning) return
+            if (scanning) {
+                rescanRequested = true
+                return
+            }
             scanning = true
         }
         notifyChanged()
@@ -78,14 +83,19 @@ class BaicController(private val project: Project) {
                         root,
                         ScanOptions(
                             includeSecretFiles = settings.includeSecretFiles,
-                            forceIgnoredPaths = if (settings.forceIgnored) state.filters.paths.toList() else emptyList(),
+                            forceIgnoredPaths = if (settings.forceIgnored) {
+                                settings.forceIgnoredPaths.split(Regex("[,;\\s]+"))
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .ifEmpty { state.filters.paths.toList() }
+                            } else emptyList(),
                             forceIncludeFormats = settings.forceIncludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
-                            excludePaths = settings.excludePaths.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() },
+                            excludeFormats = settings.excludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
                             isCanceled = { indicator.isCanceled },
                         ),
                     )
                     if (indicator.isCanceled) return
-                    state.maxFileLines = settings.maxFileLines
+                    state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
                     state.applyScan(catalog)
                     completed = true
                 } catch (_: EngineCanceled) {
@@ -95,8 +105,17 @@ class BaicController(private val project: Project) {
                         Messages.showErrorDialog(project, err.message ?: err.toString(), "Catalog failed")
                     }
                 } finally {
-                    val shouldExport = synchronized(this@BaicController) {
+                    val rescan = synchronized(this@BaicController) {
                         scanning = false
+                        val again = rescanRequested
+                        rescanRequested = false
+                        again
+                    }
+                    if (rescan) {
+                        ApplicationManager.getApplication().invokeLater { scanProject() }
+                        return
+                    }
+                    val shouldExport = synchronized(this@BaicController) {
                         val queued = completed && exportWhenReady
                         exportWhenReady = false
                         queued
@@ -130,7 +149,7 @@ class BaicController(private val project: Project) {
             Messages.showWarningDialog(project, "Redaction requires text transport.", "Build AI Context")
             return
         }
-        state.maxFileLines = settings.maxFileLines
+        state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
         var includeSecretFiles = settings.includeSecretFiles
         if (includeSecretFiles && !confirmSecrets()) includeSecretFiles = false
         val output = settings.outputDir.trim().ifEmpty { null }
@@ -159,6 +178,7 @@ class BaicController(private val project: Project) {
                             updateGitignore = settings.updateGitignore,
                             includeSecretFiles = includeSecretFiles,
                             transport = settings.transport.ifBlank { "tar-gz" },
+                            binaryPolicy = settings.binaryPolicy.ifBlank { "include" },
                             forceBundle = settings.forceBundle,
                             split = settings.split,
                             task = settings.task.trim().ifEmpty { null },
@@ -178,6 +198,12 @@ class BaicController(private val project: Project) {
                 }
             }
         })
+    }
+
+    fun applyLargeFileSetting() {
+        val settings = BaicSettings.getInstance().state
+        state.setLargeFileLimit(settings.maxFileLines, settings.forceBundle)
+        notifyChanged()
     }
 
     fun clearFilters() {
@@ -235,7 +261,21 @@ class BaicController(private val project: Project) {
             null,
         ) ?: return
         try {
-            val (path, count) = restoreExport(Path.of(source.path), Path.of(dest.path), false)
+            val (path, count) = try {
+                restoreExport(Path.of(source.path), Path.of(dest.path), false)
+            } catch (err: RestoreError) {
+                if (err.message?.startsWith("Output is not empty") != true) throw err
+                val choice = Messages.showYesNoDialog(
+                    project,
+                    "${dest.path} is not empty. Replace its contents with the restored files? (CLI --restore-force)",
+                    "Restore Into Non-Empty Folder",
+                    "Replace",
+                    "Cancel",
+                    Messages.getWarningIcon(),
+                )
+                if (choice != Messages.YES) return
+                restoreExport(Path.of(source.path), Path.of(dest.path), true)
+            }
             notifyPath("Restored $count file(s)", path.toString())
         } catch (err: RestoreError) {
             Messages.showErrorDialog(project, err.message, "Restore failed")

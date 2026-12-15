@@ -1,28 +1,43 @@
 {
   "tool": "build-ai-context",
   "created_at_utc": "TIMESTAMP",
-  "project_root": "/privatePROJECT_ROOT",
+  "project_root": "small-py",
   "max_lines_per_bundle": 8000,
   "max_file_lines": 3000,
   "bundle_count": 1,
   "skip_secret_like_files": true,
   "selection": {
-    "selection_mode": "non_interactive",
+    "selection_mode": "all",
     "selected_categories": [],
     "selected_paths": [],
     "name_filters": [],
-    "missing_paths": []
+    "missing_paths": [],
+    "excluded_paths": [],
+    "excluded_formats": []
   },
   "selected_files": [
     "README.md",
     "main.py",
     "src/util.py"
   ],
+  "transported_files": [
+    "README.md",
+    "main.py",
+    "src/util.py"
+  ],
+  "transport_policy": {
+    "transport": "text",
+    "binary_policy": "include",
+    "omitted_files": []
+  },
   "filetree": "small-py_file_tree_TIMESTAMP.txt",
   "summary": {
     "selected_file_count": 3,
     "selected_total_lines": 15,
     "selected_total_bytes": 214,
+    "transported_file_count": 3,
+    "transported_total_bytes": 214,
+    "policy_omitted_count": 0,
     "skipped_counts": {
       "default_excluded_dir": 1,
       "secret_like_file": 1,
@@ -55,8 +70,9 @@
         {
           "path": "README.md",
           "category": "config_docs",
+          "encoding": "text",
           "size_bytes": 65,
-          "sha256": "56ce0b81eb09bea87ff05ea656ad1c2a24d5b0894695ca8eb2d92a4abbd4c86e",
+          "sha256": "9bfcf01983bfeeed579c250e7a9440d6a75d4ef0e7e87d620a1c7d5d0cdad9a4",
           "total_file_lines": 3,
           "chunk_index": 1,
           "chunk_count": 1,
@@ -64,38 +80,40 @@
           "file_end_line": 3,
           "file_line_count": 3,
           "bundle_start_line": 18,
-          "bundle_end_line": 30,
-          "bundle_line_count": 13
+          "bundle_end_line": 31,
+          "bundle_line_count": 14
         },
         {
           "path": "main.py",
           "category": "python",
+          "encoding": "text",
           "size_bytes": 119,
-          "sha256": "4795354f7fd27ec85d63140bb9212996874ae24f49ea6ed8cf012dafa5774885",
+          "sha256": "84a04107b15707a9a99ef1ee3212549646b516a813b68fe4a4101ef4cb257660",
           "total_file_lines": 10,
           "chunk_index": 1,
           "chunk_count": 1,
           "file_start_line": 1,
           "file_end_line": 10,
           "file_line_count": 10,
-          "bundle_start_line": 31,
-          "bundle_end_line": 50,
-          "bundle_line_count": 20
+          "bundle_start_line": 32,
+          "bundle_end_line": 52,
+          "bundle_line_count": 21
         },
         {
           "path": "src/util.py",
           "category": "python",
+          "encoding": "text",
           "size_bytes": 30,
-          "sha256": "6df6aaa096e093be35ace3363de9d14364b07d3f873817b882032278ef212038",
+          "sha256": "d59dfcd9c96065c39acf1bc52d1b56efe8de511ea1c1e2fa68c2341fb5e6d673",
           "total_file_lines": 2,
           "chunk_index": 1,
           "chunk_count": 1,
           "file_start_line": 1,
           "file_end_line": 2,
           "file_line_count": 2,
-          "bundle_start_line": 51,
-          "bundle_end_line": 62,
-          "bundle_line_count": 12
+          "bundle_start_line": 53,
+          "bundle_end_line": 65,
+          "bundle_line_count": 13
         }
       ]
     }

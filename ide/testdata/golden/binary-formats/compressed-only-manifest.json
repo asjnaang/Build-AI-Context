@@ -1,0 +1,98 @@
+{
+  "tool": "build-ai-context",
+  "created_at_utc": "TIMESTAMP",
+  "project_root": "binary-formats",
+  "max_lines_per_bundle": 8000,
+  "max_file_lines": 3000,
+  "bundle_count": 1,
+  "skip_secret_like_files": true,
+  "selection": {
+    "selection_mode": "all",
+    "selected_categories": [],
+    "selected_paths": [],
+    "name_filters": [],
+    "missing_paths": [],
+    "excluded_paths": [],
+    "excluded_formats": []
+  },
+  "selected_files": [
+    "docs/notes.txt.gz",
+    "docs/tiny.pdf",
+    "main.py"
+  ],
+  "transported_files": [
+    "main.py"
+  ],
+  "transport_policy": {
+    "transport": "text",
+    "binary_policy": "compressed-only",
+    "omitted_files": [
+      {
+        "path": "docs/notes.txt.gz",
+        "reason": "binary_policy_requires_compressed_transport",
+        "content_kind": "binary",
+        "binary_policy": "compressed-only",
+        "transport": "text"
+      },
+      {
+        "path": "docs/tiny.pdf",
+        "reason": "binary_policy_requires_compressed_transport",
+        "content_kind": "binary",
+        "binary_policy": "compressed-only",
+        "transport": "text"
+      }
+    ]
+  },
+  "filetree": "binary-formats_file_tree_TIMESTAMP.txt",
+  "summary": {
+    "selected_file_count": 3,
+    "selected_total_lines": 8,
+    "selected_total_bytes": 350,
+    "transported_file_count": 1,
+    "transported_total_bytes": 24,
+    "policy_omitted_count": 2,
+    "skipped_counts": {},
+    "skipped_during_pack_count": 0,
+    "warning_count": 0
+  },
+  "skipped_during_pack": [],
+  "warnings": [],
+  "bundles": [
+    {
+      "bundle": "binary-formats_bundle_001_TIMESTAMP.txt",
+      "files": [
+        {
+          "path": "binary-formats_file_tree_TIMESTAMP.txt",
+          "category": "filetree",
+          "size_bytes": 118,
+          "sha256": "",
+          "total_file_lines": 17,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 17,
+          "file_line_count": 17,
+          "bundle_start_line": 1,
+          "bundle_end_line": 17,
+          "bundle_line_count": 17
+        },
+        {
+          "path": "main.py",
+          "category": "python",
+          "encoding": "text",
+          "size_bytes": 24,
+          "sha256": "e41b394eb6ab29a8165bc8a57002315f1026ead297980d62a8e439a8d67f9e57",
+          "total_file_lines": 1,
+          "chunk_index": 1,
+          "chunk_count": 1,
+          "file_start_line": 1,
+          "file_end_line": 1,
+          "file_line_count": 1,
+          "bundle_start_line": 18,
+          "bundle_end_line": 29,
+          "bundle_line_count": 12
+        }
+      ]
+    }
+  ]
+}

@@ -15,6 +15,7 @@ const pkg = JSON.parse(
   author: { name: string; email: string };
   capabilities?: { untrustedWorkspaces?: { supported?: unknown }; virtualWorkspaces?: { supported?: unknown } };
   contributes?: {
+    configuration?: { properties?: Record<string, { type?: string; default?: unknown; description?: string }> };
     commands?: Array<{ command: string; enablement?: string }>;
     menus?: Record<string, Array<{ command: string; when?: string }>>;
     views?: Record<string, Array<{ id: string; name?: string; type?: string; visibility?: string }>>;
@@ -92,6 +93,13 @@ test("filter commands include filename, paths, and setting toggles", () => {
   }
 });
 
+test("ignored paths setting documents additive CLI --all --paths behavior", () => {
+  const setting = pkg.contributes?.configuration?.properties?.["baic.forceIgnoredPaths"];
+  assert.equal(setting?.type, "string");
+  assert.equal(setting?.default, "");
+  assert.match(setting?.description ?? "", /--all --paths/);
+});
+
 test("AI Context is a single export-first panel, not three tree views", () => {
   const views = pkg.contributes?.views?.baic ?? [];
   assert.equal(views.length, 1);
@@ -106,4 +114,13 @@ test("AI Context is a single export-first panel, not three tree views", () => {
   assert.equal(/Scan And Select/i.test(walkthrough), false);
   const menu = pkg.contributes?.menus?.["view/title"] ?? [];
   assert.ok(menu.some((item) => item.command === "baic.export" && item.when?.includes("baic.panel")));
+});
+
+test("binary policy setting matches CLI --binary-policy choices", () => {
+  const setting = pkg.contributes?.configuration?.properties?.["baic.binaryPolicy"] as
+    | { type?: string; default?: unknown; enum?: string[] }
+    | undefined;
+  assert.equal(setting?.type, "string");
+  assert.equal(setting?.default, "include");
+  assert.deepEqual(setting?.enum, ["include", "skip", "compressed-only"]);
 });

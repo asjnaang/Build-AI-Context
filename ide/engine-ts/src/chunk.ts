@@ -1,3 +1,4 @@
+import { isBinaryFormat } from "./formats.ts";
 import { loadPolicy } from "./policy.ts";
 import { redactText } from "./redact.ts";
 import type { FileChunk, SourceFile } from "./types.ts";
@@ -7,6 +8,7 @@ export function bundleHeader(chunk: FileChunk): string {
     `${"=".repeat(60)}\n` +
     `===== BEGIN FILE: ${chunk.relPath} =====\n` +
     `# category : ${chunk.category}\n` +
+      `# encoding : ${chunk.encoding}\n` +
     `# chunk : ${chunk.chunkIndex}/${chunk.chunkCount}\n` +
     `# line_range : ${chunk.startLine}-${chunk.endLine}\n` +
     `# total_lines : ${chunk.totalFileLines}\n` +
@@ -35,6 +37,7 @@ export function chunkOverheadLines(redact: boolean): number {
   const dummy: FileChunk = {
     relPath: "dummy.py",
     category: "python",
+    encoding: "text",
     chunkIndex: 1,
     chunkCount: 1,
     startLine: 1,
@@ -62,7 +65,8 @@ export function splitIntoChunks(
     const totalLines = lines.length;
     if (totalLines === 0) continue;
 
-    if (skipThreshold > 0 && totalLines >= skipThreshold) {
+    const lineLimitsApply = !isBinaryFormat(source.relPath);
+    if (lineLimitsApply && skipThreshold > 0 && totalLines >= skipThreshold) {
       skipped.push({
         path: source.relPath,
         reason: "large_file_exceeds_skip_threshold",
@@ -72,7 +76,7 @@ export function splitIntoChunks(
       continue;
     }
 
-    if (totalLines >= policy.largeFileWarnLines) {
+    if (lineLimitsApply && totalLines >= policy.largeFileWarnLines) {
       skipped.push({
         path: source.relPath,
         reason: "large_file_warning",
@@ -88,6 +92,7 @@ export function splitIntoChunks(
       chunks.push({
         relPath: source.relPath,
         category: source.category,
+        encoding: source.encoding,
         chunkIndex: 1,
         chunkCount: 1,
         startLine: 1,
@@ -103,6 +108,7 @@ export function splitIntoChunks(
         chunks.push({
           relPath: source.relPath,
           category: source.category,
+          encoding: source.encoding,
           chunkIndex: i + 1,
           chunkCount,
           startLine: start + 1,
