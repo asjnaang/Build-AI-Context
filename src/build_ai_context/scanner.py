@@ -689,9 +689,11 @@ def filter_files_by_paths(
 def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[str]:
     """Split combined CLI path values using paths that actually exist on disk.
 
-    Shell aliases commonly forward one quoted value containing multiple paths.
-    Resolve the longest existing path at each word boundary so paths containing
-    spaces remain intact while multiple paths still become separate scan roots.
+    Line breaks, commas and semicolons always separate paths. Spaces separate
+    them too, except inside the longest run of words that names an existing
+    path, so paths containing spaces stay whole and a missing word never
+    swallows its neighbours. The IDE engines implement the same rule
+    (ide/testdata/path-input-cases.json).
     """
     expanded: List[str] = []
 
@@ -705,37 +707,20 @@ def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[st
         return (path if path.is_absolute() else root / path).exists()
 
     def split_segment(segment: str) -> None:
-        candidate = segment.strip()
-        if not candidate:
-            return
-        if exists(candidate):
-            add(candidate)
-            return
-        words = candidate.split()
-        memo: Dict[int, Optional[List[str]]] = {}
-
-        def partition(start: int) -> Optional[List[str]]:
-            if start == len(words):
-                return []
-            if start in memo:
-                return memo[start]
-            for end in range(len(words), start, -1):
-                part = " ".join(words[start:end])
-                if not exists(part):
-                    continue
-                remainder = partition(end)
-                if remainder is not None:
-                    memo[start] = [part] + remainder
-                    return memo[start]
-            memo[start] = None
-            return None
-
-        resolved = partition(0)
-        if resolved is None:
-            add(candidate)
-            return
-        for value in resolved:
-            add(value)
+        words = segment.split()
+        start = 0
+        while start < len(words):
+            # Longest run of words that names an existing path; otherwise one word.
+            end = next(
+                (
+                    stop
+                    for stop in range(len(words), start + 1, -1)
+                    if exists(" ".join(words[start:stop]))
+                ),
+                start + 1,
+            )
+            add(" ".join(words[start:end]))
+            start = end
 
     for raw in raw_paths:
         for line in raw.splitlines():

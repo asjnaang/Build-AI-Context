@@ -45,6 +45,25 @@ class ExportAllAction(argparse.Action):
 from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_and_update
 
 
+
+def report_unmatched_paths(exporter, all_files, root: Path, args, selection_metadata) -> None:
+    """Warn about --paths entries that matched no scanned file and record them in the manifest."""
+    if not args.paths:
+        return
+    _, _, unmatched = exporter.filter_files_by_paths(
+        all_files, root, expand_explicit_path_inputs(args.paths, root)
+    )
+    if not unmatched:
+        return
+    missing = list(selection_metadata.get("missing_paths") or [])
+    missing.extend(item for item in unmatched if item not in missing)
+    selection_metadata["missing_paths"] = missing
+    hint = "" if getattr(args, "force_ignored", False) else " Git-ignored folders need --force-ignored."
+    exporter.print_warning(
+        f"{len(unmatched)} {'path' if len(unmatched) == 1 else 'paths'} matched no files: "
+        f"{', '.join(unmatched)}.{hint}"
+    )
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser."""
     parser = argparse.ArgumentParser(
@@ -482,6 +501,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     "name_filters": [],
                     "missing_paths": [],
                 }
+                report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
             elif args.keywords:
                 matched_files, matched_keywords = exporter.filter_files_by_keywords(
                     all_files, args.keywords
@@ -506,7 +526,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             else:
                 path_inputs = args.paths
                 if args.paths:
-                    raw_path_input = "\n".join(args.paths)
+                    raw_path_input = "\n".join(expand_explicit_path_inputs(args.paths, root))
                     path_inputs = exporter.parse_intelligent_input(raw_path_input, all_files, root)
                     if not path_inputs:
                         path_inputs = args.paths
@@ -516,6 +536,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     path_prefixes=path_inputs,
                     root=root,
                 )
+            report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
         else:
             render_category_table(exporter, all_files)
             render_folder_table(exporter, all_files)

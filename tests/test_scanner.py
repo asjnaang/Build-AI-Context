@@ -742,3 +742,20 @@ def test_metadata_only_scan_preserves_bytes_without_materializing_content_lines(
     encoded_size = ((len(binary_bytes) + 2) // 3) * 4
     assert by_name["cache.sqlite3"].line_count == (encoded_size + 75) // 76
     assert by_name["cache.sqlite3"].sha256 == hashlib.sha256(binary_bytes).hexdigest()
+
+
+def _shared_path_input_cases():
+    import json
+
+    testdata = Path(__file__).resolve().parents[1] / "ide" / "testdata"
+    spec = json.loads((testdata / "path-input-cases.json").read_text(encoding="utf-8"))
+    return (testdata / spec["workspace"]).resolve(), spec["cases"]
+
+
+@pytest.mark.parametrize("case", _shared_path_input_cases()[1], ids=lambda case: case["name"])
+def test_expand_explicit_path_inputs_matches_shared_cases(case):
+    from build_ai_context.scanner import expand_explicit_path_inputs
+
+    ws, _ = _shared_path_input_cases()
+    fill = lambda text: text.replace("{ws}", str(ws))
+    assert expand_explicit_path_inputs([fill(case["input"])], ws) == [fill(v) for v in case["expected"]]

@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import * as vscode from "vscode";
 import { scan } from "../../engine-ts/src/scan.ts";
 import { select } from "../../engine-ts/src/select.ts";
+import { forcedScanPaths } from "../../engine-ts/src/pathInput.ts";
 import { EngineCanceled } from "../../engine-ts/src/types.ts";
 import { exportCatalog, writeStandaloneFiletree, writeStandaloneGraph } from "../../engine-ts/src/write.ts";
 import { restoreExport, RestoreError } from "../../engine-ts/src/gzip.ts";
@@ -95,17 +96,26 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const scanOptions = () => ({
     includeSecretFiles: cfg().get<boolean>("includeSecretFiles") ?? false,
-    forceIgnoredPaths: cfg().get<boolean>("forceIgnored")
-      ? (csv(cfg().get<string>("forceIgnoredPaths")).length
-          ? csv(cfg().get<string>("forceIgnoredPaths"))
-          : state.filters.paths)
-      : [],
+    forceIgnoredPaths: forcedScanPaths(
+      cfg().get<boolean>("forceIgnored") ?? false,
+      cfg().get<string>("forceIgnoredPaths") ?? "",
+      state.filters.paths,
+      workspaceRoot(),
+    ),
     forceIncludeFormats: csv(cfg().get<string>("forceIncludeFormats")),
     excludeFormats: csv(cfg().get<string>("excludeFormats")),
   });
 
   // Each option change starts a scan; only the newest may apply its catalog.
   let scanGeneration = 0;
+  // Paths the newest scan forced in; a Paths change rescans only when it names a new one.
+  let lastForced: string[] = [];
+  const applyPaths = (value: string) => {
+    setPathFilters(state, value, workspaceRoot());
+    const forceIgnored = cfg().get<boolean>("forceIgnored") ?? false;
+    if (forceIgnored && state.filters.paths.some((p) => !lastForced.includes(p))) void scanCmd(true);
+    else refreshAll();
+  };
   const scanCmd = async (quiet = false) => {
     if (!requireTrusted()) return;
     const root = workspaceRoot();
@@ -128,8 +138,10 @@ export function activate(context: vscode.ExtensionContext): void {
       },
       async (_p, token) => {
         try {
+          const options = scanOptions();
+          lastForced = options.forceIgnoredPaths;
           const catalog = await scan(root, {
-            ...scanOptions(),
+            ...options,
             isCanceled: () => token.isCancellationRequested || superseded(),
           });
           if (token.isCancellationRequested || superseded()) return;
@@ -307,9 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
         refreshAll();
         return;
       case "paths":
-        setPathFilters(state, message.value);
-        if ((cfg().get<boolean>("forceIgnored") ?? false) && !csv(cfg().get<string>("forceIgnoredPaths")).length) void scanCmd(true);
-        else refreshAll();
+        applyPaths(message.value);
         return;
       case "ignoredPaths":
         void cfg().update("forceIgnoredPaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
@@ -476,8 +486,7 @@ export function activate(context: vscode.ExtensionContext): void {
         value: state.filters.paths.join(", "),
       });
       if (value === undefined) return;
-      setPathFilters(state, value);
-      refreshAll();
+      applyPaths(value);
     }),
     vscode.commands.registerCommand("baic.clearFilters", () => {
       state.filters = emptyFilters();

@@ -8,6 +8,7 @@ import com.buildaicontext.engine.HostState
 import com.buildaicontext.engine.ScanOptions
 import com.buildaicontext.engine.RestoreError
 import com.buildaicontext.engine.exportCatalog
+import com.buildaicontext.engine.forcedScanPaths
 import com.buildaicontext.engine.restoreExport
 import com.buildaicontext.engine.scan
 import com.buildaicontext.engine.writeStandaloneFiletree
@@ -61,6 +62,14 @@ class BaicController(private val project: Project) {
 
     fun workspacePath(): String? = project.basePath
 
+    /** Paths the newest scan forced in; a Paths change rescans only when it names a new one. */
+    @Volatile
+    var lastForced: List<String> = emptyList()
+        private set
+
+    fun pathsNeedRescan(): Boolean =
+        BaicSettings.getInstance().state.forceIgnored && state.filters.paths.any { it !in lastForced }
+
     fun scanProject(thenExport: Boolean = false) {
         val root = workspacePath() ?: return
         synchronized(this) {
@@ -83,12 +92,12 @@ class BaicController(private val project: Project) {
                         root,
                         ScanOptions(
                             includeSecretFiles = settings.includeSecretFiles,
-                            forceIgnoredPaths = if (settings.forceIgnored) {
-                                settings.forceIgnoredPaths.split(Regex("[,;\\s]+"))
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() }
-                                    .ifEmpty { state.filters.paths.toList() }
-                            } else emptyList(),
+                            forceIgnoredPaths = forcedScanPaths(
+                                settings.forceIgnored,
+                                settings.forceIgnoredPaths,
+                                state.filters.paths.toList(),
+                                root,
+                            ).also { lastForced = it },
                             forceIncludeFormats = settings.forceIncludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
                             excludeFormats = settings.excludeFormats.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() },
                             isCanceled = { indicator.isCanceled },

@@ -1,5 +1,6 @@
 import type { Catalog, ExportResult, Filters, SourceFile } from "../../engine-ts/src/types.ts";
 import { applyMaxFileLines, select } from "../../engine-ts/src/select.ts";
+import { splitPathInput } from "../../engine-ts/src/pathInput.ts";
 import { extname } from "node:path";
 
 export interface HostState {
@@ -127,12 +128,15 @@ export function setNameFilters(state: HostState, raw: string): void {
   if (state.catalog) applyScan(state, state.catalog);
 }
 
-export function setPathFilters(state: HostState, raw: string): void {
-  state.filters.paths = raw
-    .split(/[,;\s]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+export function setPathFilters(state: HostState, raw: string, root?: string): void {
+  state.filters.paths = splitPathInput(raw, root ?? state.catalog?.workspace);
   if (state.catalog) applyScan(state, state.catalog);
+}
+
+/** Paths entries that matched no file in the catalog, in the order they were typed. */
+export function unmatchedPaths(state: HostState): string[] {
+  if (!state.catalog || !state.filters.paths.length) return [];
+  return select(state.catalog, state.filters).metadata.missingPaths;
 }
 
 export function selectAllCategories(state: HostState): void {

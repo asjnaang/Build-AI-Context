@@ -1,0 +1,36 @@
+{
+  "about": "Shared cases for splitting the Paths input. {ws} is the absolute path of workspaces/path-input. Line breaks, commas and semicolons always separate paths; spaces separate them unless the longer text is a path that exists.",
+  "workspace": "workspaces/path-input",
+  "cases": [
+    {
+      "name": "newline and indent separated absolute folders",
+      "input": "{ws}/outputs/alpha\n  {ws}/outputs/beta",
+      "expected": ["{ws}/outputs/alpha", "{ws}/outputs/beta"]
+    },
+    {
+      "name": "space separated absolute folders",
+      "input": "{ws}/outputs/alpha {ws}/outputs/beta",
+      "expected": ["{ws}/outputs/alpha", "{ws}/outputs/beta"]
+    },
+    {
+      "name": "a folder whose name contains a space stays whole",
+      "input": "{ws}/outputs/run with space {ws}/outputs/alpha",
+      "expected": ["{ws}/outputs/run with space", "{ws}/outputs/alpha"]
+    },
+    {
+      "name": "relative paths with commas and semicolons",
+      "input": "outputs/alpha, main.py;outputs/run with space",
+      "expected": ["outputs/alpha", "main.py", "outputs/run with space"]
+    },
+    {
+      "name": "a missing word does not swallow its neighbours",
+      "input": "{ws}/outputs/alpha nope {ws}/outputs/beta",
+      "expected": ["{ws}/outputs/alpha", "nope", "{ws}/outputs/beta"]
+    },
+    {
+      "name": "duplicates and blanks are dropped",
+      "input": " outputs/alpha \n\n outputs/alpha ,, ",
+      "expected": ["outputs/alpha"]
+    }
+  ]
+}

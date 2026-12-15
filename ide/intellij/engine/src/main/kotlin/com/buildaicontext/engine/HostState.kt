@@ -101,10 +101,17 @@ class HostState(
         catalog?.let { applyScan(it) }
     }
 
-    fun setPaths(raw: String) {
+    fun setPaths(raw: String, root: String? = catalog?.workspace) {
         filters.paths.clear()
-        filters.paths.addAll(raw.split(Regex("[,;\\s]+")).map { it.trim() }.filter { it.isNotEmpty() })
+        filters.paths.addAll(splitPathInput(raw, root))
         catalog?.let { applyScan(it) }
+    }
+
+    /** Paths entries that matched no file in the catalog, in the order they were typed. */
+    fun unmatchedPaths(): List<String> {
+        val catalog = this.catalog ?: return emptyList()
+        if (filters.paths.isEmpty()) return emptyList()
+        return select(catalog, filters).metadata.missingPaths
     }
 
     fun addPath(relPath: String) {
