@@ -1,5 +1,6 @@
 package com.buildaicontext
 
+import com.buildaicontext.engine.unmatchedPathsNote
 import com.buildaicontext.engine.loadPolicy
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.project.Project
@@ -56,6 +57,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private val tree: CheckboxTree
     private lateinit var summaryLabel: JLabel
     private lateinit var oversizedLabel: JLabel
+    private lateinit var pathsNoteLabel: JLabel
     private lateinit var resultPanel: JPanel
     private lateinit var exportButton: JButton
     private lateinit var selectAllBox: ThreeStateCheckBox
@@ -126,11 +128,11 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         // Paths feed the ignored-folder scan: rescan on Enter, on focus loss, and shortly after typing or a paste stops.
         val rescanForPaths = {
             val settings = BaicSettings.getInstance().state
-            if (!rebuilding && settings.forceIgnored && settings.forceIgnoredPaths.isBlank()) controller.scanProject()
+            if (!rebuilding && controller.pathsNeedRescan()) controller.scanProject()
         }
         val pathsRescanTimer = javax.swing.Timer(700) { rescanForPaths() }.apply { isRepeats = false }
         listen(pathField) {
-            controller.state.setPaths(pathField.text.orEmpty())
+            controller.state.setPaths(pathField.text.orEmpty(), controller.workspacePath())
             pathsRescanTimer.restart()
         }
         pathField.addActionListener {
@@ -204,8 +206,12 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
                 }
             })
         }
+        val ignoredRescanTimer = javax.swing.Timer(700) {
+            if (!rebuilding && BaicSettings.getInstance().state.forceIgnored) controller.scanProject()
+        }.apply { isRepeats = false }
         listen(ignoredPathsField) {
             BaicSettings.getInstance().state.forceIgnoredPaths = ignoredPathsField.text.orEmpty()
+            ignoredRescanTimer.restart()
         }
         val splitBox = JCheckBox("Split gzip payloads").apply {
             isSelected = settings.split
@@ -283,6 +289,11 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             foreground = UIUtil.getContextHelpForeground()
             isVisible = false
         }
+        pathsNoteLabel = JLabel().apply {
+            foreground = com.intellij.ui.JBColor.namedColor("Label.errorForeground", com.intellij.ui.JBColor.RED)
+            isVisible = false
+            accessibleContext.accessibleName = "Paths note"
+        }
 
         val header = column().apply {
             border = JBUI.Borders.empty(10, 12, 4, 12)
@@ -292,6 +303,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(Box.createVerticalStrut(6))
             add(hug(summaryLabel))
             add(hug(oversizedLabel))
+            add(hug(pathsNoteLabel))
             add(Box.createVerticalStrut(8))
             add(hug(exportButton))
             add(Box.createVerticalStrut(6))
@@ -549,6 +561,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             val loading = controller.scanning
             summaryLabel.text = if (loading) "Cataloging this project…" else "Catalog unavailable"
             oversizedLabel.isVisible = false
+            pathsNoteLabel.isVisible = false
             hug(summaryLabel)
             tree.emptyText.text = if (loading) "Files will appear here when cataloging finishes." else "Refresh the catalog to try again."
             exportButton.text = if (controller.exporting) "Exporting…" else if (loading) "Export when ready" else "Export"
@@ -564,8 +577,12 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         summaryLabel.text = "${visible.size} results · $selected selected · $transport"
         oversizedLabel.text = "${oversized.size} large files start unchecked"
         oversizedLabel.isVisible = oversized.isNotEmpty()
+        val pathsNote = unmatchedPathsNote(controller.state.unmatchedPaths(), BaicSettings.getInstance().state.forceIgnored)
+        pathsNoteLabel.text = "<html>${com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(pathsNote)}</html>"
+        pathsNoteLabel.isVisible = pathsNote.isNotEmpty()
         hug(summaryLabel)
         hug(oversizedLabel)
+        hug(pathsNoteLabel)
         tree.emptyText.text = if (clearFiltersLink.isVisible) {
             "No files match your search and format."
         } else {

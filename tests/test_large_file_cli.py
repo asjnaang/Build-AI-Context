@@ -676,3 +676,35 @@ def test_all_with_paths_does_not_bypass_gitignore_without_force_ignored(tmp_path
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
     assert manifest["selected_files"] == ["app.py"]
     assert "outputs/requested/run.log" not in manifest["selected_files"]
+
+
+def test_paths_that_match_no_files_are_warned_and_recorded(tmp_path, capsys):
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "service.py").write_text("# service\n")
+    output = tmp_path / "output"
+    args = build_parser().parse_args(
+        [
+            str(project),
+            "--transport", "text",
+            "--non-interactive",
+            "--output-dir",
+            str(output),
+            "--paths",
+            f"{project / 'src'} {project / 'does-not-exist'}",
+            str(tmp_path / "outside"),
+        ]
+    )
+
+    result, _, _ = run_exporter(args, None)
+
+    assert result == 0
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["selected_files"] == ["src/service.py"]
+    assert manifest["selection"]["missing_paths"] == [
+        str(project / "does-not-exist"),
+        str(tmp_path / "outside"),
+    ]
+    out = capsys.readouterr()
+    assert "2 paths matched no files" in out.out + out.err
+    assert "--force-ignored" in out.out + out.err

@@ -114,3 +114,29 @@ test("the panel footer shows the running extension version", async () => {
   assert.match(html, /<footer data-section="version"[^>]*>Build AI Context v9\.8\.7<\/footer>/);
   assert.equal(headingOrder(html).at(-1), "version");
 });
+
+test("pasted Paths with a saved ignored-paths setting select exactly the pasted folders and name the unmatched one", async () => {
+  const { forcedScanPaths } = await import("../../engine-ts/src/pathInput.ts");
+  const { setPathFilters } = await import("../src/state.ts");
+  const ws = path.resolve(root, "../path-input");
+  const out = (name: string) => path.join(ws, "outputs", name);
+  const saved = { ...settings, forceIgnored: true, forceIgnoredPaths: out("alpha") };
+  const state = createState();
+  // The owner's paste: one path per line, indented, one folder name with a space, one typo.
+  setPathFilters(state, `${out("alpha")}\n  ${out("beta")}\n  ${out("run with space")}\n  ${out("nope")}`, ws);
+  const forced = forcedScanPaths(true, saved.forceIgnoredPaths, state.filters.paths, ws);
+  applyScan(state, await scan(ws, { includeSecretFiles: false, forceIgnoredPaths: forced }));
+  const html = panelMarkup(panelSnapshot(state, saved, "ready"));
+  const checked = [...html.matchAll(/data-path="([^"]+)"[^>]*checked/g)].map((m) => m[1]).sort();
+  assert.deepEqual(checked, ["outputs/alpha/alpha.py", "outputs/beta/beta.py", "outputs/run with space/notes.py"]);
+  assert.match(html, /data-section="paths-note"[^>]*>1 path matched no files: [^<]*outputs\/nope\./);
+});
+
+test("no paths note when every pasted path matched", async () => {
+  const { setPathFilters } = await import("../src/state.ts");
+  const ws = path.resolve(root, "../path-input");
+  const state = createState();
+  setPathFilters(state, "main.py", ws);
+  applyScan(state, await scan(ws, { includeSecretFiles: false }));
+  assert.doesNotMatch(panelMarkup(panelSnapshot(state, settings, "ready")), /paths-note/);
+});

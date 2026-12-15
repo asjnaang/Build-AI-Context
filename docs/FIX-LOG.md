@@ -1,4 +1,12 @@
 Where: product · claude
+Scope: product-only (Paths input in the CLI, VS Code and IntelliJ: pasted folders, names with spaces, unmatched paths)
+
+- Problem and cause. Pasted Paths could leave the user's folders out of **Files selected** with no message. A saved "Ignored paths to add" setting replaced the pasted Paths in the ignored-folder scan, so pasting five folders when the setting held one selected that one folder; both IDEs split Paths on every space, which broke folder names containing a space; paths that matched nothing (a typo, a folder outside the workspace, an ignored folder with Include ignored paths unticked) were dropped silently in all three products, and the CLI exported nothing when a missing path shared a value with a valid one. In 0.2.0, a paste applied only after Enter or focus loss, so code files stayed selected.
+- Fix. One Paths splitter in all three engines (line breaks, commas and semicolons always separate; spaces separate except inside the longest existing path), checked by shared cases in `ide/testdata/path-input-cases.json`. With Include ignored paths ticked, the scan forces the saved setting plus the pasted Paths, and a Paths change rescans when it names a new folder. Unmatched paths are named under the panel status in both IDEs, and the CLI warns and records them in `missing_paths`.
+- Verification. New Python, TypeScript and Kotlin tests; the Python ones fail on `main`. In an isolated VS Code on a copy of the reporting workspace with its own settings, pasting five output folders without Enter: 0.2.0 kept 1118 files selected, 705 of them source; 0.2.1 with a one-folder setting selected 28 files from one folder; 0.2.2 selects the 413 files of the five folders only, keeps a folder name with a space, and names missing paths. Android Studio UI not verified: the isolated instance exposed no accessibility tree (window off the active Space); IntelliJ behaviour is covered by the Kotlin engine tests and the plugin builds.
+- Commit. This change.
+
+Where: product · claude
 Scope: product-only (IntelliJ engine `.gitignore` directory patterns)
 
 - Problem and cause. A `.gitignore` pattern without a trailing slash, such as `.claude`, compiled to a regex anchored at the end of the name, so the Kotlin engine skipped the directory entry but still exported the files beneath it. The CLI and the TypeScript engine ignore the whole directory, as git does.

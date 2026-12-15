@@ -3,10 +3,12 @@ import {
   categoryChecked,
   searchResults,
   selectionFiles,
+  unmatchedPaths,
   visibleFileTree,
   type FileTreeEntry,
   type HostState,
 } from "./state.ts";
+import { unmatchedPathsNote } from "../../engine-ts/src/pathInput.ts";
 
 export type PanelSettings = {
   transport: string;
@@ -38,6 +40,7 @@ export type PanelSnapshot = {
   resultCount: number;
   selectedCount: number;
   oversizedCount: number;
+  pathsNote: string;
   transport: string;
   task: string;
   transportLabel: string;
@@ -107,6 +110,7 @@ export function panelSnapshot(
     resultCount: results.length,
     selectedCount: selected.length,
     oversizedCount: oversized.length,
+    pathsNote: unmatchedPathsNote(unmatchedPaths(state), settings.forceIgnored),
     transport,
     task: settings.task,
     transportLabel: transport === "tar-gz" ? "gzip" : "text",
@@ -172,6 +176,10 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
     snapshot.catalogReady && snapshot.oversizedCount > 0
       ? `<div class="hint">${snapshot.oversizedCount} large files start unchecked</div>`
       : "";
+  const pathsNote =
+    snapshot.catalogReady && snapshot.pathsNote
+      ? `<div class="warning" data-section="paths-note" role="alert">${escapeHtml(snapshot.pathsNote)}</div>`
+      : "";
   const filtering = Boolean(snapshot.searchQuery || snapshot.formatFilter);
   const empty = snapshot.catalogReady
     ? filtering ? "No files match your search and format." : "No supported files match the current options."
@@ -187,7 +195,7 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
   return `
 <section data-section="search"><input id="search" type="search" aria-label="Search files" placeholder="Search files…" value="${attr(snapshot.searchQuery)}" /></section>
 <section data-section="format" class="option"><label for="format">File format</label><select id="format">${formats}</select></section>
-<section data-section="meta" class="meta" role="status">${escapeHtml(snapshot.status)}${oversized}</section>
+<section data-section="meta" class="meta" role="status">${escapeHtml(snapshot.status)}${oversized}${pathsNote}</section>
 <section data-section="export"><button type="button" class="primary" id="export" ${snapshot.exporting || !canExport ? "disabled" : ""}>${snapshot.exporting ? "Exporting…" : snapshot.catalogReady ? `Export ${snapshot.selectedCount} ${snapshot.selectedCount === 1 ? "file" : "files"}` : canExport ? "Export when ready" : "Export"}</button></section>
 <section data-section="selectAll" class="actions"><label><input type="checkbox" id="selectAll" ${snapshot.selectAllChecked ? "checked" : ""} ${snapshot.selectAllMixed ? "data-mixed" : ""} ${snapshot.resultCount === 0 ? "disabled" : ""}/> Select all results</label>${filtering ? `<button type="button" class="link" data-action="clearSearch">Clear filters</button>` : ""}</section>
 <details data-section="files" id="files" open><summary>Files</summary><div class="tree">${snapshot.files.length ? renderTree(snapshot.files, filtering) : `<div class="hint">${empty}</div>${openFolder}`}</div></details>
