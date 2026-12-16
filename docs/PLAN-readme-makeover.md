@@ -15,38 +15,39 @@ arrive, and the long reference folded away.
   isolated profile on a clean `git archive` copy) and `docs/assets/cli-export.svg`, drawn from a real run by
   `docs/assets/render_cli_demo.py PROJECT_DIR` (run it on a clean copy, not a working tree).
 - `5d715b6` reworks `README.md`: hero + clip, Get started table, What changes in plain words, terminal section,
-  VS Code and JetBrains section with "Staying up to date", reference folded into `<details>`. Fixes the
-  AI-assistant steps (`tar-gz` is the default) and the manifest name (`*_manifest_*.json`, not `MANIFEST.json`).
-- Checked: every claim against the code; the Visual Studio Marketplace listing is live; the extension is not on
-  Open VSX; all anchors and relative links resolve; leak check passes.
-- Not checked: Python tests (local `.venv` pointed at an old path); PyPI rendering. Images use
-  `raw.githubusercontent.com/.../main/` URLs, so they show only after merge.
-- The branch also carries three commits from another session (`1df61bc`, `ec47c44`, `546fc43`: Paths fix and
-  the 1.2.1 / 0.2.2 release). Decide whether they belong in this branch before opening a PR.
+  VS Code and JetBrains section with "Staying up to date", reference folded into `<details>`.
+- `3a626fb` adds `docs/assets/measure_export.py` and `tests/test_measure_export.py`: counts files on disk
+  (without `.git`), runs `baic --non-interactive --all` into a temporary folder and groups the skipped files
+  (dependencies, build output, secret-like, other).
+- `c0c57ad` adds "Measured on this repository" (working copy after the developer setup: 12,284 files and
+  300.5 MB on disk, 176 files and 1.2 MB exported; a fresh clone has 214 files) and ends the hero with it.
+- `b5b0d71` adds the "Everything it can do" table; `47b26e0` the privacy line ("Runs on your machine and uploads
+  nothing", checked: no network code in the CLI, the TypeScript engine or the Kotlin engine); `07ab007` links the
+  GitHub release notes. `ide/vscode/CHANGELOG.md` stops at 0.1.0, so it is not linked.
+- `8810e2e` rewrites folded reference lines in plain words and fixes the `--split` size in the options table
+  (18 MiB there; the code and the rest of the README say 19.9 MB).
+- Checked on a Linux cloud computer: 359 Python tests pass in a fresh `.venv`; `ide/engine-ts` and `ide/vscode`
+  `npm test` pass; Kotlin `:engine:test` passes. `:plugin:test` and `:plugin:buildPlugin` could not run there
+  (the IntelliJ platform download host is blocked). All README anchors and relative links resolve; the leak
+  check on every commit since `main` is clean.
+- Not checked: PyPI rendering. Images use `raw.githubusercontent.com/.../main/` URLs, so they show only after merge.
+- The three commits from another session (`1df61bc`, `ec47c44`, `546fc43`) are now on `main` through #15, so a
+  PR from this branch carries only the README work.
 
 ## Remaining work
 
-1. Re-record the clip on extension 0.2.2 without the Extensions update badge. Launch VS Code with
-   `--remote-debugging-port`, a short `--user-data-dir` and `--extensions-dir`, install the VSIX, drive the
-   panel webview and capture with a CDP screencast; crop to the panel and editor, encode animated WebP
-   (15 fps, lossy q 78). Check one frame sheet and read the frames for paths. The clip was already pushed,
-   so replace it with a new commit.
-2. Measured number: a script plus a test counting files on disk, exported and skipped (dependencies, builds,
-   secret-like files) on this repo. Own commit.
-3. "Measured on this repository" section with the numbers, rerun command and limits; hero ends with the number.
-4. "Everything it can do" table: selection modes, file tree, code graph, redaction, split, restore, task prompt.
-5. Privacy line under Get started: runs on your machine and uploads nothing (no network code in the CLI, the
-   TypeScript engine or the Kotlin engine).
-6. Link `ide/vscode/CHANGELOG.md`; the CLI has no changelog yet (owner decision).
-7. Plain-words pass on folded reference lines ("BAIC writes readable, framed…").
-8. Run tests: fresh `.venv`, `pip install -e .` plus pytest, `python -m pytest tests/ -q` (owner approved
-   installing dev dependencies: pending).
-9. Social preview 1280x640 from the clip (kept out of git).
-10. Optional: JetBrains still or clip.
+1. Re-record the clip on extension 0.2.2 without the Extensions update badge (needs the Mac: VS Code could not
+   be downloaded on the cloud computer). Launch VS Code with `--remote-debugging-port`, a short
+   `--user-data-dir` and `--extensions-dir`, install the VSIX, drive the panel webview and capture with a CDP
+   screencast; crop to the panel and editor, encode animated WebP (15 fps, lossy q 78). Check one frame sheet
+   and read the frames for paths. Add it as a new commit.
+2. Optional: JetBrains still or clip (needs the Mac).
+3. Optional: a CLI changelog, or bring `ide/vscode/CHANGELOG.md` up to 0.2.2 (owner decision).
 
 Owner only: repo topics (`vscode-extension`, `jetbrains-plugin`), description naming the IDE plugins, social
-preview upload, Open VSX publishing, check the images on GitHub and PyPI after merge.
+preview upload (a 1280x640 image was made from the clip's last frame, kept out of git), Open VSX publishing,
+check the images on GitHub and PyPI after merge, and the pull request.
 
 ## Next action
 
-`git pull` on `readme-makeover`, reread this file, then start with item 1 or 2.
+On the Mac: pull `readme-makeover`, reread this file, then re-record the clip (item 1).
