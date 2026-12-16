@@ -98,8 +98,8 @@ baic . --non-interactive --categories python typescript
 baic . --all --force-ignored --paths outputs/knowledge outputs/latest-run
 ```
 
-Long exports show the active stage and elapsed time. File, chunk and payload counts appear when the work has a
-known total; redirected output uses concise stage start and completion lines. The image above was drawn from a
+Long exports show what they are doing and for how long, with counts when the total is known. When the output
+goes to a file or another program, each stage prints one line when it starts and one when it ends. The image above was drawn from a
 real run on this repository by [`docs/assets/render_cli_demo.py`](docs/assets/render_cli_demo.py).
 
 ## VS Code and JetBrains IDEs
@@ -175,7 +175,7 @@ baic . --non-interactive --paths src app tests
 baic . --non-interactive --paths "main.py utils.py, helpers.py"
 ```
 
-The tool intelligently parses paths even if you mix commas and spaces or omit separators.
+Separate paths with commas, spaces or both.
 
 When `--all` and `--paths` are combined, `--all` selects every normally discoverable supported file and
 `--paths` supplies additional explicit locations. Ignored/default-excluded content is added only when
@@ -222,8 +222,8 @@ In interactive mode, you'll see a checkbox UI with all matching files pre-select
 | `--keywords` | Search in code content | `--keywords TODO FIXME` |
 | `--exclude-paths` | Remove files/folders from the final selected set | `--exclude-paths tests fixtures` |
 | `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json *.md` |
-| `--task` | Replace the generated prompt's Task Contract placeholder | `--task "Fix the reported issue"` |
-| `--task-clipboard`, `--tc` | Read the Task Contract from the macOS clipboard | `--tc` |
+| `--task` | Write your task into the generated prompt | `--task "Fix the reported issue"` |
+| `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
 | `--non-interactive` | Run without prompts | `--non-interactive` |
 | `--all` | Export everything supported without prompts | `baic . --all` |
 | `--max-file-lines` | Skip repo source files with ≥ N lines when bundling (default: 3000; `0` = no limit). Bundle output size stays fixed at 8000 lines. | `--max-file-lines 10000` |
@@ -231,7 +231,7 @@ In interactive mode, you'll see a checkbox UI with all matching files pre-select
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
-| `--split` | Split `tar-gz` transport into deterministic payloads capped at 18 MiB each | `--split` |
+| `--split` | Cut the compressed package into payload files of at most 19.9 MB each | `--split` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
@@ -284,13 +284,13 @@ Shortcuts you can use: `py`→`python`, `ts`→`typescript`, `js`→`javascript`
 <summary><b>Output files</b></summary>
 
 
-The default `tar-gz` transport keeps the generated package within the three-attachment workflow: one payload text file, one manifest, and one `baic_prompt.md`. The optional `text` transport preserves the readable framed-bundle behavior: BAIC writes readable, framed
-`*_bundle_*.txt` files capped at 8000 rendered lines, one manifest JSON, and the single `baic_prompt.md`.
+The default package (`tar-gz`) is three attachments: one payload text file, one manifest and one
+`baic_prompt.md`. The payload holds your selected files, unchanged, in a compressed archive written out as text,
+because many AI chats accept text files but not archives. The manifest lets the AI check the payload and every
+file in it.
 
-Use `--transport tar-gz` when attachment count matters. BAIC deterministically TARs and Gzip-compresses the
-selected exact source bytes, Base64-encodes the archive, and writes one `*_payload_*.txt` attachment instead of
-a binary archive. The output is one payload text file, one manifest JSON, and the single `baic_prompt.md`. The
-manifest validates the payload, Base64 body, decoded archive, and every source entry.
+With `--transport text` you get a readable package instead: `*_bundle_*.txt` files of up to 8,000 lines each,
+with every file between a `BEGIN FILE` and an `END FILE` line, plus the manifest and `baic_prompt.md`.
 
 Examples:
 
@@ -299,12 +299,13 @@ Examples:
 baic . --all
 baic . --non-interactive --paths src tests
 
-# One compressed text payload for agents that reject binary archive attachments.
-baic . --all --transport tar-gz
+# Readable text bundles instead of the compressed payload.
+baic . --all --transport text
 ```
 
-Redaction remains available with the optional `text` transport; `--redact` cannot be combined with `--transport tar-gz` because compressed transport preserves exact selected bytes. `tar-gz` is an internal archive representation;
-no `.tar.gz`, `.gz`, or `.zip` attachment remains in the generated output directory.
+Redaction works only with `--transport text`: the compressed package keeps every file byte for byte, so it
+cannot change them. The archive lives inside the text payload; no `.tar.gz`, `.gz` or `.zip` file is left in the
+output folder.
 
 PDF files are binary. With `--transport text`, BAIC wraps their original bytes as Base64 in the readable
 bundle, just as it does for `.gz` files; the manifest records `encoding: base64`, the original byte size,
@@ -315,13 +316,11 @@ not reduce their size significantly.
 
 Use `--binary-policy include` to retain supported binary files in either transport, `skip` to omit them, or
 `compressed-only` to omit them from readable text bundles while retaining them with `--transport tar-gz`.
-BAIC never silently changes transport. The manifest records selected files, transported files, policy omissions,
-and their counts separately so downstream agents can distinguish user selection from delivered source.
+BAIC never switches package type on its own. The manifest lists the files you selected, the files it packed
+and the files a binary policy left out, with their counts, so the AI can tell them apart.
 
-Format behavior is defined centrally in `src/build_ai_context/formats.py`. Add future binary formats there instead
-of duplicating scanner, line-limit, redaction, transport, and warning conditions across modules. Export planning is
-transport-neutral; renderers consume an explicit plan rather than inferring compressed archive membership from
-text-bundle chunks.
+For contributors: how each file format is handled is defined in one place, `src/build_ai_context/formats.py`.
+Add new binary formats there.
 
 </details>
 
@@ -363,7 +362,8 @@ python: 1
 <summary><b>Code graph</b></summary>
 
 
-`baic --graph` writes a small map of the repo for AI agents: a per-file catalog of defs, plus import edges. Same flag style as `--tree`. One scan, then exit.
+`baic --graph` writes a short map of the project for the AI: the functions and classes defined in each file,
+and which files import which. It scans once and exits, like `--tree`.
 
 ```bash
 # Graph only (txt by default)
@@ -403,9 +403,12 @@ src/cli.py --> src/exporter.py,
 src/cli.py --> src/models.py,
 ```
 
-Catalog files are ordered by PageRank on local import edges (same idea as Aider's repo map): hubs other files import show up first. Each def includes its line so an agent can jump there. `--format json` is the same payload for tools.
+Files that many other files import come first (ranked with PageRank over the project's own imports, like
+Aider's repo map). Each definition carries its line number so the AI can point to it. `--format json` gives the
+same facts for other tools.
 
-This is not a full call graph. Local imports are resolved to project files when we can; third-party / stdlib names stay as module strings.
+It is not a full call graph. Imports of the project's own files are linked to those files where possible;
+third-party and standard-library imports stay as module names.
 
 </details>
 
@@ -624,7 +627,10 @@ options:
 
 #### Large files with compressed split transport
 
-With `--transport tar-gz --split`, a single PDF, SQLite database, or existing compressed file may exceed the payload limit. Such files are divided into deterministic transport members, recorded in `transport.reassembly`, and restored byte-for-byte by the generated extractor. Each payload remains an independently validated tar+gzip+base64 document.
+With `--transport tar-gz --split`, one PDF, SQLite database or already compressed file can be bigger than a
+payload. Such a file is cut into parts across payloads, the manifest records how to join them
+(`transport.reassembly`), and the extractor in `baic_prompt.md` or `baic --restore` puts the original back byte for
+byte. Each payload can still be checked on its own.
 
 #### How compressed split transport is packed
 
