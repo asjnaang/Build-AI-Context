@@ -30,7 +30,8 @@ arrive, and the long reference folded away.
   `npm test` pass; Kotlin `:engine:test` passes. `:plugin:test` and `:plugin:buildPlugin` could not run there
   (the IntelliJ platform download host is blocked). All README anchors and relative links resolve; the leak
   check on every commit since `main` is clean.
-- Not checked: PyPI rendering. Images use `raw.githubusercontent.com/.../main/` URLs, so they show only after merge.
+- README images use repo-relative paths (`docs/assets/...`), so they show on every branch on GitHub. Not checked:
+  PyPI rendering; PyPI does not resolve relative image paths, so the images will not show on the PyPI page.
 - The three commits from another session (`1df61bc`, `ec47c44`, `546fc43`) are now on `main` through #15, so a
   PR from this branch carries only the README work.
 

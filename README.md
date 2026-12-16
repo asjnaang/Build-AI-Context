@@ -19,7 +19,7 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 </p>
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/asjnaang/build-ai-context/main/docs/assets/vscode-export.webp" width="760" alt="In VS Code, narrowing the file list to Python files under src and clicking Export writes the package and opens the generated prompt">
+<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, narrowing the file list to Python files under src and clicking Export writes the package and opens the generated prompt">
 </p>
 
 ---
@@ -81,7 +81,7 @@ defined in [`docs/assets/measure_export.py`](docs/assets/measure_export.py).
 The command is `build-ai-context`, or `baic` for short.
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/asjnaang/build-ai-context/main/docs/assets/cli-export.svg" width="760" alt="baic selects 39 Python files out of 172 supported files and writes the export and its manifest">
+<img src="docs/assets/cli-export.svg" width="760" alt="baic selects 39 Python files out of 172 supported files and writes the export and its manifest">
 </p>
 
 ```bash
