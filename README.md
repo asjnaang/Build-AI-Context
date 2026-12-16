@@ -5,12 +5,14 @@
 <p align="center">
 Copy-pasting files into ChatGPT, Claude or Gemini loses some, mangles others and leaks secrets.<br>
 Build AI Context packs exactly the files you choose into three uploads the AI can unpack and check,
-from your terminal, VS Code or a JetBrains IDE.
+from your terminal, VS Code or a JetBrains IDE.<br>
+On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead of 300 MB.
 </p>
 
 <p align="center">
 <a href="#get-started">Get started</a> ·
 <a href="#what-changes">What changes</a> ·
+<a href="#measured-on-this-repository">Measured on this repository</a> ·
 <a href="#vs-code-and-jetbrains-ides">VS Code and JetBrains</a> ·
 <a href="#reference">Reference</a>
 </p>
@@ -43,6 +45,32 @@ file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach all three to your
 
 **Pick files your way:** everything, by language, by path, a mix with name filters, or by words in
 the code (find every file that mentions `authenticate`).
+
+## Measured on this repository
+
+A default export (`baic . --non-interactive --all`) of this repository's working copy at commit `3a626fb`,
+after the developer setup: a Python `.venv` with the dev dependencies, `npm ci` and the tests in
+`ide/engine-ts` and `ide/vscode`, and the Kotlin engine tests in `ide/intellij`.
+
+| What | Files | Size |
+| --- | ---: | ---: |
+| On disk, without `.git` | 12,284 | 300.5 MB |
+| **Exported** | **176** | **1.2 MB** |
+| Skipped: installed packages (`.venv`, `node_modules`) | 11,744 | |
+| Skipped: build output and caches | 324 | |
+| Skipped: secret-like files (two test fixtures) | 2 | |
+| Skipped: other (images, lockfiles, CI settings, unsupported types) | 38 | |
+
+Rerun it on your own checkout, or point it at any project folder:
+
+```bash
+.venv/bin/python docs/assets/measure_export.py .
+```
+
+**Limits.** The counts depend on what is installed in the checkout: a fresh clone of the same commit has 214
+files, of which the same 176 are exported. The script counts files and bytes, not AI tokens. It was run on
+Linux; the clip and the terminal image on this page come from separate runs. How each skipped file is grouped is
+defined in [`docs/assets/measure_export.py`](docs/assets/measure_export.py).
 
 ## In the terminal
 
