@@ -35,6 +35,9 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
 file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach all three to your AI chat and add your question.
 
+**Runs on your machine and uploads nothing.** The CLI and both IDE plugins have no network code: they read
+your project and write the export to disk, and you decide what to attach.
+
 ## What changes
 
 | You want to | Copy-pasting by hand | With Build AI Context |
