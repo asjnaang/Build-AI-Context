@@ -112,7 +112,8 @@ default (`tar-gz`, labelled **gzip** in the IDE) and writes the same `baic_promp
 Marketplace from this repository, so your IDE offers each new version through its normal extension or plugin
 updates. The panel footer shows the installed version (for example `Build AI Context v0.2.1`). If an older VS
 Code copy installed under the previous ID `asjnaang.build-ai-context` is still present, the extension tells you
-to uninstall it and reload the window.
+to uninstall it and reload the window. What changed in each version of the CLI and the plugins is in the
+[release notes](https://github.com/asjnaang/build-ai-context/releases).
 
 To build the plugins yourself, see [`ide/README.md`](ide/README.md), [`ide/vscode/README.md`](ide/vscode/README.md)
 and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
