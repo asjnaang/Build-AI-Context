@@ -37,11 +37,13 @@ arrive, and the long reference folded away.
 
 ## Remaining work
 
-1. Re-record the clip on extension 0.2.2 without the Extensions update badge (needs the Mac: VS Code could not
-   be downloaded on the cloud computer). Launch VS Code with `--remote-debugging-port`, a short
-   `--user-data-dir` and `--extensions-dir`, install the VSIX, drive the panel webview and capture with a CDP
-   screencast; crop to the panel and editor, encode animated WebP (15 fps, lossy q 78). Check one frame sheet
-   and read the frames for paths. Add it as a new commit.
+1. Owner picks one clip; delete the other and its README mention. Both recorded on extension 0.2.2 from a clean
+   copy with `docs/assets/record_vscode_demo.cjs` + `encode_demo.sh` (checked: exported counts match the captions,
+   OCR of one frame per second shows no paths):
+   - A `docs/assets/vscode-export.webp` (in the README hero now): 20 s loop, whole project (182 files), Export,
+     the three files, the prompt. 311 KB.
+   - B `docs/assets/vscode-walkthrough.webp`: 38 s captioned walkthrough, search + format filter, untick/tick,
+     Export, manifest, prompt. 466 KB. To use it, swap the hero `src` or link it in the VS Code section.
 2. Optional: JetBrains still or clip (needs the Mac).
 3. Optional: a CLI changelog, or bring `ide/vscode/CHANGELOG.md` up to 0.2.2 (owner decision).
 
@@ -51,4 +53,4 @@ check the images on GitHub and PyPI after merge, and the pull request.
 
 ## Next action
 
-On the Mac: pull `readme-makeover`, reread this file, then re-record the clip (item 1).
+On the Mac: pull `readme-makeover`, reread this file, then pick a clip (item 1).

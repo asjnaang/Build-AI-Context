@@ -19,7 +19,7 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 </p>
 
 <p align="center">
-<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, narrowing the file list to Python files under src and clicking Export writes the package and opens the generated prompt">
+<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, one click exports the whole project as three files, a payload, a manifest and a prompt, and the prompt opens ready to attach">
 </p>
 
 ---
