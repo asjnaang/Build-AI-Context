@@ -14,6 +14,7 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 <a href="#what-changes">What changes</a> ·
 <a href="#measured-on-this-repository">Measured on this repository</a> ·
 <a href="#vs-code-and-jetbrains-ides">VS Code and JetBrains</a> ·
+<a href="#everything-it-can-do">Everything it can do</a> ·
 <a href="#reference">Reference</a>
 </p>
 
@@ -112,6 +113,20 @@ to uninstall it and reload the window.
 
 To build the plugins yourself, see [`ide/README.md`](ide/README.md), [`ide/vscode/README.md`](ide/vscode/README.md)
 and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
+
+## Everything it can do
+
+| Feature | What you get | In the terminal |
+| --- | --- | --- |
+| Pick files | Everything, by language, by path, a mix with name filters, or every file that contains a word | `baic` menu, `--categories`, `--paths`, `--keywords` |
+| File tree | A list of every exported path, so the AI sees the project layout | `--tree`, included in every export |
+| Code graph | The definitions in each file and which files import which, most-imported first | `--graph` |
+| Redaction | API keys, tokens and passwords replaced with `<REDACTED>` in the readable export | `--transport text --redact` |
+| Split | A very large export cut into parts of at most 19.9 MB for chats with upload limits | `--split` |
+| Restore | The exact files rebuilt from a compressed export | `--restore` |
+| Task prompt | Your question written into `baic_prompt.md`, ready to send | `--task`, `--tc` |
+
+The VS Code and JetBrains panels offer the same features through search, **File format** and **Options**.
 
 ## Develop from a checkout
 
