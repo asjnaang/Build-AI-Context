@@ -245,3 +245,11 @@ Scope: product-only (VS Code with the earlier `asjnaang.build-ai-context` 0.1.0 
 - Fix. VS Code detects the old ID at activation and offers Uninstall plus reload instead of failing silently. Both panels show the running version at the bottom. Paths applies on Enter, on focus loss and right after a paste in VS Code, and in IntelliJ also 0.7 s after typing stops.
 - Verification. A test profile with both extensions showed the warning; Uninstall reloaded the window, and three ignored folders pasted into Paths gave 208 results in a full copy of the real workspace. Android Studio with the new build: pasting the same folders without Enter gave 208 results; both footers read the version. VS Code 25 tests, Kotlin engine tests and buildPlugin passed.
 - Commit. Warn about the old extension ID, show the version, and apply Paths on paste.
+
+Where: product · claude
+Scope: product-only (README usage guidance)
+
+- Problem and cause. The README told readers to attach all three export files, including `baic_prompt.md`. Attached as a file, the prompt has to be re-attached every turn; the prompt itself is written to be the first message of a chat and to stay in force for later bundles.
+- Fix. The tagline, Get started, the comparison table, Output files and the usage steps now say: attach the payload and manifest, paste the prompt once as the first message with the request in its `## Task` block, keep talking, attach only payload and manifest for later exports, and apply returned `.diff` files with `git apply --check` then `git apply`.
+- Verification. Checked against `baic_prompt.md` (session continuity, later bundles, `.diff`/ZIP delivery and `git apply --check` sections) and against the `--task` option and both panels' Task fields.
+- Commit. Tell readers to paste the prompt once and attach only the payload and manifest.

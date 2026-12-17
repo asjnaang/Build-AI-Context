@@ -1,10 +1,10 @@
 <h1 align="center">build-ai-context</h1>
 
-<p align="center"><b>Your whole project. Any AI chat. Three attachments.</b></p>
+<p align="center"><b>Your whole project. Any AI chat. Two attachments and one prompt.</b></p>
 
 <p align="center">
 Copy-pasting files into ChatGPT, Claude or Gemini loses some, mangles others and leaks secrets.<br>
-Build AI Context packs exactly the files you choose into three uploads the AI can unpack and check,
+Build AI Context packs exactly the files you choose into two attachments the AI can unpack and check, plus a prompt you paste once,
 from your terminal, VS Code or a JetBrains IDE.<br>
 On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead of 300 MB.
 </p>
@@ -19,7 +19,7 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 </p>
 
 <p align="center">
-<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, one click exports the whole project as three files, a payload, a manifest and a prompt, and the prompt opens ready to attach">
+<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, one click exports the whole project as a payload and a manifest to attach, plus a prompt to paste as the first message">
 </p>
 
 ---
@@ -33,7 +33,9 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 | IntelliJ IDEA, Android Studio, PyCharm, WebStorm and other JetBrains IDEs | [Build AI Context (baic)](https://plugins.jetbrains.com/plugin/36665-build-ai-context) on JetBrains Marketplace | Open the **Build AI Context** tool window, tick files, click **Export** |
 
 The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
-file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach all three to your AI chat and add your question.
+file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach the payload and manifest to your AI chat, then paste
+`baic_prompt.md` as your first message, with your request in its `## Task` block. The chat keeps the prompt in its
+history: after that, just keep talking, and for a new export attach only its payload and manifest.
 
 **Runs on your machine and uploads nothing.** The CLI and both IDE plugins have no network code: they read
 your project and write the export to disk, and you decide what to attach.
@@ -42,7 +44,7 @@ your project and write the export to disk, and you decide what to attach.
 
 | You want to | Copy-pasting by hand | With Build AI Context |
 | --- | --- | --- |
-| Share a whole project | Paste files one by one and hope nothing is cut off | Three attachments: the files, a manifest and a ready prompt; very large exports can be split into more parts |
+| Share a whole project | Paste files one by one and hope nothing is cut off | Two attachments, the files and a manifest, plus a prompt you paste once; very large exports can be split into more parts |
 | Know which file the AI means | The AI guesses where a snippet came from | Every file keeps its path, and the manifest lets the AI check each file byte for byte |
 | Keep junk and secrets out | Dependencies, build output and `.env` files slip in | Those, known secret-like files and old exports are skipped automatically; an optional redaction mode replaces API keys, tokens and passwords |
 | Explain the project layout | You describe it in the chat | An optional file tree and code map (definitions and imports) go with the export |
@@ -284,8 +286,8 @@ Shortcuts you can use: `py`→`python`, `ts`→`typescript`, `js`→`javascript`
 <summary><b>Output files</b></summary>
 
 
-The default package (`tar-gz`) is three attachments: one payload text file, one manifest and one
-`baic_prompt.md`. The payload holds your selected files, unchanged, in a compressed archive written out as text,
+The default package (`tar-gz`) writes three files: one payload text file and one manifest to attach, and
+`baic_prompt.md` to paste as your first message. The payload holds your selected files, unchanged, in a compressed archive written out as text,
 because many AI chats accept text files but not archives. The manifest lets the AI check the payload and every
 file in it.
 
@@ -520,7 +522,7 @@ baic . --non-interactive --paths src/components src/utils \
 ```
 
 The task replaces the placeholder under `## Task` in the transport-specific source template. Both transports
-still generate the same attachment name, `baic_prompt.md`. The templates live once, in
+still generate the same prompt file name, `baic_prompt.md`. The templates live once, in
 `prompts/baic_prompt_gzip.md` and `prompts/baic_prompt_text.md`. The CLI wheel and both IDE packages copy
 those files at build time. Omit `--task` to keep the placeholder.
 
@@ -567,13 +569,19 @@ baic
 <summary><b>Using the export with an AI assistant</b></summary>
 
 1. **Run the exporter**: `baic . --categories python`, or click **Export** in the IDE panel.
-2. **Upload the payload**: attach the `*_payload_*.txt` file from the default `tar-gz` package, or the readable
-   `*_bundle_*.txt` files if you chose `--transport text`.
-3. **Upload the manifest and prompt**: attach the `*_manifest_*.json` file and the generated `baic_prompt.md`.
-4. **Ask away**: the AI validates and extracts the exact repository files before working.
+2. **Write your request**: pass `--task "..."`, fill the panel's **Task** field, or replace the placeholder in the
+   `## Task` block of `baic_prompt.md`.
+3. **Attach the payload and manifest**: the `*_payload_*.txt` file from the default `tar-gz` package (or the
+   readable `*_bundle_*.txt` files if you chose `--transport text`) and the `*_manifest_*.json` file.
+4. **Paste the prompt as your first message**: paste the whole of `baic_prompt.md` into the chat box instead of
+   attaching it. The AI validates and extracts the exact repository files before it works on your request.
+5. **Keep talking**: the prompt stays in the chat history, so later messages need no prompt. For a new export in
+   the same chat, attach only its payload and manifest.
+6. **Apply the fix**: for code changes the prompt asks for Git-compatible `.diff` files, zipped when there are
+   several. Check one with `git apply --check FILE.diff`, then apply it with `git apply FILE.diff`.
 
-Example prompt to AI:
-> "I've uploaded my Python project. Using the manifest, find the authentication logic in src/auth.py and help me add password reset functionality."
+Example request for the `## Task` block:
+> "Find the authentication logic in src/auth.py and add password reset functionality."
 
 </details>
 
