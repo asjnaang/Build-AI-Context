@@ -150,78 +150,15 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
 The VS Code and JetBrains panels offer the same features through search, **File format** and **Options**.
 
-## Develop from a checkout
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
-.venv/bin/baic --version
-```
-
-Use `.venv/bin/baic` directly or activate the environment with
-`source .venv/bin/activate` so the shell selects this checkout's command.
-If a Python upgrade leaves an existing virtual environment unable to start,
-create a fresh one in a new directory with the current interpreter.
-
 ## Reference
 
 Everything below is folded; open the part you need.
 <details>
-<summary><b>Interactive Mode (5 Ways to Select Files)</b></summary>
+<summary><b>Interactive mode</b></summary>
 
-When you run `baic` without flags, you'll see an interactive menu. Choose how to select files:
-
-### 1) all - Export Everything Supported
-Export all supported files in your project. Simple and complete.
-
-### 2) category - Pick by Language/Type
-Select specific categories like `python`, `typescript`, `java_kotlin`, `shell`, etc.
-
-```bash
-# In interactive mode, choose option 2, then enter:
-python,shell,config_docs
-```
-
-### 3) path - Pick Files/Folders by Path
-Specify exact paths, filenames, or folder names:
-
-```bash
-# Non-interactive - handles spaces intelligently
-baic . --non-interactive --paths src app tests
-
-# Mixed commas and spaces work too
-baic . --non-interactive --paths "main.py utils.py, helpers.py"
-```
-
-Separate paths with commas, spaces or both.
-
-When `--all` and `--paths` are combined, `--all` selects every normally discoverable supported file and
-`--paths` supplies additional explicit locations. Ignored/default-excluded content is added only when
-`--force-ignored` is also present, and that bypass is restricted to the supplied paths. Unrelated ignored
-content remains excluded. `--exclude-paths` and `--exclude-formats` still remove files from the final set.
-
-### 4) mixed - Categories + Paths + Name Filters
-Combine categories, paths, and filename filters:
-
-```bash
-# Select python files in src folder containing "auth" or "login"
-# In interactive mode: choose 4, then enter categories, paths, and filters
-```
-
-### 5) keyword - Search Code Content
-Search for keywords in your actual code and export files containing them:
-
-```bash
-# Non-interactive
-baic . --non-interactive --keywords TODO FIXME,BUG,HACK
-
-# Interactive - great for finding:
-# - TODO/FIXME comments
-# - Function names (e.g., "authenticate", "validate")
-# - Error handling patterns
-```
-
-In interactive mode, you'll see a checkbox UI with all matching files pre-selected. Uncheck any files you don't want, then press Enter to bundle.
+Run `baic` with no flags for a menu: export everything, pick by language, by path, a mix of languages,
+paths and name filters, or every file containing a word. A checkbox list then lets you untick files before
+export, and you can run several exports in one session.
 
 </details>
 
@@ -243,7 +180,6 @@ In interactive mode, you'll see a checkbox UI with all matching files pre-select
 | `--task` | Write your task into the generated prompt | `--task "Fix the reported issue"` |
 | `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
 | `--non-interactive` | Run without prompts | `--non-interactive` |
-| `--all` | Export everything supported without prompts | `baic . --all` |
 | `--max-file-lines` | Skip repo source files with ≥ N lines when bundling (default: 3000; `0` = no limit). Bundle output size stays fixed at 8000 lines. | `--max-file-lines 10000` |
 | `--force-ignored` | Include supported files under explicit `--paths` even when ignored; secret-like files still require `--include-secret-files` | `--paths .gen_files/reports --force-ignored` |
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
@@ -255,6 +191,8 @@ In interactive mode, you'll see a checkbox UI with all matching files pre-select
 | `--project-overview` | Generate architecture overview | `--project-overview` |
 | `--include-secret-files` | Include .env, keys, etc. (careful!) | `--include-secret-files` |
 | `--redact` | Redact secrets from output | `--redact` |
+| `--restore` | Rebuild the exact files from a `tar-gz` export | `baic --restore ./export-dir` |
+| `--update-headers` | Add or repair path headers in Python and front-end source files | `baic --update-headers .` |
 | `--version` | Show version | `--version` |
 
 ### Including project-specific formats
@@ -336,9 +274,6 @@ Use `--binary-policy include` to retain supported binary files in either transpo
 `compressed-only` to omit them from readable text bundles while retaining them with `--transport tar-gz`.
 BAIC never switches package type on its own. The manifest lists the files you selected, the files it packed
 and the files a binary policy left out, with their counts, so the AI can tell them apart.
-
-For contributors: how each file format is handled is defined in one place, `src/build_ai_context/formats.py`.
-Add new binary formats there.
 
 </details>
 
@@ -490,30 +425,7 @@ These exclusions match known file and path patterns; they do not detect or remov
 </details>
 
 <details>
-<summary><b>Usage Examples</b></summary>
-
-### Export Python code for Claude/GPT review
-
-```bash
-baic /my-project --non-interactive --categories python --project-overview
-```
-
-### Find all files with TODO comments
-
-```bash
-# Interactive
-baic
-# Choose option 5, enter: TODO
-
-# Or non-interactive
-baic . --non-interactive --keywords TODO
-```
-
-### Export specific folders
-
-```bash
-baic . --non-interactive --paths src/components src/utils
-```
+<summary><b>Exclusions and the task prompt</b></summary>
 
 ### Exclude paths or file formats from a selection
 
@@ -558,27 +470,6 @@ alias baick='baic . --non-interactive --keywords'
 alias baica='baic . --all'
 ```
 
-### Full export with overview
-
-```bash
-baic /path/to/project \
-    --non-interactive \
-    --categories python typescript web_ui \
-    --max-file-lines 10000 \
-    --project-overview \
-    --output-dir ./ai-review-bundles
-```
-
-### Stay in the tool for multiple exports
-
-```bash
-baic
-# Export python files...
-# When asked "Do you want to export more files?" answer Y
-# Export shell scripts...
-# Answer N to exit
-```
-
 </details>
 
 <details>
@@ -602,51 +493,6 @@ Example request for the `## Task` block:
 </details>
 
 <details>
-<summary><b>CLI options (full list)</b></summary>
-
-
-```
-usage: build-ai-context [-h] [--max-file-lines N] [--output-dir OUTPUT_DIR]
-                       [--non-interactive] [--categories [CATEGORIES ...]]
-                       [--paths [PATHS ...]] [--keywords [KEYWORDS ...]]
-                       [--exclude-paths [EXCLUDE_PATHS ...]]
-                       [--exclude-formats [EXCLUDE_FORMATS ...]]
-                       [--task TASK | --task-clipboard] [--force-ignored] [--force-bundle]
-                       [--include-secret-files] [--project-overview]
-                       [--tree] [--graph] [--format {txt,json}] [--redact] [--version]
-                       [project_root]
-
-positional arguments:
-  project_root          Project root to scan (default: current directory)
-
-options:
-  -h, --help            Show help message
-  --version             Show version
-  --tree                Generate filetree only and exit
-  --graph               Generate code graph (catalog + imports) and exit
-  --format {txt,json}   Graph file format (default: txt)
-  --redact              Redact secrets from output (default: disabled)
-  --max-file-lines N    Skip repo source files with >= N lines (default: 3000;
-                        0 disables the per-file limit). Output bundles are
-                        always packed to 8000 lines max.
-  --force-ignored       Include ignored files under explicit --paths
-  --force-bundle        Bundle selected files without the per-file line limit
-  --output-dir DIR      Custom output directory
-  --non-interactive     Run without prompts
-  --categories CATS     Categories to export
-  --paths PATHS         Files/folders to export
-  --keywords KEYWORDS   Keywords to search in file content
-  --exclude-paths PATHS Remove files/folders from the final selected set
-  --exclude-formats EXT Remove extensions from the final selected set
-  --task TASK            Replace the Task placeholder in the transport-specific prompt
-  --task-clipboard, --tc Read the Task Contract from the macOS clipboard
-  --include-secret-files Include secret-like files
-  --project-overview    Generate PROJECT_OVERVIEW.txt
-```
-
-</details>
-
-<details>
 <summary><b>Large exports and restore</b></summary>
 
 #### Large files with compressed split transport
@@ -655,26 +501,6 @@ With `--transport tar-gz --split`, one PDF, SQLite database or already compresse
 payload. Such a file is cut into parts across payloads, the manifest records how to join them
 (`transport.reassembly`), and the extractor in `baic_prompt.md` or `baic --restore` puts the original back byte for
 byte. Each payload can still be checked on its own.
-
-#### How compressed split transport is packed
-
-With `--transport tar-gz --split`, BAIC limits each complete text payload to **19,900,000 bytes**. The limit
-includes the payload header, wrapped Base64 body, and line breaks, not only the gzip archive.
-
-Each logical TAR file member is compressed once as an independent deterministic gzip member. RFC 1952 permits
-concatenated gzip members, so standard gzip readers decode the concatenation into one ordinary TAR byte stream.
-This gives the planner an exact additive compressed size for every file or oversized-file part before grouping.
-The planner then:
-
-1. applies best-fit decreasing bin packing using those exact compressed sizes;
-2. runs a bounded exact search over the least-filled three-to-five payloads to eliminate a locally avoidable bin;
-3. appends the compressed TAR end marker and validates the final Base64 text payload against 19,900,000 bytes.
-
-The bounded search is intentionally local and capped at 250,000 states. It fixes patterns where three partially
-filled payloads can be redistributed into two without restoring the previous repeated whole-archive compression
-cost. Every payload except the unavoidable final residual is filled as closely as indivisible member sizes allow.
-Oversized source files remain represented by deterministic `.baic-file-parts/` members and are reassembled from
-`transport.reassembly` after extraction and SHA-256 validation.
 
 #### Restore a compressed export
 
@@ -717,9 +543,7 @@ because they may be redacted and do not preserve every selected source byte.
 
 ## Contributing
 
-Contributions welcome! Please feel free to submit a Pull Request.
-
-Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are automated from `main`. Version rules, local CLI and IDE checks, and the release checklist are in [docs/RELEASING.md](docs/RELEASING.md). Coding agents start at [AGENTS.md](AGENTS.md).
 
 ## License
 
