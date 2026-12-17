@@ -1,11 +1,9 @@
 """Tests for icons module and filetree generation."""
 
-import pytest
 from pathlib import Path
 
-from build_ai_context.icons import get_file_icon, get_icon_display_name, ICON_MAPPING, ICON_NAMES
+from build_ai_context.icons import get_file_icon, get_icon_display_name
 from build_ai_context.exporter import CodeExporter
-from build_ai_context.models import SourceFile
 
 
 class TestIcons:

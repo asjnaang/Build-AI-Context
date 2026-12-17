@@ -3,17 +3,12 @@
 Three products ship from this repo: the Python CLI (`baic`, PyPI), the VS Code extension
 and the JetBrains plugin. Verify every product the change touches (see **What to verify**).
 
-This file is a gate, not advice. Each rule exists because skipping it shipped a broken
-fix (see "Why these rules" below). If a step cannot be run, stop and report
+This file is a gate, not advice. If a step cannot be run, stop and report
 **"built, not verified"** with the step that was missed. Do not commit it as a fix,
 merge it or publish it.
 
 Build and install commands: [`ide/README.md`](../ide/README.md). Release mechanics:
 [`RELEASING.md`](RELEASING.md).
-
-Agents: follow the tool and token rules in the user's root `~/AGENTS.md`. Run checks
-through its local runner with output saved to a log, read only the tail or the
-matching lines, and use the accessibility tree before screenshots.
 
 ## The order is fixed
 
@@ -30,8 +25,8 @@ matching lines, and use the accessibility tree before screenshots.
 5. **Before/after on the real surface of every touched product**: the CLI command and its
    output files, and the panel in each affected IDE, built locally and run on a copy of the
    reporter's data.
-6. **Only now commit**, one coherent commit, with a `docs/FIX-LOG.md` entry that
-   quotes the before/after observation.
+6. **Only now commit**, one coherent commit whose body quotes the before/after
+   observation.
 7. **Owner verifies the local build** with the commands in `ide/README.md`.
 8. **Merge, tag or publish only on the owner's explicit "yes"** for that change. Passing
    checks are not permission.
@@ -142,15 +137,3 @@ products (CLI with `--paths`, and both IDE panels):
 - A previous VS Code test instance holding its debug port stops relaunch: close it first.
 - Background clicks and keys can be refused by the IDE: confirm the action took effect
   in the UI tree, and do not assume it did.
-
-## Why these rules
-
-- A fix was reported as tested after unit and engine tests only. The real IDE panel
-  still showed the bug.
-- A fix was verified with a substitute action (Refresh link) instead of the reporter's
-  keystroke, so the reporter's path was never tested.
-- Reporter screenshots came from an older installed build. No one checked the version
-  shown, so time went to the wrong build.
-- Changes were merged and published to both marketplaces before the owner had tried a
-  local build. The Paths bug was still present in the published 0.2.1: pasted folders
-  did not appear in **Files selected**, and source files were selected by default.

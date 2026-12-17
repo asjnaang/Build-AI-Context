@@ -163,7 +163,7 @@ A release is done only when all of these hold:
 - Commits, PR descriptions and merge commits carry the author's identity only: no
   co-author or tool trailers, no generated-by lines. Merge with an explicit subject
   and an empty body.
-- Each fix also gets an entry in [`docs/FIX-LOG.md`](FIX-LOG.md).
+- A fix commit's body states the problem, its cause, the fix and how it was verified.
 
 ## Lessons already paid for
 

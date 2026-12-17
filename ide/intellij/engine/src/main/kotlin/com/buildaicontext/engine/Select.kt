@@ -84,6 +84,8 @@ fun filterFilesByPaths(
     val missing = ArrayList<String>()
     val rootPath = Path.of(root)
 
+    // Identity set: list membership made large selections quadratic.
+    val seen: MutableSet<SourceFile> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
     for (i in rawPaths.indices) {
         val rawInput = rawPaths[i]
         val norm = normalized.getOrNull(i) ?: continue
@@ -100,14 +102,14 @@ fun filterFilesByPaths(
                 (absCandidate != null && Path.of(item.absPath).toAbsolutePath().normalize() == absCandidate)
         }
         if (exact.isNotEmpty()) {
-            for (item in exact) if (item !in matched) matched.add(item)
+            for (item in exact) if (seen.add(item)) matched.add(item)
             continue
         }
         if (looksLikeFileNameOnly) {
             val rawName = Path.of(rawInput).fileName.toString()
             val base = files.filter { Path.of(it.relPath).fileName.toString() == rawName }
             if (base.isNotEmpty()) {
-                for (item in base) if (item !in matched) matched.add(item)
+                for (item in base) if (seen.add(item)) matched.add(item)
                 continue
             }
         }

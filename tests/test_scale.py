@@ -1,10 +1,8 @@
 """Scale checks for graph import resolution and lighter scans."""
 
-import hashlib
 import time
 from pathlib import Path
 
-import pytest
 
 from build_ai_context.graph import generate_graph
 from build_ai_context.models import SourceFile
@@ -107,18 +105,23 @@ def test_keyword_search_reads_snapshot_when_lines_are_not_stored(tmp_path):
     assert words == ["repository"]
 
 
-def test_rust_reader_matches_python_bytes_and_digest(tmp_path):
-    """The optional Rust reader must return the same bytes, mode, and digest."""
-    baic_native = pytest.importorskip("build_ai_context.baic_native")
-    target = tmp_path / "sample.txt"
-    payload = b"alpha\nbeta\n"
-    target.write_bytes(payload)
-    mode = target.stat().st_mode & 0o777
+def test_path_filter_stays_linear_for_large_selections(tmp_path):
+    """A folder prefix matching thousands of files used to take quadratic time."""
+    import time
 
-    loaded = baic_native.read_snapshots([str(target), str(tmp_path / "missing.txt")])
+    from build_ai_context.scanner import exclude_files, scan_supported_files
 
-    assert loaded[1] is None
-    got_mode, got_bytes, digest = loaded[0]
-    assert got_mode == mode
-    assert bytes(got_bytes) == payload
-    assert digest == hashlib.sha256(payload).hexdigest()
+    project = tmp_path / "project"
+    for index in range(6000):
+        folder = project / ("keep" if index % 2 else "drop") / f"d{index % 50}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"f{index}.py").write_text("x = 1\n")
+    files, _ = scan_supported_files(project, skip_secret_files=True, read_mode="paths")
+
+    started = time.monotonic()
+    kept, _, _ = exclude_files(files, project, ["drop/"])
+    elapsed = time.monotonic() - started
+
+    assert len(kept) == 3000
+    assert all(item.rel_path.parts[0] == "keep" for item in kept)
+    assert elapsed < 3.0

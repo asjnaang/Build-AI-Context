@@ -8,7 +8,7 @@ import pathspec
 
 from build_ai_context import __version__
 from build_ai_context.exporter import CodeExporter
-from build_ai_context.models import ExportConfig, ExportResult, FileChunk, SourceFile
+from build_ai_context.models import ExportConfig, FileChunk, SourceFile
 from build_ai_context import constants
 
 

@@ -8,6 +8,7 @@ import base64
 import fnmatch
 import hashlib
 import os
+import time
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -196,30 +197,10 @@ def _read_one_snapshot(path: Path) -> Optional[Tuple[int, bytes, str]]:
         return None
 
 
-def _native_snapshot_reader():
-    """Return the optional Rust reader, or None when that module is not installed."""
-    try:
-        from build_ai_context import baic_native
-    except ImportError:
-        return None
-    return baic_native.read_snapshots
-
-
 def load_snapshots(paths: Sequence[Path]) -> List[Optional[Tuple[int, bytes, str]]]:
-    """Read file bytes in order. Uses the Rust reader when it is installed."""
+    """Read file bytes in order, on a small thread pool for larger batches."""
     if len(paths) < 32:
         return [_read_one_snapshot(path) for path in paths]
-    reader = _native_snapshot_reader()
-    if reader is not None:
-        try:
-            loaded = reader([str(path) for path in paths])
-            if len(loaded) == len(paths):
-                return [
-                    None if item is None else (int(item[0]), bytes(item[1]), str(item[2]))
-                    for item in loaded
-                ]
-        except (OSError, TypeError, ValueError, RuntimeError):
-            pass
     from concurrent.futures import ThreadPoolExecutor
 
     workers = min(8, len(paths), os.cpu_count() or 1)
@@ -392,10 +373,28 @@ def scan_supported_files(
     skipped_reasons: Dict[str, int] = defaultdict(int)
     pending: List[Tuple[Path, Path, str, str, bool]] = []
     inherited_patterns: Dict[Path, List[str]] = {root: _read_gitignore_lines(root / ".gitignore")}
+    last_report = [0.0]
 
+    def report(detail: str, force: bool = False) -> None:
+        """Send a progress line at most ten times a second, so large scans stay live."""
+        if not on_progress:
+            return
+        now = time.monotonic()
+        if force or now - last_report[0] >= 0.1:
+            last_report[0] = now
+            on_progress(detail)
+
+    folders_seen = 0
+    files_seen = 0
     for dirpath, dirnames, filenames in os.walk(root, topdown=True):
         current_dir = Path(dirpath)
         current_rel = current_dir.relative_to(root)
+        folders_seen += 1
+        files_seen += len(filenames)
+        report(
+            f"Walking {folders_seen:,} folders · {files_seen:,} files seen · "
+            f"{len(pending):,} supported · {current_rel.as_posix() or '.'}"
+        )
         gitignore_lines = list(inherited_patterns.pop(current_dir, []))
         if current_rel.parts:
             gitignore_lines.extend(
@@ -439,8 +438,10 @@ def scan_supported_files(
                 category = "config_docs"
             encoding = policy_for_path(path).scanner_encoding
             pending.append((path, rel_path, category, encoding, force_format))
-            if on_progress and len(pending) % 32 == 0:
-                on_progress(f"Found {len(pending):,} supported files · {rel_path.as_posix()}")
+            report(
+                f"Walking {folders_seen:,} folders · {files_seen:,} files seen · "
+                f"{len(pending):,} supported · {rel_path.as_posix()}"
+            )
 
     body_indexes = [
         index
@@ -450,13 +451,22 @@ def scan_supported_files(
     ]
     snapshots: Dict[int, Optional[Tuple[int, bytes, str]]] = {}
     if body_indexes:
-        if on_progress:
-            count = len(body_indexes)
-            on_progress(f"Reading snapshots for {count:,} {'file' if count == 1 else 'files'}")
-        loaded = load_snapshots([pending[index][0] for index in body_indexes])
-        snapshots = dict(zip(body_indexes, loaded))
+        count = len(body_indexes)
+        report(f"Reading 0/{count:,} {'file' if count == 1 else 'files'}", force=True)
+        batch_size = 256
+        for start in range(0, count, batch_size):
+            batch = body_indexes[start : start + batch_size]
+            loaded = load_snapshots([pending[index][0] for index in batch])
+            snapshots.update(zip(batch, loaded))
+            done = start + len(batch)
+            report(
+                f"Reading {done:,}/{count:,} files · {pending[batch[-1]][1].as_posix()}",
+                force=done == count,
+            )
 
+    total_pending = len(pending)
     for index, (path, rel_path, category, encoding, force_format) in enumerate(pending):
+        report(f"Cataloguing {index + 1:,}/{total_pending:,} files · {rel_path.as_posix()}")
         if index in snapshots:
             source, reason = _source_from_snapshot(
                 path,
@@ -635,7 +645,17 @@ def filter_files_by_paths(
         return list(files), [], []
 
     matched: List[SourceFile] = []
+    matched_ids: set = set()
     missing_inputs: List[str] = []
+    # Compute each path string once; membership uses object identity, so the work stays
+    # linear in the number of files instead of quadratic in the number of matches.
+    rel_texts = [(item, item.rel_path.as_posix()) for item in files]
+
+    def add_matches(items: Sequence[SourceFile]) -> None:
+        for item in items:
+            if id(item) not in matched_ids:
+                matched_ids.add(id(item))
+                matched.append(item)
 
     absolute_candidates = {
         Path(normalized) for normalized in normalized_paths if Path(normalized).is_absolute()
@@ -655,34 +675,32 @@ def filter_files_by_paths(
             not raw_candidate.is_absolute() and "/" not in raw_input and "\\" not in raw_input
         )
 
+        prefix = normalized.rstrip("/") + "/"
         exact_matches = [
-            item
-            for item in files
-            if item.rel_path.as_posix() == normalized
-            or item.rel_path.as_posix().startswith(normalized.rstrip("/") + "/")
+            item for item, rel in rel_texts if rel == normalized or rel.startswith(prefix)
         ]
         if normalized in absolute_candidate_text:
+            exact_ids = {id(item) for item in exact_matches}
             exact_matches.extend(
-                item for item in resolved_files.get(Path(normalized), []) if item not in exact_matches
+                item
+                for item in resolved_files.get(Path(normalized), [])
+                if id(item) not in exact_ids
             )
 
         if exact_matches:
-            for item in exact_matches:
-                if item not in matched:
-                    matched.append(item)
+            add_matches(exact_matches)
             continue
 
         if looks_like_file_name_only:
             basename_matches = [item for item in files if item.rel_path.name == raw_name]
             if basename_matches:
-                for item in basename_matches:
-                    if item not in matched:
-                        matched.append(item)
+                add_matches(basename_matches)
                 continue
 
         missing_inputs.append(raw_input)
 
-    matched.sort(key=lambda item: item.rel_path.as_posix())
+    rel_by_id = {id(item): rel for item, rel in rel_texts}
+    matched.sort(key=lambda item: rel_by_id.get(id(item)) or item.rel_path.as_posix())
     return matched, normalized_paths, missing_inputs
 
 

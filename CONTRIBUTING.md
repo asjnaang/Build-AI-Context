@@ -32,6 +32,8 @@ npm --prefix ide/vscode test                               # VS Code plugin
   If you only know one of the languages, say so in the pull request and we will help.
 - Product terms are in [`CONTEXT.md`](CONTEXT.md); past decisions are in [`docs/adr/`](docs/adr/).
 - For a bug fix, add a test that fails without the fix.
+- How each file format is handled is defined in one place, `src/build_ai_context/formats.py`.
+  Add new binary formats there.
 - Leave version numbers alone. Releases are cut by the maintainer
   ([`docs/RELEASING.md`](docs/RELEASING.md)).
 

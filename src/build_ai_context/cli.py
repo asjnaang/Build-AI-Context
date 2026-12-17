@@ -8,28 +8,24 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Sequence
+from typing import List
 
 from build_ai_context import __version__
 from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
     interactive_select_files,
-    prompt_yes_no,
     render_category_table,
     render_folder_table,
     select_oversized_files_for_inclusion,
 )
 from build_ai_context.constants import (
-    CATEGORY_DESCRIPTIONS,
     DEFAULT_MAX_LINES,
     LARGE_FILE_SKIP_LINES,
     extract_timestamp_from_dir_name,
     generate_timestamp,
 )
 from build_ai_context.exporter import CodeExporter
-from build_ai_context.models import SourceFile
 from build_ai_context.planning import build_export_plan
 from build_ai_context.restore import RestoreError, restore_export
 from build_ai_context.scanner import expand_explicit_path_inputs
@@ -372,9 +368,12 @@ def run_quick_artifacts(args) -> int:
             read_mode = "graph"
         else:
             read_mode = "paths"
-        all_files, _skipped_reasons = exporter.scan_supported_files(
-            root, skip_secret_files=True, read_mode=read_mode
-        )
+        with ExportProgress(exporter._console).stage("Scanning workspace") as stage:
+            stage.describe(root.name)
+            all_files, _skipped_reasons = exporter.scan_supported_files(
+                root, skip_secret_files=True, read_mode=read_mode, on_progress=stage.describe
+            )
+            stage.complete(f"{len(all_files):,} supported files")
         if not all_files:
             exporter.print_warning("No supported files found.")
             return 1
@@ -542,12 +541,15 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             render_folder_table(exporter, all_files)
             selected_files, selection_metadata = interactive_select_files(exporter, all_files, root)
 
-        selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
-            selected_files,
-            root,
-            getattr(args, "exclude_paths", []),
-            getattr(args, "exclude_formats", []),
-        )
+        with progress.stage("Applying selection and exclusions") as stage:
+            stage.describe(f"{len(selected_files):,} selected files")
+            selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
+                selected_files,
+                root,
+                getattr(args, "exclude_paths", []),
+                getattr(args, "exclude_formats", []),
+            )
+            stage.complete(f"{len(selected_files):,} files kept")
         selection_metadata["excluded_paths"] = excluded_paths
         selection_metadata["excluded_formats"] = excluded_formats
         if not selected_files:

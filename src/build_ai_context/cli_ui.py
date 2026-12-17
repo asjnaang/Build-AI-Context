@@ -11,7 +11,7 @@ CLI UI helpers for build_ai_context - prompts, rendering, and interactive select
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 from build_ai_context.constants import CATEGORY_DESCRIPTIONS
 from build_ai_context.exporter import CodeExporter
