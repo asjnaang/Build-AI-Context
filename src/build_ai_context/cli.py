@@ -372,9 +372,12 @@ def run_quick_artifacts(args) -> int:
             read_mode = "graph"
         else:
             read_mode = "paths"
-        all_files, _skipped_reasons = exporter.scan_supported_files(
-            root, skip_secret_files=True, read_mode=read_mode
-        )
+        with ExportProgress(exporter._console).stage("Scanning workspace") as stage:
+            stage.describe(root.name)
+            all_files, _skipped_reasons = exporter.scan_supported_files(
+                root, skip_secret_files=True, read_mode=read_mode, on_progress=stage.describe
+            )
+            stage.complete(f"{len(all_files):,} supported files")
         if not all_files:
             exporter.print_warning("No supported files found.")
             return 1
@@ -542,12 +545,15 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             render_folder_table(exporter, all_files)
             selected_files, selection_metadata = interactive_select_files(exporter, all_files, root)
 
-        selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
-            selected_files,
-            root,
-            getattr(args, "exclude_paths", []),
-            getattr(args, "exclude_formats", []),
-        )
+        with progress.stage("Applying selection and exclusions") as stage:
+            stage.describe(f"{len(selected_files):,} selected files")
+            selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
+                selected_files,
+                root,
+                getattr(args, "exclude_paths", []),
+                getattr(args, "exclude_formats", []),
+            )
+            stage.complete(f"{len(selected_files):,} files kept")
         selection_metadata["excluded_paths"] = excluded_paths
         selection_metadata["excluded_formats"] = excluded_formats
         if not selected_files:

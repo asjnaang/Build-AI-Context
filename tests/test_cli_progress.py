@@ -86,6 +86,8 @@ def test_scan_chunk_pack_and_writer_report_measured_work(tmp_path):
     )
 
     assert scan_events[-1] == "Catalogued 2 supported files"
+    assert any(event.startswith("Walking ") for event in scan_events)
+    assert any(event.startswith("Reading 2/2 files") for event in scan_events)
     assert split_events[-1][:2] == (2, 2)
     assert pack_events[-1][:2] == (2, 2)
     assert any(event[1:3] == (1, 1) for event in write_events)
@@ -175,3 +177,17 @@ def test_compressed_writer_reports_member_and_payload_progress(tmp_path):
 
     assert any(event[0] == "Compressing" and event[1:3] == (1, 1) for event in events)
     assert any(event[0] == "Writing payloads" and event[1:3] == (1, 1) for event in events)
+
+
+def test_scan_reports_reading_progress_for_many_files(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    for index in range(600):
+        (project / f"module_{index:03}.py").write_text(f"value = {index}\n")
+    events = []
+    files, _ = scan_supported_files(project, skip_secret_files=True, on_progress=events.append)
+
+    assert len(files) == 600
+    reading = [event for event in events if event.startswith("Reading ")]
+    assert reading[0].startswith("Reading 0/600")
+    assert reading[-1].startswith("Reading 600/600")

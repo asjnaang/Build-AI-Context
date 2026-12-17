@@ -88,25 +88,32 @@ export function filterFilesByPaths(
 
   const matched: SourceFile[] = [];
   const missing: string[] = [];
+  // A Set keeps large selections linear; Array.includes made them quadratic.
+  const seen = new Set<SourceFile>();
 
   for (let i = 0; i < rawPaths.length; i++) {
     const rawInput = rawPaths[i];
     const norm = normalized[i];
     const looksLikeFileNameOnly = !isAbsolute(rawInput) && !rawInput.includes("/") && !rawInput.includes("\\");
+    const prefix = norm.replace(/\/$/, "") + "/";
+    const target = resolve(isAbsolute(rawInput) ? rawInput : joinRoot(root, rawInput));
     const exact = files.filter(
-      (item) =>
-        item.relPath === norm ||
-        item.relPath.startsWith(norm.replace(/\/$/, "") + "/") ||
-        resolve(item.absPath) === resolve(isAbsolute(rawInput) ? rawInput : joinRoot(root, rawInput)),
+      (item) => item.relPath === norm || item.relPath.startsWith(prefix) || resolve(item.absPath) === target,
     );
     if (exact.length) {
-      for (const item of exact) if (!matched.includes(item)) matched.push(item);
+      for (const item of exact) if (!seen.has(item)) {
+        seen.add(item);
+        matched.push(item);
+      }
       continue;
     }
     if (looksLikeFileNameOnly) {
       const base = files.filter((item) => basename(item.relPath) === basename(rawInput));
       if (base.length) {
-        for (const item of base) if (!matched.includes(item)) matched.push(item);
+        for (const item of base) if (!seen.has(item)) {
+        seen.add(item);
+        matched.push(item);
+      }
         continue;
       }
     }
