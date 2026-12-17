@@ -37,14 +37,10 @@ arrive, and the long reference folded away.
 
 ## Remaining work
 
-1. Owner picks one clip; delete the other and its README mention. Both recorded on extension 0.2.2 from a clean
-   copy with `docs/assets/record_vscode_demo.cjs` + `encode_demo.sh` (checked: exported counts match the captions,
-   OCR of one frame per second shows no paths):
-   - A `docs/assets/vscode-export.webp` (in the README hero now): 20 s loop, whole project (182 files), Export,
-     the three files, the prompt. 311 KB.
-   - B `docs/assets/vscode-walkthrough.webp`: 38 s captioned walkthrough, search + format filter, untick/tick,
-     Export, manifest, prompt. 466 KB. To use it, swap the hero `src` or link it in the VS Code section.
-2. Optional: JetBrains still or clip (needs the Mac).
+1. Done: the README hero shows three end-to-end clips (terminal, VS Code, Android Studio), each linked to a
+   sharper MP4 that GitHub plays full screen. Recorded on the Sunflower sample with extension and plugin 0.2.2;
+   the chat is a labelled mock (AIPilot), the `.diff` is real and applies. Counts and the task line were checked
+   against each export. The earlier single VS Code clips and their recorder were removed.
 3. Optional: a CLI changelog, or bring `ide/vscode/CHANGELOG.md` up to 0.2.2 (owner decision).
 
 Owner only: repo topics (`vscode-extension`, `jetbrains-plugin`), description naming the IDE plugins, social

@@ -18,9 +18,25 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 <a href="#reference">Reference</a>
 </p>
 
-<p align="center">
-<img src="docs/assets/vscode-export.webp" width="760" alt="In VS Code, one click exports the whole project as a payload and a manifest to attach, plus a prompt to paste as the first message">
-</p>
+<table>
+<tr>
+<th>Terminal</th>
+<th>VS Code</th>
+<th>Android Studio</th>
+</tr>
+<tr>
+<td><a href="docs/assets/e2e-terminal.mp4"><img src="docs/assets/e2e-terminal.webp" width="280" alt="In the terminal, baic exports the Kotlin files that mention Worker with the request written into the prompt; the payload and manifest are attached in a chat, the prompt is pasted as the first message, and the returned diff is applied with git apply"></a></td>
+<td><a href="docs/assets/e2e-vscode.mp4"><img src="docs/assets/e2e-vscode.webp" width="280" alt="In VS Code, the panel exports the files that mention Worker, the Task placeholder in the prompt is replaced with the request, the payload and manifest are attached in a chat with the prompt pasted once, and the returned diff is applied with git apply"></a></td>
+<td><a href="docs/assets/e2e-android-studio.mp4"><img src="docs/assets/e2e-android-studio.webp" width="280" alt="In Android Studio, the tool window takes the request in its Task field and exports the files that mention Worker; the payload and manifest are attached in a chat with the prompt pasted once, and the returned diff is applied with git apply"></a></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/assets/e2e-terminal.mp4">▶ Play full screen</a> · 2 min</td>
+<td align="center"><a href="docs/assets/e2e-vscode.mp4">▶ Play full screen</a> · 2 min</td>
+<td align="center"><a href="docs/assets/e2e-android-studio.mp4">▶ Play full screen</a> · 2½ min</td>
+</tr>
+</table>
+
+<p align="center"><sub>Export with your request, attach the payload and manifest, paste the prompt once, then apply the returned <code>.diff</code>. Shown on Google's Sunflower sample app. AIPilot is a mock chat standing in for any AI chat; its replies are staged, the diff is real.</sub></p>
 
 ---
 
