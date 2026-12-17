@@ -8,28 +8,24 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Sequence
+from typing import List
 
 from build_ai_context import __version__
 from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
     interactive_select_files,
-    prompt_yes_no,
     render_category_table,
     render_folder_table,
     select_oversized_files_for_inclusion,
 )
 from build_ai_context.constants import (
-    CATEGORY_DESCRIPTIONS,
     DEFAULT_MAX_LINES,
     LARGE_FILE_SKIP_LINES,
     extract_timestamp_from_dir_name,
     generate_timestamp,
 )
 from build_ai_context.exporter import CodeExporter
-from build_ai_context.models import SourceFile
 from build_ai_context.planning import build_export_plan
 from build_ai_context.restore import RestoreError, restore_export
 from build_ai_context.scanner import expand_explicit_path_inputs

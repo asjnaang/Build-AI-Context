@@ -2,7 +2,6 @@
 
 import pytest
 from pathlib import Path
-from unittest.mock import patch
 
 from build_ai_context.scanner import (
     parse_intelligent_input,

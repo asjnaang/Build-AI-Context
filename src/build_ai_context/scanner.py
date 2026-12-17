@@ -197,30 +197,10 @@ def _read_one_snapshot(path: Path) -> Optional[Tuple[int, bytes, str]]:
         return None
 
 
-def _native_snapshot_reader():
-    """Return the optional Rust reader, or None when that module is not installed."""
-    try:
-        from build_ai_context import baic_native
-    except ImportError:
-        return None
-    return baic_native.read_snapshots
-
-
 def load_snapshots(paths: Sequence[Path]) -> List[Optional[Tuple[int, bytes, str]]]:
-    """Read file bytes in order. Uses the Rust reader when it is installed."""
+    """Read file bytes in order, on a small thread pool for larger batches."""
     if len(paths) < 32:
         return [_read_one_snapshot(path) for path in paths]
-    reader = _native_snapshot_reader()
-    if reader is not None:
-        try:
-            loaded = reader([str(path) for path in paths])
-            if len(loaded) == len(paths):
-                return [
-                    None if item is None else (int(item[0]), bytes(item[1]), str(item[2]))
-                    for item in loaded
-                ]
-        except (OSError, TypeError, ValueError, RuntimeError):
-            pass
     from concurrent.futures import ThreadPoolExecutor
 
     workers = min(8, len(paths), os.cpu_count() or 1)
