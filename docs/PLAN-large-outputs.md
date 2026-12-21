@@ -1,6 +1,6 @@
 # Plan: keep every output under 19.7 MB
 
-Status: analysis done, no code changed yet. Branch: `claude/project-thread-oo9aq6`.
+Status: item 1 done (CLI --tree/--graph capped, tested); items 2-4 open. Branch: `claude/project-thread-oo9aq6`.
 
 ## Goal
 On a large codebase, or a parent folder holding many repos or modules, no file BAIC writes may exceed
@@ -18,7 +18,6 @@ Non-goals: changing what the graph or tree contains; changing restore of existin
 - Each tree part repeats `root:` and `file_count:` and adds `part: i/N`; the union of `paths:` equals the
   unsplit tree.
 - `--split` with `--tree`/`--graph` no longer has no effect (test fails on current main).
-- Tar-gz `--split` payloads are capped at 19.7 MB in all three engines (CLI, engine-ts, IntelliJ engine).
 - Graph generation on the synthetic folder is measurably faster than on main (before/after timings
   recorded), and a live stage with `done/total` updates covers extraction, ranking and writing.
 - Python, TypeScript engine and Kotlin engine suites pass (docs/TESTING.md).
@@ -53,8 +52,7 @@ Non-goals: changing what the graph or tree contains; changing restore of existin
    tree and graph, standalone and inside exports; `--split` honoured; tests with two oversize outputs.
 2. Graph and tree speed plus live progress: extraction progress (`done/total`), optional parallel
    extraction, streamed formatting; before/after timings on the synthetic folder.
-3. Tar-gz split cap 19.9 -> 19.7 MB with the 19.5 MB floor, in Python, engine-ts and the IntelliJ engine,
-   docs and setting labels; goldens updated.
+3. Dropped: the owner keeps the tar-gz `--split` payload cap at 19,900,000 bytes, which works in use.
 4. Same tree/graph cap in engine-ts and the IntelliJ engine with shared goldens.
 
 ## Decisions
@@ -63,6 +61,18 @@ Non-goals: changing what the graph or tree contains; changing restore of existin
 
 ## Open questions for the owner
 - Adversarial review of this plan before building: recommended no (cost), unless items 3-4 are taken on.
+
+## Results so far (item 1)
+- Synthetic folder: 20 repos x 600 Python files (12,000 files, 49 MB). `baic --graph --tree --format json`:
+  main wrote one 88,290,177-byte graph; this branch writes 5 parts of 19,697,613-19,698,145 bytes plus a
+  9,499,813-byte last part, valid JSON each, with catalog and imports equal to main's. Wall time 9.8 s on
+  main vs 10.6 s here (graph stage 6.2 s; scan about 4 s dominates). Live `done/total` progress now covers
+  graph extraction.
+- Local repos: the parent folder of the owner's cloned repos (10,277 files) gives a 16,727,036-byte JSON graph
+  and a 764,091-byte tree, both under the cap, so each stays one file. A `--split` export of one repo restores
+  with every restored file identical to the source; the 19.9 MB transport cap is unchanged.
+- Python suite: 369 passed (361 before). New `tests/test_output_cap.py` CLI case fails on main.
+- Not yet: speed-up (parallel extraction), the filetree embedded in text bundles, IDE engines.
 
 ## Left for later
 - Manifest JSON size on folders with hundreds of thousands of files (not yet measured).

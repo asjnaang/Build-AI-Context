@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
+
+from build_ai_context import sizecap
 
 from build_ai_context.constants import (
     DEFAULT_OUTPUT_DIR,
@@ -23,25 +25,29 @@ def sanitize_output_dir_name(root: Path) -> str:
     return f"{DEFAULT_OUTPUT_DIR}_{project_name}_{timestamp}"
 
 
-def generate_filetree(files: Sequence[SourceFile], root: Path) -> str:
-    """Generate a path-list filetree that AI agents can parse."""
+def _filetree_layout(files: Sequence[SourceFile], root: Path):
     paths = sorted(f.rel_path.as_posix() for f in files)
     type_counts: Dict[str, int] = defaultdict(int)
     for source in files:
         type_counts[source.category] += 1
     root_path = root.name.replace(" ", "_") or "project"
-    lines: List[str] = [
-        f"root: {root_path}",
-        f"file_count: {len(paths)}",
-        "",
-        "paths:",
-        *[f"{path}," for path in paths],
-        "",
-        "types:",
-    ]
-    for category, count in sorted(type_counts.items()):
-        lines.append(f"{category}: {count}")
-    return "\n".join(lines)
+    header = [f"root: {root_path}", f"file_count: {len(paths)}"]
+    types = [f"{category}: {count}" for category, count in sorted(type_counts.items())]
+    return header, [("paths:", [f"{path}," for path in paths]), ("types:", types)]
+
+
+def generate_filetree(files: Sequence[SourceFile], root: Path) -> str:
+    """Generate a path-list filetree that AI agents can parse."""
+    header, sections = _filetree_layout(files, root)
+    return sizecap.render_unsplit(header, sections)
+
+
+def generate_filetree_parts(
+    files: Sequence[SourceFile], root: Path, max_bytes: Optional[int] = None
+) -> List[str]:
+    """Generate the filetree as one string, or as parts that each fit the size cap."""
+    header, sections = _filetree_layout(files, root)
+    return sizecap.split_text(header, sections, max_bytes=max_bytes)
 
 
 def generated_files_dir(root: Path) -> Path:
