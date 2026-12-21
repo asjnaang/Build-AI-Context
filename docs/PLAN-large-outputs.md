@@ -1,6 +1,6 @@
 # Plan: keep every output under 19.7 MB
 
-Status: item 1 done (CLI --tree/--graph capped, tested); items 2-4 open. Branch: `claude/project-thread-oo9aq6`.
+Status: item 1 done (CLI --tree/--graph capped, tested); items 2-4 open.
 
 ## Goal
 On a large codebase, or a parent folder holding many repos or modules, no file BAIC writes may exceed
