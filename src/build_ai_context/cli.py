@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 from typing import List
 
+from build_ai_context import filetree as filetree_module
+from build_ai_context import graph as graph_module
+from build_ai_context import sizecap
 from build_ai_context import __version__
 from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
@@ -157,7 +160,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Split tar-gz transport into deterministic Base64 payload parts, each no larger "
             "than 19.9 MB. Files are encoded as independently compressed TAR members, packed "
             "by exact compressed size, and reconstructed as one standard concatenated gzip "
-            "stream per payload. Default tar-gz behavior remains one payload."
+            "stream per payload. Default tar-gz behavior remains one payload. --tree and --graph outputs over "
+            "19.7 MB are always written as parts of 19.5-19.7 MB, with or without --split."
         ),
     )
     parser.add_argument(
@@ -349,6 +353,22 @@ def run_tree_only(args) -> int:
     return run_quick_artifacts(args)
 
 
+def _parts_summary(paths) -> str:
+    total = sum(path.stat().st_size for path in paths)
+    if len(paths) == 1:
+        return f"{total:,} bytes"
+    return f"{len(paths)} parts of at most {sizecap.MAX_OUTPUT_BYTES / 1e6:.1f} MB · {total:,} bytes"
+
+
+def _print_written(exporter, label: str, paths) -> None:
+    if len(paths) == 1:
+        exporter.print_success(f"{label}: {paths[0]}")
+        return
+    exporter.print_success(f"{label} in {len(paths)} parts (each at most 19.7 MB):")
+    for path in paths:
+        exporter.print_success(f"  {path}")
+
+
 def run_quick_artifacts(args) -> int:
     """Write --tree and/or --graph artifacts after a single scan, then exit."""
     exporter = CodeExporter()
@@ -392,24 +412,31 @@ def run_quick_artifacts(args) -> int:
             output_root = exporter.generated_files_dir(root)
         wrote_any = False
 
+        progress = ExportProgress(exporter._console)
         if getattr(args, "tree", False):
-            filetree_content = exporter.generate_filetree(all_files, root)
             filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
-            filetree_path = output_root / filetree_name
-            filetree_path.write_text(filetree_content, encoding="utf-8")
+            with progress.stage("Writing filetree") as stage:
+                stage.describe(f"{len(all_files):,} paths")
+                parts = filetree_module.generate_filetree_parts(all_files, root)
+                written = sizecap.write_parts(output_root / filetree_name, parts)
+                stage.complete(f"{len(all_files):,} paths · {_parts_summary(written)}")
             exporter.update_gitignore(root, filetree_name)
-            exporter.print_success(f"\nFiletree created: {filetree_path}")
+            _print_written(exporter, "Filetree created", written)
             wrote_any = True
 
         if getattr(args, "graph", False):
             output_format = getattr(args, "output_format", "txt") or "txt"
-            graph_content = exporter.generate_graph(all_files, root, output_format=output_format)
             ext = "json" if output_format == "json" else "txt"
             graph_name = f"{folder_name}_code_graph_{timestamp}.{ext}"
-            graph_path = output_root / graph_name
-            graph_path.write_text(graph_content, encoding="utf-8")
+            with progress.stage("Building code graph") as stage:
+                parts = graph_module.generate_graph_parts(
+                    all_files, root, output_format=output_format, on_progress=stage.update
+                )
+                stage.describe("writing")
+                written = sizecap.write_parts(output_root / graph_name, parts)
+                stage.complete(_parts_summary(written))
             exporter.update_gitignore(root, graph_name)
-            exporter.print_success(f"Code graph created: {graph_path}")
+            _print_written(exporter, "Code graph created", written)
             wrote_any = True
 
         return 0 if wrote_any else 1

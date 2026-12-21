@@ -13,7 +13,10 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from time import monotonic
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+from build_ai_context import sizecap
 
 from build_ai_context.models import SourceFile
 
@@ -61,30 +64,36 @@ class FileFacts:
     error: Optional[str] = None
 
 
-def generate_graph(files: Sequence[SourceFile], root: Path, output_format: str = "txt") -> str:
-    """Generate a catalog + imports graph that AI agents can parse."""
-    fmt = (output_format or "txt").strip().lower()
-    if fmt not in {"txt", "json"}:
-        raise ValueError("output_format must be 'txt' or 'json'")
+ProgressCallback = Callable[[int, int, str], None]
 
+
+def _graph_data(
+    files: Sequence[SourceFile], root: Path, on_progress: Optional[ProgressCallback] = None
+) -> dict:
     graphable = [f for f in files if f.rel_path.suffix.lower() in GRAPHABLE_EXTENSIONS]
     skipped = len(files) - len(graphable)
     facts: List[FileFacts] = []
     engines: Set[str] = set()
     lang_counts: Dict[str, int] = defaultdict(int)
     parsed = 0
+    total = len(graphable)
+    last_report = 0.0
 
-    for source in graphable:
+    for done, source in enumerate(graphable, 1):
         item = extract_file(source)
         facts.append(item)
         lang_counts[_language_label(source)] += 1
+        if on_progress is not None:
+            now = monotonic()
+            if done == total or now - last_report >= 0.1:
+                last_report = now
+                on_progress(done, total, source.rel_path.as_posix())
         if item.error:
             continue
         parsed += 1
         engines.add(item.engine)
 
-    all_paths = [f.rel_path.as_posix() for f in files]
-    path_set = set(all_paths)
+    path_set = {f.rel_path.as_posix() for f in files}
     import_rows = _collect_imports(facts, path_set)
     ranks = _pagerank(
         [item.path for item in facts],
@@ -92,20 +101,7 @@ def generate_graph(files: Sequence[SourceFile], root: Path, output_format: str =
     )
     catalog_items = [item for item in facts if item.symbols]
     catalog_items.sort(key=lambda item: (-ranks.get(item.path, 0.0), item.path))
-
-    if fmt == "json":
-        return _format_json(
-            root=root,
-            files=files,
-            parsed=parsed,
-            skipped=skipped,
-            engines=engines,
-            lang_counts=lang_counts,
-            catalog_items=catalog_items,
-            ranks=ranks,
-            import_rows=import_rows,
-        )
-    return _format_txt(
+    return dict(
         root=root,
         files=files,
         parsed=parsed,
@@ -116,6 +112,44 @@ def generate_graph(files: Sequence[SourceFile], root: Path, output_format: str =
         ranks=ranks,
         import_rows=import_rows,
     )
+
+
+def _check_format(output_format: str) -> str:
+    fmt = (output_format or "txt").strip().lower()
+    if fmt not in {"txt", "json"}:
+        raise ValueError("output_format must be 'txt' or 'json'")
+    return fmt
+
+
+def generate_graph(
+    files: Sequence[SourceFile],
+    root: Path,
+    output_format: str = "txt",
+    on_progress: Optional[ProgressCallback] = None,
+) -> str:
+    """Generate a catalog + imports graph that AI agents can parse."""
+    fmt = _check_format(output_format)
+    data = _graph_data(files, root, on_progress)
+    return _format_json(**data) if fmt == "json" else _format_txt(**data)
+
+
+def generate_graph_parts(
+    files: Sequence[SourceFile],
+    root: Path,
+    output_format: str = "txt",
+    on_progress: Optional[ProgressCallback] = None,
+    max_bytes: Optional[int] = None,
+) -> List[str]:
+    """Generate the graph as one string, or as parts that each fit the size cap."""
+    fmt = _check_format(output_format)
+    data = _graph_data(files, root, on_progress)
+    if fmt == "json":
+        payload = _json_payload(**data)
+        header = {key: value for key, value in payload.items() if key not in {"catalog", "imports"}}
+        sections = [("catalog", payload["catalog"]), ("imports", payload["imports"])]
+        return sizecap.split_json(header, sections, max_bytes=max_bytes)
+    header, sections = _txt_layout(**data)
+    return sizecap.split_text(header, sections, max_bytes=max_bytes)
 
 
 def extract_file(source: SourceFile) -> FileFacts:
@@ -650,7 +684,7 @@ def _pagerank(
     return rank
 
 
-def _format_txt(
+def _txt_layout(
     root: Path,
     files: Sequence[SourceFile],
     parsed: int,
@@ -660,29 +694,36 @@ def _format_txt(
     catalog_items: Sequence[FileFacts],
     ranks: Dict[str, float],
     import_rows: Sequence[Tuple[str, str, bool]],
-) -> str:
-    lines: List[str] = [
+):
+    header = [
         f"root: {root.name}",
         f"file_count: {len(files)}",
         f"parsed: {parsed}",
         f"skipped: {skipped}",
         f"engine: {_format_engines(engines)}",
         f"languages: {_format_languages(lang_counts)}",
-        "",
-        "catalog:",
     ]
-    for item in catalog_items:
-        lines.append(f"{item.path}:")
-        lines.append(f"  rank: {ranks.get(item.path, 0.0):.4f},")
-        for symbol in item.symbols:
-            lines.append(f"  {_format_symbol_line(symbol)}")
-    lines.extend(["", "imports:"])
-    for src, dest, _resolved in import_rows:
-        lines.append(f"{src} --> {dest},")
-    return "\n".join(lines)
+    catalog = [
+        "\n".join(
+            [f"{item.path}:", f"  rank: {ranks.get(item.path, 0.0):.4f},"]
+            + [f"  {_format_symbol_line(symbol)}" for symbol in item.symbols]
+        )
+        for item in catalog_items
+    ]
+    imports = [f"{src} --> {dest}," for src, dest, _resolved in import_rows]
+    return header, [("catalog:", catalog), ("imports:", imports)]
 
 
-def _format_json(
+def _format_txt(**data) -> str:
+    header, sections = _txt_layout(**data)
+    return sizecap.render_unsplit(header, sections)
+
+
+def _format_json(**data) -> str:
+    return json.dumps(_json_payload(**data), indent=2) + "\n"
+
+
+def _json_payload(
     root: Path,
     files: Sequence[SourceFile],
     parsed: int,
@@ -692,7 +733,7 @@ def _format_json(
     catalog_items: Sequence[FileFacts],
     ranks: Dict[str, float],
     import_rows: Sequence[Tuple[str, str, bool]],
-) -> str:
+) -> dict:
     payload = {
         "root": root.name,
         "file_count": len(files),
@@ -717,7 +758,7 @@ def _format_json(
         ],
         "imports": [{"from": src, "to": dest} for src, dest, _resolved in import_rows],
     }
-    return json.dumps(payload, indent=2) + "\n"
+    return payload
 
 
 def _format_symbol_line(symbol: Symbol) -> str:
