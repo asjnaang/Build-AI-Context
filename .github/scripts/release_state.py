@@ -35,6 +35,15 @@ def _get_json(url: str, body: dict | None = None, headers: dict | None = None):
         raise
 
 
+def skip_reason(version) -> str | None:
+    """Why a PyPI version must not publish from main, or None. Pre-releases stay on their branch."""
+    if version.is_devrelease or version.local:
+        return "a dev/local build"
+    if version.is_prerelease:
+        return "a pre-release"
+    return None
+
+
 def pypi() -> tuple[str, str, set[str]]:
     import tomllib
 
@@ -42,8 +51,9 @@ def pypi() -> tuple[str, str, set[str]]:
 
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     version = Version(meta["version"])
-    if version.is_devrelease or version.local:
-        raise SystemExit(f"skip: {version} is a dev/local build; bump to a release version to publish")
+    reason = skip_reason(version)
+    if reason:
+        raise SystemExit(f"skip: {version} is {reason}; bump to a release version to publish")
     data = _get_json(f"https://pypi.org/pypi/{meta['name']}/json")
     published = {Version(v) for v in data["releases"]} if data else set()
     if version not in published and published and version < max(published):

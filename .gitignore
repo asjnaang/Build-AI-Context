@@ -71,3 +71,6 @@ uv.lock
 
 # Local-only corpus for the parity harness
 tests/parity/corpus.local.txt
+
+# Rust build output
+/target/

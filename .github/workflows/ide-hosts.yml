@@ -21,6 +21,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The shared Rust engine (docs/PLAN-rust-core.md). Not shipped yet; checked on every PR.
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal -c clippy,rustfmt && rustup default 1.97.0
+      - name: Format, lint and test
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - name: Generated protocol types are current
+        run: |
+          cargo install typeshare-cli --version 1.13.4 --locked
+          ide/protocol/generate.sh
+          git diff --exit-code -- ide/protocol/generated
+
   policy-and-engine:
     runs-on: ubuntu-latest
     steps:
