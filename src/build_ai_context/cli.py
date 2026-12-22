@@ -31,7 +31,11 @@ from build_ai_context.constants import (
 from build_ai_context.exporter import CodeExporter
 from build_ai_context.planning import build_export_plan
 from build_ai_context.restore import RestoreError, restore_export
-from build_ai_context.scanner import expand_explicit_path_inputs
+from build_ai_context.scanner import (
+    expand_explicit_path_inputs,
+    merge_excluded_paths,
+    split_walk_exclusions,
+)
 
 
 class ExportAllAction(argparse.Action):
@@ -218,7 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--exclude-paths",
         nargs="*",
         default=[],
-        help="Files or folders to remove from the final selected set before bundling.",
+        help="Files or folders to skip: existing ones are never scanned or read.",
     )
     parser.add_argument(
         "--exclude-formats",
@@ -390,8 +394,13 @@ def run_quick_artifacts(args) -> int:
             read_mode = "paths"
         with ExportProgress(exporter._console).stage("Scanning workspace") as stage:
             stage.describe(root.name)
+            pruned_paths, _ = split_walk_exclusions(getattr(args, "exclude_paths", []), root)
             all_files, _skipped_reasons = exporter.scan_supported_files(
-                root, skip_secret_files=True, read_mode=read_mode, on_progress=stage.describe
+                root,
+                skip_secret_files=True,
+                read_mode=read_mode,
+                on_progress=stage.describe,
+                prune_paths=pruned_paths,
             )
             stage.complete(f"{len(all_files):,} supported files")
         if not all_files:
@@ -479,6 +488,11 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
 
         skip_secret_files = not args.include_secret_files
 
+        # Excluded files and folders that exist are never walked or read; the rest
+        # (bare file names, missing paths) are matched after selection as before.
+        pruned_paths, leftover_excludes = split_walk_exclusions(
+            getattr(args, "exclude_paths", []), root
+        )
         if pre_scanned:
             all_files, skipped_reasons = pre_scanned
         else:
@@ -497,6 +511,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     exclude_formats=args.exclude_formats,
                     metadata_only=args.transport == "tar-gz",
                     on_progress=stage.describe,
+                    prune_paths=pruned_paths,
                 )
                 stage.complete(
                     f"{len(all_files):,} supported "
@@ -573,11 +588,11 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
                 selected_files,
                 root,
-                getattr(args, "exclude_paths", []),
+                leftover_excludes,
                 getattr(args, "exclude_formats", []),
             )
             stage.complete(f"{len(selected_files):,} files kept")
-        selection_metadata["excluded_paths"] = excluded_paths
+        selection_metadata["excluded_paths"] = merge_excluded_paths(pruned_paths, excluded_paths)
         selection_metadata["excluded_formats"] = excluded_formats
         if not selected_files:
             exporter.print_warning(

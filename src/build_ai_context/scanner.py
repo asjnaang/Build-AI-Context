@@ -341,8 +341,12 @@ def scan_supported_files(
     metadata_only: bool = False,
     read_mode: Optional[str] = None,
     on_progress: Optional[Callable[[str], None]] = None,
+    prune_paths: Sequence[str] = (),
 ) -> Tuple[List[SourceFile], Dict[str, int]]:
     """Scan supported files after applying authoritative format exclusions.
+
+    prune_paths are root-relative POSIX paths (from split_walk_exclusions) that
+    the walk never enters or opens; they win over force_ignored_paths.
 
     read_mode:
       full — read every included file (default)
@@ -358,6 +362,7 @@ def scan_supported_files(
     normalized_forced_paths = _normalize_selection_paths(force_ignored_paths, root)
     normalized_forced_formats = _normalize_include_formats(force_include_formats)
     normalized_excluded_formats = set(_normalize_exclude_formats(exclude_formats))
+    pruned = {value.rstrip("/") for value in prune_paths if value.strip("/")}
 
     def can_force_include(rel_path: Path) -> bool:
         rel = rel_path.as_posix().rstrip("/")
@@ -407,6 +412,9 @@ def scan_supported_files(
         kept_dirs: List[str] = []
         for dirname in dirnames:
             rel_dir = current_rel / dirname
+            if rel_dir.as_posix() in pruned:
+                skipped_reasons["excluded_path"] += 1
+                continue
             ignored, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files)
             if ignored and can_force_include(rel_dir):
                 ignored = False
@@ -420,6 +428,9 @@ def scan_supported_files(
         for filename in filenames:
             path = current_dir / filename
             rel_path = current_rel / filename
+            if rel_path.as_posix() in pruned:
+                skipped_reasons["excluded_path"] += 1
+                continue
             if path.suffix.lower() in normalized_excluded_formats:
                 skipped_reasons["excluded_format"] += 1
                 continue
@@ -745,6 +756,44 @@ def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[st
             for segment in re.split(r"[,;]+", line):
                 split_segment(segment)
     return expanded
+
+
+def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> Tuple[List[str], List[str]]:
+    """Split --exclude-paths into paths the scan can skip outright and the rest.
+
+    An input that names an existing file or folder inside root is returned as a
+    root-relative POSIX path, so the walk never enters or reads it. Every other
+    input (a bare file name, a missing path, a path outside root) is returned
+    unchanged for exclude_files to match against the scanned set, as before.
+    """
+    resolved_root = root.resolve()
+    pruned: List[str] = []
+    leftover: List[str] = []
+    for raw in expand_explicit_path_inputs(raw_paths, root):
+        candidate = Path(raw).expanduser()
+        target = candidate if candidate.is_absolute() else root / candidate
+        rel_text = ""
+        if "/" in raw or "\\" in raw or candidate.is_absolute() or target.is_dir():
+            try:
+                rel = target.resolve().relative_to(resolved_root)
+                rel_text = rel.as_posix() if target.exists() and rel.parts else ""
+            except (OSError, ValueError):
+                rel_text = ""
+        if rel_text and not target.is_symlink():
+            if rel_text not in pruned:
+                pruned.append(rel_text)
+        elif raw not in leftover:
+            leftover.append(raw)
+    return pruned, leftover
+
+
+def merge_excluded_paths(pruned: Sequence[str], matched: Sequence[str]) -> List[str]:
+    """Combine walk-time and post-selection exclusions for the manifest, without repeats."""
+    merged: List[str] = []
+    for value in [*pruned, *matched]:
+        if value not in merged:
+            merged.append(value)
+    return merged
 
 
 def _normalize_selection_paths(raw_paths: Sequence[str], root: Path) -> List[str]:

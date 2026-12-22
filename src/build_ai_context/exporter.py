@@ -346,6 +346,7 @@ class CodeExporter:
         self.print_info(f"Scanning project: {root}")
 
         skip_secret_files = not include_secret_files
+        pruned_paths, leftover_excludes = scanner.split_walk_exclusions(exclude_paths or [], root)
         all_files, skipped_reasons = self.scan_supported_files(
             root,
             skip_secret_files,
@@ -355,6 +356,7 @@ class CodeExporter:
             force_include_formats=force_include_formats or [],
             exclude_formats=exclude_formats or [],
             metadata_only=transport == "tar-gz",
+            prune_paths=pruned_paths,
         )
 
         if not all_files:
@@ -390,9 +392,11 @@ class CodeExporter:
             )
 
         selected_files, excluded_paths, excluded_formats = self.exclude_files(
-            selected_files, root, exclude_paths or [], exclude_formats or []
+            selected_files, root, leftover_excludes, exclude_formats or []
         )
-        selection_metadata["excluded_paths"] = excluded_paths
+        selection_metadata["excluded_paths"] = scanner.merge_excluded_paths(
+            pruned_paths, excluded_paths
+        )
         selection_metadata["excluded_formats"] = excluded_formats
         if not selected_files:
             self.print_warning("No files remain after applying exclusions. Nothing was exported.")
