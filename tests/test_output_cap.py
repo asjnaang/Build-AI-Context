@@ -93,3 +93,59 @@ def test_cli_tree_and_graph_never_exceed_cap(tmp_path, monkeypatch, fmt):
     if fmt == "json":
         for p in graphs:
             json.loads(p.read_text())
+
+
+def test_tar_gz_payload_over_cap_is_split_automatically(tmp_path):
+    """Without --split, a payload that would pass 19.7 MB is written as --split parts instead."""
+    import base64
+    import json
+    import os
+
+    from build_ai_context.cli import build_parser, run_exporter
+    from build_ai_context.restore import restore_export
+    from build_ai_context.sizecap import MAX_OUTPUT_BYTES
+
+    project = tmp_path / "project"
+    project.mkdir()
+    for index in range(6):
+        raw = base64.b64encode(os.urandom(2_500_000)).decode()
+        body = "\n".join(raw[i : i + 76] for i in range(0, len(raw), 76))
+        (project / f"blob_{index}.txt").write_text(body + "\n", encoding="utf-8")
+    (project / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    output = tmp_path / "out"
+
+    result, _, _ = run_exporter(
+        build_parser().parse_args([str(project), "--all", "--output-dir", str(output)]), None
+    )
+
+    assert result == 0
+    payloads = sorted(output.glob("*_payload_part_*_of_*.txt"))
+    assert len(payloads) >= 2
+    assert all(path.stat().st_size <= 19_900_000 for path in payloads)
+    assert not list(output.glob("*_payload_[0-9]*.txt"))
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["transport"]["split"] is True
+    assert manifest["transport"]["auto_split"]["max_output_bytes"] == MAX_OUTPUT_BYTES
+    restored = tmp_path / "restored"
+    restore_export(output, restored)
+    for source in project.iterdir():
+        assert (restored / source.name).read_bytes() == source.read_bytes()
+
+
+def test_small_tar_gz_payload_stays_single(tmp_path):
+    import json
+
+    from build_ai_context.cli import build_parser, run_exporter
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    output = tmp_path / "out"
+    result, _, _ = run_exporter(
+        build_parser().parse_args([str(project), "--all", "--output-dir", str(output)]), None
+    )
+    assert result == 0
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["transport"]["split"] is False
+    assert "auto_split" not in manifest["transport"]
+    assert len(list(output.glob("*_payload_*.txt"))) == 1

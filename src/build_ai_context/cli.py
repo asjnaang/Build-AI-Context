@@ -177,7 +177,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Split tar-gz transport into deterministic Base64 payload parts, each no larger "
             "than 19.9 MB. Files are encoded as independently compressed TAR members, packed "
             "by exact compressed size, and reconstructed as one standard concatenated gzip "
-            "stream per payload. Default tar-gz behavior remains one payload. --tree and --graph outputs over "
+            "stream per payload. Without --split, tar-gz writes one payload unless it would pass "
+            "19.7 MB; then it is split the same way automatically. --tree and --graph outputs over "
             "19.7 MB are always written as parts of 19.5-19.7 MB, with or without --split."
         ),
     )
@@ -766,6 +767,14 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 else f"{len(transport_files):,} "
                 f"{'file' if len(transport_files) == 1 else 'files'}"
             )
+
+        if args.transport == "tar-gz" and not args.split:
+            transport_info = json.loads(manifest_path.read_text(encoding="utf-8")).get("transport", {})
+            if transport_info.get("auto_split"):
+                exporter.print_info(
+                    f"The payload was over {sizecap.MAX_OUTPUT_BYTES:,} bytes, so it was written as "
+                    f"{transport_info.get('payload_count')} parts, as with --split."
+                )
 
         overview_path = None
         if args.project_overview:
