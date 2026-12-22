@@ -1,0 +1,96 @@
+name: rust-build
+
+# Builds the Rust baic for every target in docs/PLAN-rust-core.md (Packaging), the plain binaries the
+# plugins will carry and the PyPI wheels. Nothing is published: everything stays a workflow artifact.
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "python/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "ide/policy/policy.json"
+      - "prompts/**"
+      - ".github/workflows/rust-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux: static musl binaries for the plugins; manylinux (gnu) and musllinux (musl) wheels for pip.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, wheel: musllinux_1_2, run: true, alpine: true }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, wheel: manylinux2014, zig: true, run: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, wheel: musllinux_1_2, run: true, alpine: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, wheel: manylinux2014, zig: true, run: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, run: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, run: true, exe: .exe }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, run: true, exe: .exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Toolchain
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --target ${{ matrix.target }}
+          rustup default 1.97.0
+          python -m pip install "maturin==1.16.0" ${{ matrix.zig && '"ziglang==0.13.0"' || '' }}
+      - name: Binary
+        run: |
+          cargo build --release --locked -p baic --target ${{ matrix.target }}
+          mkdir -p out
+          cp target/${{ matrix.target }}/release/baic${{ matrix.exe }} out/
+      - name: Binary runs here
+        if: matrix.run
+        run: |
+          version=$(out/baic${{ matrix.exe }} --version)
+          echo "$version"
+          [[ "$version" == "build-ai-context "* ]]
+      - name: Wheel
+        working-directory: python
+        run: |
+          maturin build --release --locked --target ${{ matrix.target }} -o ../out \
+            ${{ matrix.wheel && format('--compatibility {0}', matrix.wheel) || '' }} ${{ matrix.zig && '--zig' || '' }}
+      - name: Wheel installs and runs (pip)
+        if: matrix.run && !matrix.alpine
+        run: |
+          python -m venv venv
+          if [ -d venv/Scripts ]; then bin=venv/Scripts; else bin=venv/bin; fi
+          "$bin/python" -m pip install --no-index out/*.whl
+          version=$("$bin/baic" --version)
+          echo "$version"
+          [[ "$version" == "build-ai-context "* ]]
+      - name: Wheel installs and runs (Alpine)
+        if: matrix.alpine
+        run: |
+          docker run --rm -v "$PWD/out:/out:ro" python:3.12-alpine \
+            sh -c 'pip install --no-index /out/*.whl && baic --version | grep -q "^build-ai-context "'
+      - name: Checksums and sizes
+        run: |
+          cd out
+          if command -v sha256sum >/dev/null; then sha256sum * > SHA256SUMS; else shasum -a 256 * > SHA256SUMS; fi
+          cat SHA256SUMS
+          { echo "### ${{ matrix.target }}"; ls -l | awk 'NR>1 {print "- " $9 ": " $5 " bytes"}'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baic-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error

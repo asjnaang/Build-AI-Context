@@ -74,3 +74,6 @@ tests/parity/corpus.local.txt
 
 # Rust build output
 /target/
+
+# maturin build output
+/dist-wheels/

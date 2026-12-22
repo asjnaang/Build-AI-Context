@@ -1,0 +1,19 @@
+# Packaging for the Rust `baic` (docs/PLAN-rust-core.md, items 2b and 6). Builds platform wheels that
+# contain only the binary; nothing is published from here until item 9. The Python package in the repo
+# root stays the published 1.x until then.
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "build-ai-context"
+version = "2.0.0a0"
+description = "Bundle a codebase into AI-ready context: the baic CLI (Rust engine)"
+readme = "../README.md"
+requires-python = ">=3.9"
+license = "MIT"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "../crates/baic/Cargo.toml"
+strip = true
