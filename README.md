@@ -175,7 +175,7 @@ export, and you can run several exports in one session.
 | `--all` | Export all normally discoverable files; explicit `--paths` remain additive | `--all --force-ignored --paths outputs/run` |
 | `--paths` | Export by path/filename | `--paths src tests` |
 | `--keywords` | Search in code content | `--keywords TODO FIXME` |
-| `--exclude-paths` | Remove files/folders from the final selected set | `--exclude-paths tests fixtures` |
+| `--exclude-paths` | Skip files/folders during the scan (never read) | `--exclude-paths tests fixtures` |
 | `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json *.md` |
 | `--task` | Write your task into the generated prompt | `--task "Fix the reported issue"` |
 | `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
@@ -429,8 +429,10 @@ These exclusions match known file and path patterns; they do not detect or remov
 
 ### Exclude paths or file formats from a selection
 
-Exclusions run after categories, paths, or keyword selection and immediately before bundling.
-They do not change the project-wide filetree, which still describes all scanned supported files.
+An excluded file or folder that exists is skipped during the scan: baic never walks into it or
+reads it, even with `--force-ignored`, so it is also left out of the filetree, `--tree` and
+`--graph`, and the manifest records the path you excluded. Other inputs (a bare file name, or a
+path that matches nothing on disk) are removed from the selected set just before bundling.
 
 ```bash
 # Include src and tests, then remove fixtures and all JSON/Markdown files
