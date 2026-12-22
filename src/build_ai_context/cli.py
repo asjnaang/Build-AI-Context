@@ -31,7 +31,11 @@ from build_ai_context.constants import (
 from build_ai_context.exporter import CodeExporter
 from build_ai_context.planning import build_export_plan
 from build_ai_context.restore import RestoreError, restore_export
-from build_ai_context.scanner import expand_explicit_path_inputs
+from build_ai_context.scanner import (
+    expand_explicit_path_inputs,
+    merge_excluded_paths,
+    split_walk_exclusions,
+)
 
 
 class ExportAllAction(argparse.Action):
@@ -45,13 +49,26 @@ from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_a
 
 
 
-def report_unmatched_paths(exporter, all_files, root: Path, args, selection_metadata) -> None:
-    """Warn about --paths entries that matched no scanned file and record them in the manifest."""
+def report_unmatched_paths(
+    exporter, all_files, root: Path, args, selection_metadata, pruned_paths=()
+) -> None:
+    """Warn about --paths entries that matched no scanned file and record them in the manifest.
+
+    A path inside an --exclude-paths folder was skipped on purpose, so it is not reported.
+    """
     if not args.paths:
         return
     _, _, unmatched = exporter.filter_files_by_paths(
         all_files, root, expand_explicit_path_inputs(args.paths, root)
     )
+
+    def excluded(item: str) -> bool:
+        rel = exporter._normalize_selection_paths([item], root)
+        return bool(rel) and any(
+            rel[0] == pruned or rel[0].startswith(pruned + "/") for pruned in pruned_paths
+        )
+
+    unmatched = [item for item in unmatched if not excluded(item)]
     if not unmatched:
         return
     missing = list(selection_metadata.get("missing_paths") or [])
@@ -218,7 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--exclude-paths",
         nargs="*",
         default=[],
-        help="Files or folders to remove from the final selected set before bundling.",
+        help="Files or folders to skip: existing ones are never scanned or read.",
     )
     parser.add_argument(
         "--exclude-formats",
@@ -390,8 +407,13 @@ def run_quick_artifacts(args) -> int:
             read_mode = "paths"
         with ExportProgress(exporter._console).stage("Scanning workspace") as stage:
             stage.describe(root.name)
+            pruned_paths, _ = split_walk_exclusions(getattr(args, "exclude_paths", []), root)
             all_files, _skipped_reasons = exporter.scan_supported_files(
-                root, skip_secret_files=True, read_mode=read_mode, on_progress=stage.describe
+                root,
+                skip_secret_files=True,
+                read_mode=read_mode,
+                on_progress=stage.describe,
+                prune_paths=pruned_paths,
             )
             stage.complete(f"{len(all_files):,} supported files")
         if not all_files:
@@ -479,6 +501,11 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
 
         skip_secret_files = not args.include_secret_files
 
+        # Excluded files and folders that exist are never walked or read; the rest
+        # (bare file names, missing paths) are matched after selection as before.
+        pruned_paths, leftover_excludes = split_walk_exclusions(
+            getattr(args, "exclude_paths", []), root
+        )
         if pre_scanned:
             all_files, skipped_reasons = pre_scanned
         else:
@@ -497,6 +524,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     exclude_formats=args.exclude_formats,
                     metadata_only=args.transport == "tar-gz",
                     on_progress=stage.describe,
+                    prune_paths=pruned_paths,
                 )
                 stage.complete(
                     f"{len(all_files):,} supported "
@@ -527,7 +555,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     "name_filters": [],
                     "missing_paths": [],
                 }
-                report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
+                report_unmatched_paths(
+                    exporter, all_files, root, args, selection_metadata, pruned_paths
+                )
             elif args.keywords:
                 matched_files, matched_keywords = exporter.filter_files_by_keywords(
                     all_files, args.keywords
@@ -562,7 +592,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     path_prefixes=path_inputs,
                     root=root,
                 )
-            report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
+            report_unmatched_paths(
+                exporter, all_files, root, args, selection_metadata, pruned_paths
+            )
         else:
             render_category_table(exporter, all_files)
             render_folder_table(exporter, all_files)
@@ -573,11 +605,11 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             selected_files, excluded_paths, excluded_formats = exporter.exclude_files(
                 selected_files,
                 root,
-                getattr(args, "exclude_paths", []),
+                leftover_excludes,
                 getattr(args, "exclude_formats", []),
             )
             stage.complete(f"{len(selected_files):,} files kept")
-        selection_metadata["excluded_paths"] = excluded_paths
+        selection_metadata["excluded_paths"] = merge_excluded_paths(pruned_paths, excluded_paths)
         selection_metadata["excluded_formats"] = excluded_formats
         if not selected_files:
             exporter.print_warning(

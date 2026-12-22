@@ -466,7 +466,7 @@ def test_cli_exclusions_apply_after_path_selection_and_are_recorded(tmp_path):
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
     assert manifest["selected_files"] == ["src/main.py", "tests/test_main.py"]
-    assert manifest["selection"]["excluded_paths"] == ["src/generated/schema.py"]
+    assert manifest["selection"]["excluded_paths"] == ["src/generated"]
     assert manifest["selection"]["excluded_formats"] == [".json"]
     bundle = "".join(path.read_text() for path in output.glob("*_bundle_*.txt"))
     assert "===== BEGIN FILE: src/main.py =====" in bundle
@@ -708,3 +708,142 @@ def test_paths_that_match_no_files_are_warned_and_recorded(tmp_path, capsys):
     out = capsys.readouterr()
     assert "2 paths matched no files" in out.out + out.err
     assert "--force-ignored" in out.out + out.err
+
+
+def _module_app(tmp_path):
+    """A main app with module repos under modules/ and generated graph/tree files."""
+    project = tmp_path / "app"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "App.kt").write_text("fun main() = Unit\n")
+    for name in ("alpha", "beta"):
+        module = project / "modules" / name
+        (module / "src").mkdir(parents=True)
+        (module / "src" / f"{name}.kt").write_text(f"fun {name}() = Unit\n")
+        (module / ".gen_files").mkdir()
+        (module / ".gen_files" / "graph.json").write_text("{}\n")
+    gen = project / ".gen_files"
+    gen.mkdir()
+    (gen / "app_code_graph.json").write_text('{"nodes": []}\n')
+    (gen / "app_file_tree.txt").write_text("app/\n")
+    (project / "modules.md").write_text("# module notes\n")
+    return project
+
+
+def _spy_scan(monkeypatch):
+    """Record every folder the scan walks and every file whose bytes it reads."""
+    from build_ai_context import scanner
+
+    walked, read = [], []
+    real_walk, real_load = scanner.os.walk, scanner.load_snapshots
+
+    def walk(top, *args, **kwargs):
+        for entry in real_walk(top, *args, **kwargs):
+            walked.append(Path(entry[0]))
+            yield entry
+
+    def load(paths):
+        read.extend(Path(path) for path in paths)
+        return real_load(paths)
+
+    monkeypatch.setattr(scanner.os, "walk", walk)
+    monkeypatch.setattr(scanner, "load_snapshots", load)
+    return walked, read
+
+
+def test_excluded_folder_is_never_walked_or_read(tmp_path, monkeypatch):
+    """--exclude-paths modules/ skips the folder during the scan, even with --force-ignored."""
+    import json
+
+    project = _module_app(tmp_path)
+    output = tmp_path / "output"
+    walked, read = _spy_scan(monkeypatch)
+    args = build_parser().parse_args([
+        str(project),
+        "--all",
+        "--non-interactive",
+        "--exclude-paths",
+        "modules/",
+        "--force-ignored",
+        "--paths",
+        ".gen_files/app_code_graph.json",
+        ".gen_files/app_file_tree.txt",
+        "modules/alpha/.gen_files/graph.json",
+        "--output-dir",
+        str(output),
+    ])
+
+    result, all_files, skipped = run_exporter(args, CodeExporter())
+
+    assert result == 0
+    modules = project / "modules"
+    assert walked and not [path for path in walked if modules in (path, *path.parents)]
+    assert not [path for path in read if modules in path.parents]
+    assert skipped["excluded_path"] == 1
+    assert sorted(item.rel_path.as_posix() for item in all_files) == [
+        ".gen_files/app_code_graph.json",
+        ".gen_files/app_file_tree.txt",
+        "modules.md",
+        "src/App.kt",
+    ]
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["selected_files"] == [
+        ".gen_files/app_code_graph.json",
+        ".gen_files/app_file_tree.txt",
+        "modules.md",
+        "src/App.kt",
+    ]
+    assert manifest["selection"]["excluded_paths"] == ["modules"]
+    assert manifest["selection"]["missing_paths"] == []
+
+
+def test_exclude_paths_mixes_pruned_and_name_matches(tmp_path, monkeypatch):
+    """Existing folders and files are pruned; bare names and missing paths still match after the scan."""
+    import json
+
+    project = _module_app(tmp_path)
+    (project / "src" / "Notes.kt").write_text("val notes = 1\n")
+    output = tmp_path / "output"
+    walked, read = _spy_scan(monkeypatch)
+    args = build_parser().parse_args([
+        str(project),
+        "--all",
+        "--non-interactive",
+        "--exclude-paths",
+        str(project / "modules" / "beta"),
+        "modules/alpha/src/alpha.kt",
+        "Notes.kt",
+        "does/not/exist",
+        "--output-dir",
+        str(output),
+    ])
+
+    result, all_files, skipped = run_exporter(args, CodeExporter())
+
+    assert result == 0
+    assert project / "modules" / "beta" not in walked
+    assert not [path for path in read if path.name in {"beta.kt", "alpha.kt"}]
+    assert skipped["excluded_path"] == 2
+    assert "src/Notes.kt" in {item.rel_path.as_posix() for item in all_files}
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["selected_files"] == ["modules.md", "src/App.kt"]
+    assert manifest["selection"]["excluded_paths"][:2] == [
+        "modules/beta",
+        "modules/alpha/src/alpha.kt",
+    ]
+
+
+def test_tree_honours_exclude_paths(tmp_path, monkeypatch):
+    """--tree with --exclude-paths leaves the excluded folder out of the walk and the tree."""
+    from build_ai_context.cli import run_quick_artifacts
+
+    project = _module_app(tmp_path)
+    output = tmp_path / "output"
+    walked, _ = _spy_scan(monkeypatch)
+    args = build_parser().parse_args([
+        str(project), "--tree", "--exclude-paths", "modules", "--output-dir", str(output)
+    ])
+
+    assert run_quick_artifacts(args) == 0
+    tree = next(output.glob("*_file_tree_*.txt")).read_text()
+    assert "App.kt" in tree and "alpha.kt" not in tree and "modules.md" in tree
+    assert project / "modules" not in walked
