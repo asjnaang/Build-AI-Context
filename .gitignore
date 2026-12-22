@@ -68,3 +68,6 @@ uv.lock
 
 # Generated files created by repository utility scripts
 .gen_files/**
+
+# Local-only corpus for the parity harness
+tests/parity/corpus.local.txt

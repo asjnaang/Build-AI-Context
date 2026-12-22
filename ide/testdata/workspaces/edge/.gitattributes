@@ -1,0 +1,4 @@
+* -text
+latin1.txt -diff
+docs/*.pdf -diff
+docs/*.gz -diff

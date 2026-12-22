@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Differential parity harness: run two baic CLIs on the same inputs and diff every artifact.
+
+    python3 tests/parity/run.py --oracle A/bin/baic --candidate B/bin/baic [--large] [--local FILE]
+
+Each workspace in the corpus is copied once to a scratch folder; both CLIs run every argument set of the
+matrix against that copy with their own --output-dir. Artifacts are compared by the Parity rules in
+docs/PLAN-rust-core.md:
+- text artifacts byte for byte after normalizing timestamps and the project root;
+- tar-gz payloads by restored content (each CLI restores its own payload) plus the size invariants,
+  with archive hashes and sizes masked in the manifest and prompt.
+Prints one line per case and exits 1 on any difference. Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CORPUS = ROOT / "ide" / "testdata" / "workspaces"
+MAX_OUTPUT_BYTES = 19_700_000  # sizecap.MAX_OUTPUT_BYTES
+MAX_SPLIT_PAYLOAD_BYTES = 19_900_000  # --split transport cap
+MIN_PART_BYTES = 19_500_000  # sizecap.MIN_PART_BYTES: every tree/graph part but the last
+PART_TEXT = re.compile(r"^part: (\d+)/(\d+)$", re.M)
+PART_JSON = re.compile(r'"part":\s*\{\s*"index":\s*(\d+),\s*"count":\s*(\d+)')
+
+STAMP = re.compile(r"\d{8}T\d{6}(?:Z|[+-]\d{4})?")
+ISO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
+MASKED_KEYS = re.compile(r"(_sha256|_size_bytes)$")
+
+# Argument sets run on every workspace. {first_dir} is the workspace's first top-level folder.
+MATRIX = {
+    "all-text": ["--all", "--transport", "text"],
+    "all-gz": ["--all"],
+    "redact": ["--all", "--transport", "text", "--redact"],
+    "max-lines": ["--all", "--transport", "text", "--max-file-lines", "40"],
+    "binary-skip": ["--all", "--transport", "text", "--binary-policy", "skip"],
+    "binary-compressed": ["--all", "--transport", "text", "--binary-policy", "compressed-only"],
+    "exclude-dir": ["--all", "--transport", "text", "--exclude-paths", "{first_dir}"],
+    "exclude-formats": ["--all", "--transport", "text", "--exclude-formats", "md", "json"],
+    "split": ["--all", "--split"],
+    "tree": ["--tree"],
+    "graph-txt": ["--graph"],
+    "graph-json": ["--graph", "--format", "json"],
+}
+
+
+# Extra argument sets for one workspace, keyed by its folder name.
+EXTRA = {
+    "edge": {
+        "forced": ["--all", "--transport", "text", "--force-ignored", "--paths", "ignored_dir/forced"],
+        "forced-in-excluded": [
+            "--all", "--transport", "text", "--force-ignored", "--paths", "excluded/forced.py",
+            "--exclude-paths", "excluded",
+        ],
+        "paths-only": ["--paths", "sub", "docs", "--transport", "text"],
+        "keywords": ["--keywords", "LINE_7", "--transport", "text"],
+        "categories": ["--categories", "python", "--transport", "text"],
+        "secrets-included": ["--all", "--transport", "text", "--include-secret-files"],
+    },
+}
+
+
+def prepare(project: Path) -> None:
+    """Add generated inputs too large to commit: a file longer than one bundle (8,000 lines)."""
+    if project.name == "edge":
+        (project / "chunked.py").write_text("".join(f"N{i} = {i}\n" for i in range(12_000)), encoding="utf-8")
+
+
+def normalize(text: str, project: Path) -> str:
+    text = text.replace(str(project), "PROJECT_ROOT")
+    text = ISO.sub("TIMESTAMP", text)
+    return STAMP.sub("TIMESTAMP", text)
+
+
+def mask_transport(value):
+    """Replace compressed-archive hashes and sizes, which depend on the deflate implementation."""
+    if isinstance(value, dict):
+        return {k: ("MASKED" if MASKED_KEYS.search(k) else mask_transport(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mask_transport(v) for v in value]
+    return value
+
+
+def transport_values(manifest: dict) -> list:
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if MASKED_KEYS.search(key) and isinstance(item, (str, int)):
+                    found.append(str(item))
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(manifest.get("transport", {}))
+    return sorted(set(found), key=len, reverse=True)
+
+
+def run_cli(binary: str, project: Path, args: list, out: Path) -> tuple[int, str]:
+    out.mkdir(parents=True, exist_ok=True)
+    cmd = [binary, str(project), "--non-interactive", *args, "--output-dir", str(out)]
+    if "--tree" in args or "--graph" in args:
+        cmd.remove("--non-interactive")
+    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def collect(out: Path, project: Path, binary: str, scratch: Path) -> tuple[dict, list]:
+    """Return {stable name: normalized text} and a list of invariant failures."""
+    problems = []
+    files = {}
+    manifest = None
+    for path in sorted(p for p in out.rglob("*") if p.is_file()):
+        if path.stat().st_size > MAX_OUTPUT_BYTES:
+            problems.append(f"{path.name} is {path.stat().st_size} bytes (> {MAX_OUTPUT_BYTES})")
+        head = path.read_bytes()[:4096].decode("utf-8", "replace")
+        part = PART_TEXT.search(head) or PART_JSON.search(head)
+        if part and int(part.group(1)) < int(part.group(2)) and path.stat().st_size < MIN_PART_BYTES:
+            problems.append(f"{path.name} is part {part.group(1)}/{part.group(2)} with {path.stat().st_size} bytes")
+        name = STAMP.sub("TIMESTAMP", path.relative_to(out).as_posix())
+        files[name] = path
+        if "_manifest_" in name:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+    texts = {}
+    gz = manifest is not None and manifest.get("transport", {}).get("format", "").startswith("tar")
+    masks = transport_values(manifest) if gz else []
+    for name, path in files.items():
+        if gz and "_payload_" in name:
+            if manifest["transport"].get("split") and path.stat().st_size > MAX_SPLIT_PAYLOAD_BYTES:
+                problems.append(f"{name} is {path.stat().st_size} bytes (> {MAX_SPLIT_PAYLOAD_BYTES})")
+            continue
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        if gz and "_manifest_" in name:
+            text = json.dumps(mask_transport(json.loads(text)), indent=2, sort_keys=True)
+        elif gz:
+            for value in masks:
+                text = text.replace(value, "MASKED")
+        texts[name] = normalize(text, project)
+    if gz:
+        restored = scratch / "restored"
+        code = subprocess.run(
+            [binary, "--restore", str(out), "--restore-output", str(restored)], capture_output=True, text=True
+        ).returncode
+        if code:
+            problems.append(f"restore exited {code}")
+        for path in sorted(p for p in restored.rglob("*") if p.is_file()):
+            texts["restored/" + path.relative_to(restored).as_posix()] = path.read_bytes().hex()
+    return texts, problems
+
+
+def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch: Path) -> list:
+    results = {}
+    for side, binary in (("oracle", oracle), ("candidate", candidate)):
+        out = scratch / side / "out"
+        code, log = run_cli(binary, project, args, out)
+        texts, problems = collect(out, project, binary, scratch / side)
+        results[side] = (code, normalize(log, project), texts, problems)
+    (o_code, _, o_texts, o_probs), (c_code, _, c_texts, c_probs) = results["oracle"], results["candidate"]
+    # An invariant broken by both sides is a known oracle issue: report it, but only a candidate-only
+    # break fails the case, because parity is the contract.
+    stable = lambda p: STAMP.sub("TIMESTAMP", p)
+    shared = {stable(p) for p in o_probs} & {stable(p) for p in c_probs}
+    for problem in sorted(shared):
+        print(f"       known (both sides): {problem}")
+    diffs = [f"candidate: {p}" for p in c_probs if stable(p) not in shared]
+    if o_code != c_code:
+        diffs.append(f"exit code {o_code} vs {c_code}")
+    for name in sorted(set(o_texts) | set(c_texts)):
+        if name not in o_texts or name not in c_texts:
+            diffs.append(f"{name}: only in {'oracle' if name in o_texts else 'candidate'}")
+        elif o_texts[name] != c_texts[name]:
+            o_lines, c_lines = o_texts[name].splitlines(), c_texts[name].splitlines()
+            line = next((i for i, (a, b) in enumerate(zip(o_lines, c_lines)) if a != b), min(len(o_lines), len(c_lines)))
+            show = lambda lines: (lines[line][:120] if line < len(lines) else "<end>")
+            diffs.append(f"{name}: line {line + 1}: {show(o_lines)!r} vs {show(c_lines)!r}")
+    if not o_texts:
+        diffs.append("oracle wrote nothing")
+    return diffs
+
+
+def make_large(dest: Path) -> Path:
+    """A workspace whose filetree and graph exceed 19.7 MB and whose payload needs --split."""
+    project = dest / "large"
+    for repo in range(20):
+        for index in range(600):
+            folder = project / f"repo{repo:02d}" / "src" / f"pkg{index % 20}"
+            folder.mkdir(parents=True, exist_ok=True)
+            body = "".join(f"def f{index}_{n}(x):\n    return x + {n}\n" for n in range(60))
+            (folder / f"mod_{index}.py").write_text(body, encoding="utf-8")
+    # Hard-to-compress text so the tar-gz payload needs several --split parts.
+    blobs = project / "data"
+    blobs.mkdir()
+    for index in range(12):
+        raw = base64.b64encode(os.urandom(3_000_000)).decode()
+        lines = "\n".join(raw[i : i + 76] for i in range(0, len(raw), 76))
+        (blobs / f"blob_{index}.txt").write_text(lines + "\n", encoding="utf-8")
+    return project
+
+
+def load_local(path: Path) -> list:
+    """Local corpus: one absolute folder per line; '#' starts a comment. The file stays out of git."""
+    if not path.exists():
+        return []
+    lines = [line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines()]
+    return [Path(line).expanduser() for line in lines if line]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--oracle", required=True, help="baic binary of the reference implementation")
+    parser.add_argument("--candidate", required=True, help="baic binary under test")
+    parser.add_argument("--only", nargs="*", default=[], help="matrix case names to run")
+    parser.add_argument("--large", action="store_true", help="also run a generated workspace over 19.7 MB")
+    parser.add_argument("--local", type=Path, default=Path(__file__).with_name("corpus.local.txt"))
+    args = parser.parse_args()
+
+    cases = {k: v for k, v in MATRIX.items() if not args.only or k in args.only}
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="baic-parity-") as tmp:
+        tmp_path = Path(tmp)
+        sources = sorted(p for p in CORPUS.iterdir() if p.is_dir()) + load_local(args.local)
+        if args.large:
+            sources.append(make_large(tmp_path / "generated"))
+        for source in sources:
+            project = tmp_path / "ws" / source.name
+            shutil.copytree(source, project, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            prepare(project)
+            dirs = sorted(p.name for p in project.iterdir() if p.is_dir() and not p.name.startswith("."))
+            extra = {k: v for k, v in EXTRA.get(source.name, {}).items() if not args.only or k in args.only}
+            for name, case in {**cases, **extra}.items():
+                if "{first_dir}" in " ".join(case) and not dirs:
+                    continue
+                argv = [a.replace("{first_dir}", dirs[0] if dirs else "") for a in case]
+                scratch = tmp_path / "runs" / source.name / name
+                diffs = compare_case(args.oracle, args.candidate, project, argv, scratch)
+                failures += bool(diffs)
+                print(f"{'FAIL' if diffs else 'ok  '} {source.name:<20} {name}")
+                for diff in diffs[:10]:
+                    print(f"       {diff}")
+                shutil.rmtree(scratch, ignore_errors=True)
+    print(f"{failures} failing case(s)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
