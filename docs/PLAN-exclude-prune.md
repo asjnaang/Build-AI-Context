@@ -13,9 +13,8 @@ walkers; changing the `--split` cap (19_900_000) or the 19.7 MB output cap.
 - [x] Owner's command (`--all --exclude-paths modules/ --force-ignored --paths <graph> <tree>`) on a main app with
   12,740 module files never walks or reads `modules/` and selects the same files as `main`; timed before/after.
 - [x] CLI tests that fail on `main` pass; full Python suite passes.
-- [ ] engine-ts and IntelliJ engine prune excluded paths (and default-excluded folders) in the walk; hosts pass
-  exclude paths into the scan and rescan when they change; engine tests and goldens pass.
-- [ ] Shared-engine options compared and put to the owner.
+- [x] Shared-engine options compared and put to the owner: the owner chose one Rust core for the CLI and both
+  plugins (`docs/PLAN-rust-core.md` on `refactor/rust-core-engine`), so the plugins get this fix from that core.
 
 ## Analysis
 - CLI walked and read every file, then dropped `--exclude-paths` after selection (`scanner.py` `exclude_files`,
@@ -42,8 +41,8 @@ None requested.
 
 ## Items (one commit each)
 1. CLI prunes excluded paths in the walk · files: `scanner.py`, `cli.py`, `exporter.py`, README · check: new tests
-2. IDE engines and hosts prune excluded and default-excluded folders · files: `engine-ts/src/scan.ts`,
-   `vscode/src/extension.ts`, `intellij/engine/.../Scan.kt`, `BaicController.kt` · check: engine tests, goldens
+2. Cancelled by the owner (2026-12-22): no second and third copy of the fix in the IDE engines; the plugins move to
+   the shared Rust core instead.
 
 ## Variant paths
 | Item | Path | Test or observation |
@@ -53,18 +52,19 @@ None requested.
 | 1 | manifest records the folder (R4) | `test_cli_exclusions_apply_after_path_selection_and_are_recorded` updated |
 | 1 | --tree with --exclude-paths (R5) | `test_tree_honours_exclude_paths` |
 | 1 | cached rescan loop (interactive "export more") | same `args`, prune list recomputed each pass (`run_exporter`) |
-| 2 | engine walk prunes excluded and default-excluded folders, forced paths kept | TODO |
 
-`python3 <skill>/scripts/plan_check.py <this file>` must pass before each item commit.
+An item is done only when its rows here are filled with the test or observation.
 
 ## Status
 - [x] 1 Skip --exclude-paths during the CLI scan
-- [ ] 2 IDE engines skip excluded and default-excluded folders during the scan
+- [x] 2 Cancelled: plugins get the fix from the Rust core
 
 ## Results
 | Goal / Done-when line | Evidence | State |
 | --- | --- | --- |
 | CLI | tests above; 372 Python tests pass; mainapp timing | done |
+| CLI: a `--paths` entry inside an excluded folder is not reported missing | `test_excluded_folder_is_never_walked_or_read` | done |
+| IDE plugins | moved to the Rust core plan | left |
 
 ## Left for later
 - IDE walkers still read nested `.gitignore` only at the root (CLI reads every level): separate parity fix.
