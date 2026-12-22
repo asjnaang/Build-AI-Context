@@ -49,13 +49,26 @@ from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_a
 
 
 
-def report_unmatched_paths(exporter, all_files, root: Path, args, selection_metadata) -> None:
-    """Warn about --paths entries that matched no scanned file and record them in the manifest."""
+def report_unmatched_paths(
+    exporter, all_files, root: Path, args, selection_metadata, pruned_paths=()
+) -> None:
+    """Warn about --paths entries that matched no scanned file and record them in the manifest.
+
+    A path inside an --exclude-paths folder was skipped on purpose, so it is not reported.
+    """
     if not args.paths:
         return
     _, _, unmatched = exporter.filter_files_by_paths(
         all_files, root, expand_explicit_path_inputs(args.paths, root)
     )
+
+    def excluded(item: str) -> bool:
+        rel = exporter._normalize_selection_paths([item], root)
+        return bool(rel) and any(
+            rel[0] == pruned or rel[0].startswith(pruned + "/") for pruned in pruned_paths
+        )
+
+    unmatched = [item for item in unmatched if not excluded(item)]
     if not unmatched:
         return
     missing = list(selection_metadata.get("missing_paths") or [])
@@ -542,7 +555,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     "name_filters": [],
                     "missing_paths": [],
                 }
-                report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
+                report_unmatched_paths(
+                    exporter, all_files, root, args, selection_metadata, pruned_paths
+                )
             elif args.keywords:
                 matched_files, matched_keywords = exporter.filter_files_by_keywords(
                     all_files, args.keywords
@@ -577,7 +592,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     path_prefixes=path_inputs,
                     root=root,
                 )
-            report_unmatched_paths(exporter, all_files, root, args, selection_metadata)
+            report_unmatched_paths(
+                exporter, all_files, root, args, selection_metadata, pruned_paths
+            )
         else:
             render_category_table(exporter, all_files)
             render_folder_table(exporter, all_files)
