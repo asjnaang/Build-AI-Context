@@ -317,7 +317,7 @@ both marketplaces are the rollback.
 | 1 | CLI process tests fail on the old behaviour | `BAIC_BIN=<1.2.3>`: `test_exclude_paths_win_over_forced_paths_and_are_not_missing` fails, 9 pass; 1.3.0: 10 pass on Python 3.9 and 3.13 |
 | 1 | invariants: files ≤ 19.7 MB, non-last tree/graph parts ≥ 19.5 MB, split payloads ≤ 19_900_000 | `--large`: tree/graph parts and 3 split payloads within limits; R13 found and reported as a known oracle issue |
 | 2a | R10 handshake with wrong protocol version is refused; pre-release not published | `crates/baic/tests/serve.rs`: handshake, ping, clean exit, mismatch refused and still uninitialized, calls before initialize, unknown method, exit without shutdown and closed stdin exit 1; framing round trip with a newline and Unicode in a path; `tests/test_release_state.py`: 2.0.0a1 and rc skipped, 1.4.0 and post releases publish |
-| 2b | every triple builds; artifacts checksummed | TODO |
+| 2b | every triple builds; artifacts checksummed | In progress. `rust-build.yml` run 51017739421: x86_64/aarch64 musl and gnu wheels and both Windows targets built, installed and checksummed; both darwin jobs were cancelled because GitHub could not acquire a macOS runner |
 | 2c | R4 binary missing, wrong platform, exec bit lost, locked exe on update | TODO |
 | 3 | R2 nested `.gitignore`, forced inside ignored, forced inside excluded, folder pattern without slash | TODO |
 | 3 | R3 Windows separators and drive letters in `--paths` and `--exclude-paths` | TODO |
@@ -341,7 +341,15 @@ on the code before the item.
 ## Status
 - [x] 1 Parity harness and CLI-level tests (`Add a Python-only parity harness and CLI process tests`)
 - [x] 2a Rust workspace and handshake (`Add the Rust engine workspace with the serve handshake`)
-- [ ] 2b CI build of every target
+- [ ] 2b CI build of every target (in progress, see handoff below)
+
+## Handoff (Dec 22, stopped at the usage limit)
+- Branch `refactor/rust-core-engine`, draft PR #22. Last commit is the item 2b work in progress.
+- Next: get the two darwin jobs in `.github/workflows/rust-build.yml` to run. Re-run the workflow, try another
+  macOS runner label, or cross-compile both darwin targets on a runner that is available.
+- Then squash the work-in-progress commit into one commit named `Build the Rust baic for every target in CI`,
+  fill the 2b row above with the run evidence, tick 2b and move on to 2c.
+- Separate: `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
 - [ ] 2c Plugin-layout smoke
 - [ ] 3 Rust core: scan and selection
 - [ ] 4 Rust core: filetree, graph, parts
