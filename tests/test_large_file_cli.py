@@ -767,6 +767,7 @@ def test_excluded_folder_is_never_walked_or_read(tmp_path, monkeypatch):
         "--paths",
         ".gen_files/app_code_graph.json",
         ".gen_files/app_file_tree.txt",
+        "modules/alpha/.gen_files/graph.json",
         "--output-dir",
         str(output),
     ])
@@ -792,6 +793,7 @@ def test_excluded_folder_is_never_walked_or_read(tmp_path, monkeypatch):
         "src/App.kt",
     ]
     assert manifest["selection"]["excluded_paths"] == ["modules"]
+    assert manifest["selection"]["missing_paths"] == []
 
 
 def test_exclude_paths_mixes_pruned_and_name_matches(tmp_path, monkeypatch):
