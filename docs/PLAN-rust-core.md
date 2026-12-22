@@ -38,8 +38,12 @@ owner's yes.
 | CI | `.github/workflows/ide-hosts.yml`, `python-publish.yml` | | Ubuntu only today. The repo is public; GitHub's standard runners are free for public repos (confirm on the first item 2b run) |
 | Decisions | `docs/adr/0003` (dual in-process ports), `0006` (goldens are the parity contract) | | 0003 is replaced by this plan |
 
-Today a behaviour fix is written three times (AGENTS.md; `docs/TESTING.md` step 3), and the copies drift:
-the plugins never passed exclude paths to their scan and read every file.
+Today a behaviour fix is written three times (AGENTS.md; `docs/TESTING.md` step 3), and the copies drift: the
+VS Code host does not pass exclude paths to its scan (`ide/vscode/src/extension.ts` `scanOptions`), and both
+engines walk every file, `.git` and `node_modules` included, and read each one before exclusions apply
+(`ide/engine-ts/src/scan.ts` `walkFiles`, `ide/intellij/engine/.../Scan.kt`). Selection state (checked files,
+search, format filter, large files starting unchecked) is a fourth and fifth copy: `ide/vscode/src/state.ts`
+(199 lines) and `ide/intellij/engine/.../HostState.kt` (146 lines).
 
 ## Target architecture
 ```
@@ -73,15 +77,31 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 - Handshake: `initialize {protocol: 1, client: "vscode 0.3.0"}` -> `{protocol, engine, capabilities}`. Mismatch ->
   the client shows "plugin and engine versions differ" and stops. Clients only start their bundled binary, never a
   `baic` on PATH.
-- Methods: `scan` (workspace, options incl. exclude paths, forced paths, formats) -> catalog summary held
-  server-side; `select` (filters) -> counts plus a paged file list; `export` (selection, options incl.
-  `updateGitignore`) -> result paths; `tree` and `graph` (options incl. `updateGitignore`); `restore` (path, dest,
-  force) -> restored count; `$/cancelRequest` (id). Every host action today maps to one method: Export, Restore
-  gzip, Refresh catalog, Generate Filetree, Generate Code Graph (`ide/vscode/src/extension.ts`,
-  `ide/engine-ts/src/write.ts:146` for `updateGitignore`).
+- Session state lives in the core (D13). The server holds one session per workspace root: the catalog, the
+  filters, the search text, the format filter, the checked set and the large-file rule (large files start
+  unchecked). `HostState` in both plugins is replaced by it; a plugin keeps only widgets and RPC calls.
+- Methods (each mirrors a host action today):
+  - `session/open` (root, scan options: include secrets, forced paths, force-include formats, exclude formats,
+    exclude paths, as raw strings) -> catalog counts. Any change to a scan option, exclude paths included, rescans.
+  - `session/setFilters` (raw strings exactly as typed: categories, paths, filename, keywords; max file lines)
+    -> counts. The core splits paths with `expand_explicit_path_inputs`; clients never pre-split.
+  - `session/setSearch` (text), `session/setFormat` (format) -> counts.
+  - `session/toggleFile` (relPath, checked), `session/setVisibleChecked` (checked), `session/addPaths` (current
+    file or explorer selection) -> counts.
+  - `session/page` (offset, limit 100) -> the visible rows with checked, oversized and line count.
+  - `session/export` (transport, split, redact, binary policy, force bundle, task, project overview,
+    updateGitignore) -> result paths. It exports the server's checked set, not a filter re-run.
+  - `tree`, `graph` (format, updateGitignore); `restore` (path, dest, force); `$/cancelRequest` (id); `ping`.
+- Speed rules (D12): the catalog stores metadata and bytes, never per-line arrays; reads run in parallel (rayon);
+  keyword search runs on bytes; clients debounce typing by 75 ms and render only the visible page; every request
+  has a timeout, and `ping` detects a hung server, which is killed and restarted like a crashed one.
 - Notifications: `$/progress` (throttled to 10 per second, same text as CLI stage lines).
 - Exports write into a temporary folder next to the target and rename on success, so a cancel, crash or kill
   leaves no half-written export.
+- Clients: VS Code uses `vscode-jsonrpc`'s `MessageConnection` directly (not a language client); JetBrains uses
+  a small JSON-RPC client over the generated types, because a bundled lsp4j can clash with the IDE's own copy.
+  Multi-root workspaces: one session per root folder (today both hosts use only the first folder). JetBrains
+  Gateway and VS Code remote: the binary for the backend's OS runs on the backend.
 - Process handling: the client restarts the server once after a crash, then shows the error. Windows: start with
   `CREATE_NO_WINDOW` inside a Job object so closing or cancelling kills the whole tree; JetBrains copies the
   bundled exe to a versioned folder and checks its SHA-256 on every plugin version.
@@ -94,8 +114,8 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 | --- | --- | --- | --- | --- |
 | macOS Apple silicon | aarch64-apple-darwin | darwin-arm64 | bin/darwin-arm64 | macosx arm64 |
 | macOS Intel | x86_64-apple-darwin | darwin-x64 | bin/darwin-x64 | macosx x86_64 |
-| Linux x64 | x86_64-unknown-linux-musl (static) | linux-x64, alpine-x64 | bin/linux-x64 | manylinux + musllinux x86_64 |
-| Linux arm64 | aarch64-unknown-linux-musl (static) | linux-arm64, alpine-arm64 | bin/linux-arm64 | manylinux + musllinux aarch64 |
+| Linux x64 | x86_64-unknown-linux-musl (static) for plugins; x86_64-unknown-linux-gnu for PyPI | linux-x64, alpine-x64 | bin/linux-x64 | manylinux x86_64 (gnu build) + musllinux x86_64 (musl build) |
+| Linux arm64 | aarch64-unknown-linux-musl (static) for plugins; aarch64-unknown-linux-gnu for PyPI | linux-arm64, alpine-arm64 | bin/linux-arm64 | manylinux aarch64 (gnu build) + musllinux aarch64 (musl build) |
 | Windows x64 | x86_64-pc-windows-msvc | win32-x64 | bin/windows-x64 | win_amd64 |
 | Windows arm64 | aarch64-pc-windows-msvc | win32-arm64 | bin/windows-arm64 | win_arm64 |
 - VS Code: one platform-specific VSIX per target (`vsce package --target`), plus a universal VSIX without a
@@ -104,18 +124,20 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 - JetBrains: one zip with all binaries (about 6 x 3-5 MB). On first run copy the binary for this OS into a
   versioned folder under the IDE's system path, set the exec bit (zip extraction drops it) and start it from
   there, so a plugin update never fights a running or locked exe on Windows.
-- macOS: ad-hoc sign at least (`codesign -s -`); arm64 binaries must be signed to run. Check Gatekeeper on the
-  owner's Mac. Windows: note Defender risk for an unsigned exe; signing is Left for later unless it bites.
+- Signing is on the main path, not a fallback (D14): macOS binaries are signed with a Developer ID certificate
+  and notarized; Windows binaries are Authenticode-signed. Both need the owner's accounts and certificates (paid);
+  until they exist, item 2c uses ad-hoc signing and item 9 cannot ship.
 - PyPI 2.0.0: maturin `bindings = "bin"` wheels for the table above only, and no sdist, so pip on any other
   platform installs 1.3.x, the newest version it can use (the fallback and rollback, with no mislabelled wheel).
   `import build_ai_context` (the Python API, `CodeExporter`) ends in 2.0: the changelog says so and 2.0 ships a
   small stub module whose import error points to the `baic` CLI.
-- Signing gate (ADR 0003's cost, R4): before item 9, a Marketplace-shaped VSIX and plugin zip must start on the
-  owner's Mac through Gatekeeper, and the Windows exe must start on a clean Windows runner and on Defender's
-  first-run scan. If either is blocked, macOS notarization or Windows signing moves into item 9.
+- Signing gate (R4): a local build has no quarantine flag, so a local check passes when a Marketplace download
+  would fail. The gate uses store-shaped packages: download the VSIX and zip as artifacts, set
+  `com.apple.quarantine`, check with `spctl --assess`, and start the binary from the extension or plugin folder
+  (never `/tmp`); on Windows, a fresh runner with Defender on starts the downloaded exe.
 
 ## Parity rules (what "same behaviour" means)
-Python 1.3.0 (with the exclude-paths fix) is the oracle, run on **Python 3.12** with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
+The latest Python 1.x on `main` is the oracle (1.3.0 now, 1.4.0 once the auto-split fix merges), run on **Python 3.12** with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
 - Text artifacts (bundles, manifest, prompt, overview, filetree, graph txt/json): byte for byte after normalizing
   timestamps (file stamps from `generate_timestamp`, `constants.py:75-77`: `\d{8}T\d{6}(?:Z|[+-]\d{4})?`, plus ISO times in JSON) and the project root.
 - tar-gz payloads and `--split` parts: compressed bytes may differ (different deflate). Parity = the restored file
@@ -161,8 +183,8 @@ Python 1.3.0 (with the exclude-paths fix) is the oracle, run on **Python 3.12** 
 - R11: a cancel or kill mid-export leaves partial files that look complete.
 - R12: the old Python engine and the Rust core both live in the repo during migration, so a fix lands in one only.
 - R13: found by item 1: without `--split`, a tar-gz payload is one file and can pass 19.7 MB (55.9 MB on the
-  generated large workspace). The harness reports it as a known issue on both sides; the fix goes to Python first
-  (D8), then Rust matches it.
+  generated large workspace). The owner chose automatic splitting (2026-12-22); it lands in Python first on
+  `fix/gzip-auto-split` (CLI 1.4.0, D8), then the Rust writer matches it in item 5.
 
 ## Decisions
 | # | Question | Answer | By |
@@ -178,6 +200,9 @@ Python 1.3.0 (with the exclude-paths fix) is the oracle, run on **Python 3.12** 
 | D9 | Outside review | Run before building; owner asked for it | owner, 2026-12-22 |
 | D10 | Long-lived `baic serve` vs one-shot calls | Server (keystroke selection, keyword search need the catalog in memory); one-shot with a disk cache is the fallback | default, review 2 suggested the fallback |
 | D11 | Protocol framing and types | JSON-RPC 2.0 with Content-Length; one schema generated from Rust, client types generated | review 2 |
+| D12 | Speed | Metadata plus bytes in the catalog, parallel reads, keyword search on bytes, page size 100, 75 ms debounce, request timeout and ping; faster than the item-1 Python baseline | review 3 |
+| D13 | Where selection state lives | In the core session (checked set, search, format, large-file rule); plugins hold none | review 3 |
+| D14 | Signing | Developer ID with notarization on macOS, Authenticode on Windows, as the main path; needs the owner's paid accounts | review 3; owner to decide the accounts |
 
 ## Review
 Review 1 (independent read-only review, 2026-12-22). Findings and disposition:
@@ -206,6 +231,15 @@ Review 2 (independent read-only review of PR #22 at 012c412, 2026-12-22). Findin
 - Minor: duplicate header (fixed); test counts (fixed: 364 functions, none start `baic`); flag count (fixed);
   timing baseline (accepted: item 1 measures Python 1.3.0 on the same host); runner cost (stated, confirmed in 2b).
 
+Review 3 (independent read-only review of `f0cbff2`, 2026-12-22). Findings and disposition:
+- Blockers: plugin selection state would stay duplicated (accepted: D13, session methods); Ubuntu pip would not
+  get 2.0 from a musl binary (accepted: gnu manylinux and musl musllinux wheels per Linux arch, Packaging); a
+  local-Mac signing check passes falsely (accepted: D14 and the quarantined gate).
+- Major: speed (accepted: D12 and Done when); missing host actions (accepted: method list); clients pre-split
+  paths (accepted: raw strings); exclude-path edits must rescan (accepted); hung server (accepted: `ping`, timeouts).
+- Blind spots: plugin scan facts corrected (Where things stand); multi-root, lsp4j clash, Gateway (accepted:
+  Clients); prompts embedded with the policy (accepted: item 2a); store-shaped packages for item 9 (accepted).
+
 ## Items (one commit each, in order; push after each)
 1. **Parity harness and CLI-level tests (Python only).** `tests/parity/run.py`: runs two CLIs (paths given) over a
    corpus x flag matrix and diffs artifacts by the Parity rules; prints a table and exits non-zero on any diff.
@@ -216,19 +250,23 @@ Review 2 (independent read-only review of PR #22 at 012c412, 2026-12-22). Findin
    (gitignored: the owner's repos and two pinned public repos). Convert the key `tests/` cases into CLI process
    tests in `tests/cli/` that take the binary path from `BAIC_BIN`. Check: harness Python-vs-Python is zero diff;
    CLI tests pass on Python.
-2a. **Rust workspace and handshake.** `crates/baic-core`, `crates/baic`, policy embedded, `baic --version`,
-   `baic serve` with `initialize` only, `baic schema` writing `protocol.schema.json`, generated TS and Kotlin types
+2a. **Rust workspace and handshake.** `crates/baic-core`, `crates/baic`, policy and `prompts/baic_prompt_*.md`
+   embedded, `baic --version`,
+   `baic serve` with `initialize` and `ping` (request timeout in the test client), `baic schema` writing `protocol.schema.json`, generated TS and Kotlin types
    with a staleness check; `release_state.py` skips pre-releases (`is_prerelease`). Check: `cargo test`; handshake
    test over stdio; a pre-release version is skipped by `release_state.py` (test fails on `main`).
 2b. **CI build of every target.** Matrix builds the six triples (musl via cross or zigbuild on Linux; macOS on a
-   macos-14 arm64 runner, cross-compiling x86_64; Windows on windows runners). Check: all jobs green; artifacts
-   listed with sizes; runner minutes billed (expected none for a public repo).
+   macos-14 arm64 runner, cross-compiling x86_64; Windows on windows runners), plus maturin wheels: manylinux
+   from the gnu builds and musllinux from the musl builds. Check: all jobs green; `pip install` of the wheel and
+   `baic --version` on Ubuntu and on Alpine containers; artifacts listed with sizes; runner minutes billed
+   (expected none for a public repo).
 2c. **Plugin-layout smoke.** A platform VSIX and the JetBrains zip carrying the stub; smoke jobs on Linux x64,
    Windows x64 and macOS arm64 start the binary from the packaged layout (exec bit, versioned copy, checksum) and
    complete the handshake. Linux and Windows arm64: built and checksummed only, not started, until arm runners are
    used. Plugins still use their old engines; nothing ships. Check: all smoke jobs green.
 3. **Core scan and selection.** decode, ignore, scan with prune, forced paths, formats, path-input splitting,
-   select, exclusions. Rust CLI writes the catalog with a hidden `--debug-catalog json`; the harness compares it
+   select, exclusions, and the session state of D13 (checked set, search, format, large-file rule, paging),
+   with D12's parallel reads and byte-based keyword search. Rust CLI writes the catalog with a hidden `--debug-catalog json`; the harness compares it
    with the same dump from Python (added to Python in this item). Check: harness zero diff on scan/select.
 4. **Filetree, graph and parts.** filetree, graph txt/json (Python ast emulation via tree-sitter-python, regex
    engines), `sizecap` parts; `--tree` and `--graph`. Check: harness zero diff; graph fixtures for PEP 695,
@@ -243,12 +281,14 @@ Review 2 (independent read-only review of PR #22 at 012c412, 2026-12-22). Findin
    <venv-a>/bin/baic --candidate <venv-b>/bin/baic` compares them. Pre-release `2.0.0a1` built in CI, never
    published (2a). Check: harness zero diff on the full matrix; `tests/cli` pass against
    the Rust binary; pty wizard tests; CLI flows table in `docs/RELEASING.md`; owner's layout timing.
-7. **VS Code on `baic serve`.** Full protocol in the core; the extension keeps its panel and settings and replaces
-   every `engine-ts` call with protocol calls; delete `ide/engine-ts/`. Check: extension tests against the
+7. **VS Code on `baic serve`.** Full protocol in the core; the extension keeps its panel and settings, replaces
+   every `engine-ts` call and `state.ts` with session calls, renders only the visible page (windowed list) and
+   debounces typing; delete `ide/engine-ts/` and `ide/vscode/src/state.ts`. Check: extension tests against the
    bundled binary; list every output change versus the old port (R7); owner's UI before/after on a Mac.
-8. **JetBrains on `baic serve`.** Same for the Kotlin plugin; delete `ide/intellij/engine/`. Check: plugin tests;
+8. **JetBrains on `baic serve`.** Same for the Kotlin plugin, `HostState` included; delete `ide/intellij/engine/`. Check: plugin tests;
    owner's check in IntelliJ IDEA and Android Studio on a Mac.
-9. **Release and removal.** Signing gate passed (Packaging). Publish workflows for PyPI wheels (no sdist),
+9. **Release and removal.** Signing gate passed with store-shaped, quarantined packages and signed binaries
+   (D14). Publish workflows for PyPI wheels (no sdist),
    platform VSIXs and the plugin zip; versions: CLI 2.0.0, IDE plugins 0.3.0. After a release that the owner confirms works, delete
    the Python engine modules and `generate_goldens.py` (goldens regenerate from the Rust CLI); ADR 0007 replaces
    ADR 0003; update README, AGENTS.md, TESTING.md, RELEASING.md and `ide/README.md` to "fix once in
@@ -283,12 +323,14 @@ both marketplaces are the rollback.
 | 3 | R3 Windows separators and drive letters in `--paths` and `--exclude-paths` | TODO |
 | 3 | R8 BOM, latin-1, CRLF, form feed, `\u2028` line counts and hashes | TODO |
 | 3 | R12 exclude-paths prune behaves as on `fix/exclude-paths-scan-prune` | TODO |
+| 3 | D13 session: toggled file survives a search change; large files start unchecked; export uses the checked set | TODO |
 | 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | TODO |
 | 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | TODO |
 | 5 | R11 killed mid-export leaves no complete-looking output | TODO |
 | 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | TODO |
 | 7 | R7 every VS Code output change versus the old TS port is listed | TODO |
-| 7 | R10 server crash restarts once; cancel stops a long scan | TODO |
+| 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | TODO |
+| 7 | D12 search on 12,740 files within 100 ms after debounce | TODO |
 | 8 | R7 every JetBrains output change versus the old Kotlin port is listed | TODO |
 | 9 | R5 wheel per platform installs and runs `baic --help`; unlisted platform gets 1.3.x; Gatekeeper and Defender | TODO |
 | 10 | `--update-headers` output matches Python on the corpus | TODO |
@@ -316,17 +358,19 @@ on the code before the item.
 | Item 1: harness and CLI process tests | Variant rows for item 1; 385 Python tests pass on 3.9 and 3.13 | done |
 
 ## Done when
-- [ ] Harness: zero diffs between Python 1.3.x and the Rust CLI over the full corpus and
+- [ ] Harness: zero diffs between the latest Python 1.x and the Rust CLI over the full corpus and
   flag matrix; `cargo test` and `tests/cli` pass on Linux, macOS and Windows runners.
 - [ ] Owner's layout (main app + 12,740 module files): `baic --all --exclude-paths modules/ --force-ignored
-  --paths <graph> <tree>` selects the same files as Python 1.3.0 and is no slower than Python measured on the
-  same host in item 1 (cloud host today: 0.36 s editable install, 0.79 s from the wheel).
+  --paths <graph> <tree>` selects the same files as Python and is faster than Python measured on the same host in
+  item 1 (cloud host today: 0.36 s editable install, 0.79 s from the wheel). In both panels, typing in search on
+  that layout updates the list within 100 ms after the debounce.
 - [ ] VS Code and JetBrains panels run on the bundled `baic serve` on a Mac with no Python on PATH;
   `ide/engine-ts/` and `ide/intellij/engine/` are deleted.
-- [ ] `pip install build-ai-context` gives the Rust `baic` on every Packaging target; VSIXs and the plugin zip
+- [ ] `pip install build-ai-context` gives the Rust `baic` on every Packaging target, Ubuntu and Alpine included; VSIXs and the plugin zip
   install and run on macOS, Linux and Windows.
 - [ ] Python engine deleted; ADR 0007 replaces ADR 0003; docs say a fix is written once in `crates/baic-core`.
 
 ## Left for later
 - Optional tree-sitter graph engine for non-Python languages (D6).
 - Homebrew formula and a standalone install script.
+- R13 lands in Python first on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer must match it in item 5.
