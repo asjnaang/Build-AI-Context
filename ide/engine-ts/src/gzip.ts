@@ -48,7 +48,8 @@ export interface PayloadRecord {
   archive_name: string;
   archive_size_bytes: number;
   archive_sha256: string;
-  entries: string[];
+  /** Written before manifest schema 6 only. */
+  entries?: string[];
 }
 
 export interface ReassemblyRecord {
@@ -200,8 +201,7 @@ export function writeGzipExport(options: {
     const payloadPath = join(options.outputDir, payloadName);
     writeFileSync(payloadPath, encoded.payload);
     payloadPaths.push(payloadPath);
-    const paths = group.map((s) => s.relPath);
-    for (const path of paths) entryPart.set(path, part);
+    for (const source of group) entryPart.set(source.relPath, part);
     payloadRecords.push({
       part,
       part_count: partCount,
@@ -213,19 +213,16 @@ export function writeGzipExport(options: {
       archive_name: archiveName,
       archive_size_bytes: archiveBytes.length,
       archive_sha256: sha256(archiveBytes),
-      entries: paths,
     });
   });
   const archiveEntries = splitPrep.physical.map((source) => ({
     path: source.relPath,
     category: source.category,
-    content_kind: source.encoding === "text" ? "text" : "binary",
-    source_format: source.relPath.toLowerCase().endsWith(".gz") ? "gzip" : null,
-    transport_encoding: "identity",
     size_bytes: source.sizeBytes,
     sha256: source.sha256,
-    mode: source.mode,
-    payload_part: entryPart.get(source.relPath) ?? 1,
+    ...(source.encoding === "text" ? {} : { content_kind: "binary" }),
+    ...(source.mode === 0o644 ? {} : { mode: source.mode }),
+    ...(options.split ? { payload_part: entryPart.get(source.relPath) ?? 1 } : {}),
   }));
   return {
     payloadPaths,
@@ -332,8 +329,8 @@ function decodePayload(
     }
     files[name] = member.data;
   }
-  const recordEntries = new Set(record.entries.map(String));
-  if (Object.keys(files).length !== recordEntries.size || Object.keys(files).some((n) => !recordEntries.has(n))) {
+  const recordEntries = record.entries && new Set(record.entries.map(String));
+  if (recordEntries && (Object.keys(files).length !== recordEntries.size || Object.keys(files).some((n) => !recordEntries.has(n)))) {
     throw new RestoreError(`Payload path-set mismatch: ${record.payload}`);
   }
   return files;

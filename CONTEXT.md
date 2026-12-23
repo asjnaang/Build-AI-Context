@@ -25,7 +25,7 @@ A numbered text file of packed file chunks, capped at 8000 rendered lines, with 
 _Avoid_: dump, export file, context file, prompt pack
 
 **Manifest**:
-The JSON map of a Selection onto Bundles: per-file path, Category, hashes, line ranges, skips, and warnings.
+The JSON map of a Selection onto Bundles: each packed file once with its path, Category and hash, plus line ranges, skips, and warnings.
 _Avoid_: index.json, catalog.json, metadata
 
 **Chunk**:

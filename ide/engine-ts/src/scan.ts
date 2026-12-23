@@ -167,7 +167,19 @@ export async function scan(workspace: string, options: ScanOptions): Promise<Cat
   const bump = (reason: string) => {
     skipped[reason] = (skipped[reason] ?? 0) + 1;
   };
-  const forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths ?? [], root);
+  // Force only a listed path that is itself ignored, never ignored items inside a normal one.
+  // "out/*" ignores everything in out but not out itself, so probe a child too.
+  const forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths ?? [], root).filter((raw) => {
+    const want = posixRel(raw).replace(/\/$/, "");
+    return (
+      ignore.isPathValid(want) &&
+      (shouldSkipByDir(want, policy.defaultExcludedDirs) ||
+        shouldSkipByPrefix(want, policy.defaultExcludedPrefixes) ||
+        pathMatchesAnyPattern(want, policy.extraExcludedPatterns) ||
+        gitignore.ignores(want) ||
+        gitignore.ignores(`${want}/_`))
+    );
+  });
   const forcedFormats = normalizeIncludeFormats(options.forceIncludeFormats);
   const excludedFormats = normalizeExcludedFormats(options.excludeFormats);
   const excluded = (options.excludePaths ?? []).map((p) => posixRel(p).replace(/\/$/, "")).filter(Boolean);

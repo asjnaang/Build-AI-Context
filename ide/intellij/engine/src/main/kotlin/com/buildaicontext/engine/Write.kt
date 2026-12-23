@@ -4,6 +4,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 
+private const val MANIFEST_SCHEMA_VERSION = 6
+
 private fun throwIfCanceled(isCanceled: () -> Boolean) {
     if (isCanceled()) throw EngineCanceled()
 }
@@ -70,13 +72,13 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         val firstPayload = gzip.payloadRecords.first()
         val manifest = linkedMapOf<String, Any?>(
             "tool" to "build-ai-context",
+            "schema_version" to MANIFEST_SCHEMA_VERSION,
             "created_at_utc" to Instant.now().toString(),
             "project_root" to Path.of(root).fileName?.toString().orEmpty(),
             "max_lines_per_bundle" to maxLines,
             "max_file_lines" to maxFileLines,
             "bundle_count" to 0,
             "skip_secret_like_files" to !options.includeSecretFiles,
-            "schema_version" to if (gzip.reassembly.isNotEmpty()) 5 else if (options.split) 4 else 3,
             "selection" to linkedMapOf(
                 "selection_mode" to selection.metadata.selectionMode,
                 "selected_categories" to selection.metadata.selectedCategories,
@@ -86,8 +88,6 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 "excluded_paths" to selection.metadata.excludedPaths,
                 "excluded_formats" to selection.metadata.excludedFormats,
             ),
-            "selected_files" to effective.files.map { it.relPath },
-            "transported_files" to gzip.logicalPaths,
             "transport_policy" to linkedMapOf(
                 "transport" to transport,
                 "binary_policy" to options.binaryPolicy,
@@ -117,10 +117,10 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 "payloads" to gzip.payloadRecords,
                 "deterministic" to true,
                 "reassembly" to gzip.reassembly,
-            ) + firstPayload.filterKeys { it !in setOf("part", "part_count", "entries") },
+            ) + firstPayload.filterKeys { it !in setOf("part", "part_count") },
         )
         val manifestPath = outDirEarly.resolve("${folderNameEarly}_manifest_$timestampEarly.json")
-        Files.writeString(manifestPath, Json.stringify(manifest) + "\n")
+        Files.writeString(manifestPath, Json.stringifyManifest(manifest) + "\n")
         if (options.updateGitignore) updateGitignore(root, "${folderNameEarly}_file_tree_$timestampEarly.txt")
         return ExportResult(
             outputDir = outDirEarly.toString(),
@@ -156,6 +156,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     val sourceLookup = transportFiles.associateBy { it.relPath }
     val manifest = linkedMapOf<String, Any?>(
         "tool" to "build-ai-context",
+        "schema_version" to MANIFEST_SCHEMA_VERSION,
         "created_at_utc" to Instant.now().toString(),
         "project_root" to Path.of(root).fileName?.toString().orEmpty(),
         "max_lines_per_bundle" to maxLines,
@@ -171,8 +172,6 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             "excluded_paths" to selection.metadata.excludedPaths,
             "excluded_formats" to selection.metadata.excludedFormats,
         ),
-        "selected_files" to effective.files.map { it.relPath },
-        "transported_files" to transportFiles.map { it.relPath },
         "transport_policy" to linkedMapOf(
             "transport" to transport,
             "binary_policy" to options.binaryPolicy,
@@ -273,7 +272,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
 
     val manifestName = "${folderName}_manifest_$timestamp.json"
     val manifestPath = outDir.resolve(manifestName)
-    Files.writeString(manifestPath, Json.stringify(manifest))
+    Files.writeString(manifestPath, Json.stringifyManifest(manifest))
 
     var overviewPath: String? = null
     if (options.projectOverview) {

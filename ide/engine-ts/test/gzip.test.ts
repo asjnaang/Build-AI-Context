@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { restoreExport } from "../src/gzip.ts";
+import { packUstar, unpackUstar } from "../src/tar.ts";
 import { scan } from "../src/scan.ts";
 import { select } from "../src/select.ts";
 import { exportCatalog } from "../src/write.ts";
@@ -103,4 +104,20 @@ test("force-include-formats sqlite3 is packed and restored", async () => {
     rmSync(out, { recursive: true, force: true });
     rmSync(restored, { recursive: true, force: true });
   }
+});
+
+test("a PAX header names the next archive member", () => {
+  const long = `app/${"nested/".repeat(20)}Größe.kt`;
+  const body = ` path=${long}\n`;
+  const size = Buffer.byteLength(body) + 3;
+  const archive = packUstar([
+    { path: "header", data: Buffer.from(`${size}${body}`), mode: 0o644 },
+    { path: "cut-off", data: Buffer.from("long"), mode: 0o644 },
+    { path: "short.py", data: Buffer.from("short"), mode: 0o644 },
+  ]);
+  archive[156] = "x".charCodeAt(0);
+  assert.deepEqual(unpackUstar(archive).map((item) => [item.path, item.data.toString()]), [
+    [long, "long"],
+    ["short.py", "short"],
+  ]);
 });

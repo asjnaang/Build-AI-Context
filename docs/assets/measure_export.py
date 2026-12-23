@@ -86,7 +86,7 @@ def exported_files(root: Path) -> List[str]:
         if not manifests:
             return []
         manifest = json.loads(manifests[-1].read_text(encoding="utf-8"))
-    return sorted(str(item) for item in manifest.get("transported_files", []))
+    return sorted(str(entry["path"]) for entry in manifest.get("archive_entries", []))
 
 
 def measure(root: Path) -> Dict[str, object]:

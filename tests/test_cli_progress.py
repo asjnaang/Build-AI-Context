@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
+from tests.manifest_paths import selected_paths
 from build_ai_context.chunking import pack_chunks, split_into_chunks
 from build_ai_context.cli import build_parser, run_exporter
 from build_ai_context.cli_progress import ExportProgress
@@ -44,7 +45,7 @@ def test_cli_reports_export_stages_in_redirected_output(tmp_path, capsys):
     assert "\x1b[" not in logged
     manifest_path = next(output.glob("*_manifest_*.json"))
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["selected_files"] == ["first.py", "second.py"]
+    assert selected_paths(manifest) == ["first.py", "second.py"]
 
 
 def test_scan_chunk_pack_and_writer_report_measured_work(tmp_path):

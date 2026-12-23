@@ -344,6 +344,33 @@ def _repack_group_window(
     return None
 
 
+MANIFEST_SCHEMA_VERSION = 6
+
+
+def manifest_json(value: object, indent: str = "", in_list: bool = False) -> str:
+    """Render a manifest readably, with each flat record of a list on one line.
+
+    The TypeScript and Kotlin engines print the same bytes (ide/testdata/golden).
+    """
+    if isinstance(value, dict):
+        items = [(json.dumps(str(key), ensure_ascii=False) + ": ", item) for key, item in value.items()]
+        opening, closing = "{", "}"
+        flat = in_list and not any(isinstance(item, (dict, list, tuple)) for item in value.values())
+    elif isinstance(value, (list, tuple)):
+        items = [("", item) for item in value]
+        opening, closing, flat = "[", "]", False
+    else:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    if not items:
+        return opening + closing
+    if flat:
+        return json.dumps(value, ensure_ascii=False, default=str, separators=(",", ":"))
+    inner = indent + "  "
+    is_list = opening == "["
+    body = ",\n".join(f"{inner}{key}{manifest_json(item, inner, is_list)}" for key, item in items)
+    return f"{opening}\n{body}\n{indent}{closing}"
+
+
 def write_bundles_and_manifest(
     root: Path,
     selected_files: Sequence[SourceFile],
@@ -385,6 +412,7 @@ def write_bundles_and_manifest(
 
     manifest: Dict[str, object] = {
         "tool": "build-ai-context",
+        "schema_version": MANIFEST_SCHEMA_VERSION,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "project_root": root.name,
         "max_lines_per_bundle": max_lines,
@@ -392,8 +420,6 @@ def write_bundles_and_manifest(
         "bundle_count": len(bundles),
         "skip_secret_like_files": skip_secret_files,
         "selection": selection_metadata,
-        "selected_files": [item.rel_path.as_posix() for item in selected_files],
-        "transported_files": [item.rel_path.as_posix() for item in transport_files],
         "transport_policy": {
             "transport": transport,
             "binary_policy": binary_policy,
@@ -784,9 +810,8 @@ def write_bundles_and_manifest(
             if split and len(payload_bytes) > split_payload_max_bytes:
                 raise ValueError(f"Generated payload exceeds split limit: {payload_name}")
             (output_dir / payload_name).write_bytes(payload_bytes)
-            paths = [source.rel_path.as_posix() for source in sources]
-            for path in paths:
-                entry_part_lookup[path] = part_index
+            for source in sources:
+                entry_part_lookup[source.rel_path.as_posix()] = part_index
             payload_records.append(
                 {
                     "part": part_index,
@@ -799,7 +824,6 @@ def write_bundles_and_manifest(
                     "archive_name": archive_name,
                     "archive_size_bytes": len(archive_bytes),
                     "archive_sha256": hashlib.sha256(archive_bytes).hexdigest(),
-                    "entries": paths,
                 }
             )
             report_progress(
@@ -809,20 +833,23 @@ def write_bundles_and_manifest(
                 f"Wrote {payload_name}",
             )
 
-        entries = [
-            {
+        # The one list of packed paths. Fields at their default (text content, mode 0644,
+        # the only payload) are left out.
+        entries: List[Dict[str, object]] = []
+        for source in sorted_sources:
+            entry: Dict[str, object] = {
                 "path": source.rel_path.as_posix(),
                 "category": source.category,
-                "content_kind": "binary" if source.encoding != "text" else "text",
-                "source_format": "gzip" if source.rel_path.suffix.lower() == ".gz" else None,
-                "transport_encoding": "identity",
                 "size_bytes": source.size_bytes,
                 "sha256": source.sha256,
-                "mode": source.mode if source.mode is not None else 0o644,
-                "payload_part": entry_part_lookup[source.rel_path.as_posix()],
             }
-            for source in sorted_sources
-        ]
+            if source.encoding != "text":
+                entry["content_kind"] = "binary"
+            if source.mode is not None and source.mode != 0o644:
+                entry["mode"] = source.mode
+            if split:
+                entry["payload_part"] = entry_part_lookup[source.rel_path.as_posix()]
+            entries.append(entry)
         transport_details: Dict[str, object] = {
             "format": "tar+gzip+base64",
             "split": split,
@@ -837,11 +864,9 @@ def write_bundles_and_manifest(
                 "max_output_bytes": MAX_OUTPUT_BYTES,
             }
         if not split:
-            transport_details.update({key: value for key, value in payload_records[0].items() if key not in {"part", "part_count", "entries"}})
+            transport_details.update({key: value for key, value in payload_records[0].items() if key not in {"part", "part_count"}})
         manifest.update(
             {
-                "schema_version": 5 if reassembly_records else (4 if split else 3),
-                "transported_files": [source.rel_path.as_posix() for source in logical_sources],
                 "summary": {
                     **manifest["summary"],
                     "transported_file_count": len(entries),
@@ -857,7 +882,7 @@ def write_bundles_and_manifest(
         manifest_name = f"{folder_name}_manifest_{timestamp}.json"
         manifest_path = output_dir / manifest_name
         manifest_path.write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False, default=str) + "\n",
+            manifest_json(manifest) + "\n",
             encoding=DEFAULT_TEXT_ENCODING,
         )
         return manifest_path
@@ -956,7 +981,7 @@ def write_bundles_and_manifest(
     manifest_name = f"{folder_name}_manifest_{timestamp}.json"
     manifest_path = output_dir / manifest_name
     manifest_path.write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False, default=str),
+        manifest_json(manifest),
         encoding=DEFAULT_TEXT_ENCODING,
     )
 
