@@ -318,12 +318,12 @@ both marketplaces are the rollback.
 | 1 | invariants: files ≤ 19.7 MB, non-last tree/graph parts ≥ 19.5 MB, split payloads ≤ 19_900_000 | `--large`: tree/graph parts and 3 split payloads within limits; R13 found and reported as a known oracle issue |
 | 2a | R10 handshake with wrong protocol version is refused; pre-release not published | `crates/baic/tests/serve.rs`: handshake, ping, clean exit, mismatch refused and still uninitialized, calls before initialize, unknown method, exit without shutdown and closed stdin exit 1; framing round trip with a newline and Unicode in a path; `tests/test_release_state.py`: 2.0.0a1 and rc skipped, 1.4.0 and post releases publish |
 | 2b | every triple builds; artifacts checksummed | `rust-build.yml` run 51021590533: all 8 jobs green. Linux musl and gnu (x86_64, aarch64): wheel installed, `baic --version` run on Ubuntu and in Alpine. Windows x86_64 and arm64 and aarch64-apple-darwin: wheel installed and run. x86_64-apple-darwin is cross-built on the arm64 runner and checksummed, not started. 8 binary artifacts with SHA256SUMS. Public repo, so standard runners cost nothing. Run 51017739421 had both macOS jobs cancelled for runner capacity; the rerun picked them up |
-| 2c | R4 binary missing, wrong platform, exec bit lost, locked exe on update | TODO |
-| 3 | R2 nested `.gitignore`, forced inside ignored, forced inside excluded, folder pattern without slash | TODO |
-| 3 | R3 Windows separators and drive letters in `--paths` and `--exclude-paths` | TODO |
-| 3 | R8 BOM, latin-1, CRLF, form feed, `\u2028` line counts and hashes | TODO |
-| 3 | R12 exclude-paths prune behaves as on `fix/exclude-paths-scan-prune` | TODO |
-| 3 | D13 session: toggled file survives a search change; large files start unchecked; export uses the checked set | TODO |
+| 2c | R4 binary missing, wrong platform, exec bit lost, locked exe on update | `ide/scripts/engine_layout.py` and `tests/test_engine_layout.py`: a package without this platform is refused by name, a binary failing its checksum is not started, zip extraction drops the exec bit and the versioned copy restores it, an update installs beside a running engine (on Windows the running exe is shown locked). `rust-build.yml` run 51219912746: 6 platform VSIXs and the JetBrains zip pass `check-package.py`; smoke on Linux x64 and Windows x64 installs, starts and updates the engine from both packages and refuses a foreign VSIX. macOS arm64 smoke: waiting for a GitHub macOS runner |
+| 3 | R2 nested `.gitignore`, forced inside ignored, forced inside excluded, folder pattern without slash | `tests/parity/run.py --catalog`: zero diff with Python 1.x on the five fixture workspaces and the generated `patterns` workspace (nested and negated patterns, folder patterns, escaped `#` and trailing space, CRLF and Latin-1 `.gitignore`, symlinks), including `forced`, `forced-in-excluded` and `forced-gitignored` |
+| 3 | R3 Windows separators and drive letters in `--paths` and `--exclude-paths` | `ide-hosts.yml` job `rust-core-windows`: the same catalog harness against Python on Windows is zero diff, with the `absolute` (drive letter) and `backslash` cases; a non-UTF-8 `.gitignore` decodes with the code page as Python does |
+| 3 | R8 BOM, latin-1, CRLF, form feed, `\u2028` line counts and hashes | edge `bom.py`, `crlf.py`, `latin1.txt` and patterns `ff.py`, `empty.py`: line counts and SHA-256 equal in text (decoded lines) and tar-gz (newline bytes) modes |
+| 3 | R12 exclude-paths prune behaves as on `fix/exclude-paths-scan-prune` | `exclude-dir`, `forced-in-excluded` and `bare-exclude` (an existing folder, a bare name, a missing path) are zero diff, including `skipped.excluded_path` and `excluded_paths` |
+| 3 | D13 session: toggled file survives a search change; large files start unchecked; export uses the checked set | `crates/baic-core/src/session.rs` tests and `crates/baic/tests/serve.rs`: large files start unchecked, a toggle survives search and format changes, filters compose and report missing paths, a rejected filter keeps the previous state; `checked_files` is what item 5 exports. Speed (D12): the catalog of /tmp/mainapp (12,740 files) takes 0.46 s in Rust and 6.2 s in Python |
 | 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | TODO |
 | 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | TODO |
 | 5 | R11 killed mid-export leaves no complete-looking output | TODO |
@@ -343,7 +343,7 @@ on the code before the item.
 - [x] 2a Rust workspace and handshake (`Add the Rust engine workspace with the serve handshake`)
 - [x] 2b CI build of every target (`Build the Rust baic for every target in CI`)
 - [ ] 2c Plugin-layout smoke
-- [ ] 3 Rust core: scan and selection
+- [x] 3 Rust core: scan and selection (`Port scan and selection to the Rust core`, `Hold the panel selection in a Rust core session`)
 - [ ] 4 Rust core: filetree, graph, parts
 - [ ] 5 Rust core: export writers
 - [ ] 6 Rust CLI surface and PyPI packaging
@@ -377,7 +377,8 @@ on the code before the item.
 - R13 lands in Python first on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer must match it in item 5.
 
 ## Handoff
-- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a and 2b are done; next is 2c, then 3 to 10 in order.
+- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a, 2b and 3 are done. 2c waits only on the macOS
+  arm64 smoke job, which needs a GitHub macOS runner. Next is item 4.
 - Add commits on top; don't rewrite the pushed history of this PR branch.
 - `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
 - Ask Evan about the Apple Developer and Windows signing accounts before item 9.
