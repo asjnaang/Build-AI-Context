@@ -3,6 +3,7 @@ import json
 import pytest
 from pathlib import Path
 
+from tests.manifest_paths import selected_paths
 from build_ai_context.cli import build_parser, run_exporter
 from build_ai_context.cli_ui import select_oversized_files_for_inclusion
 from build_ai_context.exporter import CodeExporter
@@ -248,7 +249,7 @@ def test_multiple_comma_terminated_path_arguments_are_normalized(tmp_path):
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == [
+    assert selected_paths(manifest) == [
         "src/materialization.py",
         "src/service.py",
         "tests/test_service.py",
@@ -286,7 +287,7 @@ def test_line_comma_and_mixed_path_input_select_the_same_files(tmp_path):
 
         assert result == 0
         manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-        assert manifest["selected_files"] == sorted(requested)
+        assert selected_paths(manifest) == sorted(requested)
         assert manifest["selection"]["missing_paths"] == []
 
 
@@ -380,7 +381,7 @@ def test_force_bundle_includes_oversized_non_json_without_max_lines_override(tmp
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
     assert manifest["skipped_during_pack"] == []
-    assert manifest["selected_files"] == ["history.txt"]
+    assert selected_paths(manifest) == ["history.txt"]
     bundle_text = "".join(path.read_text() for path in output.glob("*_bundle_*.txt"))
     assert "===== BEGIN FILE: history.txt =====" in bundle_text
 
@@ -407,7 +408,7 @@ def test_force_ignored_cli_exports_explicit_generated_path(tmp_path):
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == [
+    assert selected_paths(manifest) == [
         ".gen_files/git_commit_exports/run/history.txt"
     ]
     assert manifest["skipped_during_pack"] == []
@@ -438,7 +439,7 @@ def test_force_ignored_cli_exports_multiple_ignored_directories_from_one_quoted_
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == [
+    assert selected_paths(manifest) == [
         "ignored output one/first.txt",
         "ignored-output-two/second.txt",
     ]
@@ -465,7 +466,7 @@ def test_cli_exclusions_apply_after_path_selection_and_are_recorded(tmp_path):
     result, _, _ = run_exporter(args, None)
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["src/main.py", "tests/test_main.py"]
+    assert selected_paths(manifest) == ["src/main.py", "tests/test_main.py"]
     assert manifest["selection"]["excluded_paths"] == ["src/generated"]
     assert manifest["selection"]["excluded_formats"] == [".json"]
     bundle = "".join(path.read_text() for path in output.glob("*_bundle_*.txt"))
@@ -600,7 +601,7 @@ def test_exclude_formats_precedes_force_include_and_final_bundling(tmp_path):
     assert result == 0
     manifest_path = next(output.glob("*_manifest_*.json"))
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["selected_files"] == ["knowledge.sqlite3"]
+    assert selected_paths(manifest) == ["knowledge.sqlite3"]
     assert manifest["selection"]["excluded_formats"] == [".html"]
     assert manifest["summary"]["skipped_counts"]["excluded_format"] == 1
     payload = output / manifest["transport"]["payload"]
@@ -641,13 +642,13 @@ def test_all_with_paths_adds_only_explicit_ignored_content(tmp_path):
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == [
+    assert selected_paths(manifest) == [
         "README.md",
         "app.py",
         "outputs/requested/knowledge.sqlite3",
         "outputs/requested/run.log",
     ]
-    assert "outputs/unrelated/private.log" not in manifest["selected_files"]
+    assert "outputs/unrelated/private.log" not in selected_paths(manifest)
     assert manifest["selection"]["selection_mode"] == "all"
     assert manifest["selection"]["selected_paths"] == ["outputs/requested"]
 
@@ -674,8 +675,8 @@ def test_all_with_paths_does_not_bypass_gitignore_without_force_ignored(tmp_path
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["app.py"]
-    assert "outputs/requested/run.log" not in manifest["selected_files"]
+    assert selected_paths(manifest) == ["app.py"]
+    assert "outputs/requested/run.log" not in selected_paths(manifest)
 
 
 def test_paths_that_match_no_files_are_warned_and_recorded(tmp_path, capsys):
@@ -700,7 +701,7 @@ def test_paths_that_match_no_files_are_warned_and_recorded(tmp_path, capsys):
 
     assert result == 0
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["src/service.py"]
+    assert selected_paths(manifest) == ["src/service.py"]
     assert manifest["selection"]["missing_paths"] == [
         str(project / "does-not-exist"),
         str(tmp_path / "outside"),
@@ -786,7 +787,7 @@ def test_excluded_folder_is_never_walked_or_read(tmp_path, monkeypatch):
         "src/App.kt",
     ]
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == [
+    assert selected_paths(manifest) == [
         ".gen_files/app_code_graph.json",
         ".gen_files/app_file_tree.txt",
         "modules.md",
@@ -825,7 +826,7 @@ def test_exclude_paths_mixes_pruned_and_name_matches(tmp_path, monkeypatch):
     assert skipped["excluded_path"] == 2
     assert "src/Notes.kt" in {item.rel_path.as_posix() for item in all_files}
     manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["modules.md", "src/App.kt"]
+    assert selected_paths(manifest) == ["modules.md", "src/App.kt"]
     assert manifest["selection"]["excluded_paths"][:2] == [
         "modules/beta",
         "modules/alpha/src/alpha.kt",
@@ -894,7 +895,7 @@ def test_paths_limits_the_scan_to_the_listed_paths(tmp_path, monkeypatch, absolu
     }
     expected = ["group/app/app.py", "group/app/src/main.py", "plain/notes.md"]
     assert sorted(path.relative_to(root).as_posix() for path in read) == expected
-    assert manifest["selected_files"] == expected
+    assert selected_paths(manifest) == expected
     assert manifest["selection"]["missing_paths"] == []
 
 
@@ -903,7 +904,7 @@ def test_scoped_paths_honour_force_ignored(tmp_path):
     manifest = _export_paths(
         root, tmp_path / "output", "--force-ignored", "--paths", "group/app/out", "./plain"
     )
-    assert manifest["selected_files"] == ["group/app/out/report.json", "plain/notes.md"]
+    assert selected_paths(manifest) == ["group/app/out/report.json", "plain/notes.md"]
 
 
 @pytest.mark.parametrize("pattern", ["out/", "out/*", "out/**"])
@@ -913,19 +914,19 @@ def test_force_ignored_leaves_unlisted_ignored_folders_out(tmp_path, pattern):
     (root / "group/app/.gitignore").write_text(pattern + "\n")
     normal = ["group/app/app.py", "group/app/src/main.py"]
     manifest = _export_paths(root, tmp_path / "a", "--force-ignored", "--paths", "group/app")
-    assert manifest["selected_files"] == normal
+    assert selected_paths(manifest) == normal
     both = ["group/app", "group/app/out"]
     manifest = _export_paths(root, tmp_path / "b", "--force-ignored", "--paths", *both)
-    assert manifest["selected_files"] == [normal[0], "group/app/out/report.json", normal[1]]
+    assert selected_paths(manifest) == [normal[0], "group/app/out/report.json", normal[1]]
     manifest = _export_paths(root, tmp_path / "c", "--paths", *both)
-    assert manifest["selected_files"] == normal
+    assert selected_paths(manifest) == normal
 
 
 def test_missing_name_never_widens_the_scan(tmp_path, monkeypatch, capsys):
     root = _mixed_workspace(tmp_path)
     walked, _read = _spy_scan(monkeypatch)
     manifest = _export_paths(root, tmp_path / "output", "--paths", "big.py", "plain")
-    assert manifest["selected_files"] == ["plain/notes.md"]
+    assert selected_paths(manifest) == ["plain/notes.md"]
     assert manifest["selection"]["missing_paths"] == ["big.py"]
     assert walked == [root, root / "plain"]
     assert "matched no files: big.py" in capsys.readouterr().out
@@ -939,7 +940,7 @@ def test_keywords_and_tree_stay_inside_the_listed_paths(tmp_path, monkeypatch):
     manifest = _export_paths(
         root, tmp_path / "a", "--keywords", "= 1", "--paths", "group/app"
     )
-    assert manifest["selected_files"] == ["group/app/app.py", "group/app/src/main.py"]
+    assert selected_paths(manifest) == ["group/app/app.py", "group/app/src/main.py"]
     args = build_parser().parse_args(
         [str(root), "--tree", "--paths", "plain", "--output-dir", str(tmp_path / "b")]
     )
@@ -952,7 +953,7 @@ def test_keywords_and_tree_stay_inside_the_listed_paths(tmp_path, monkeypatch):
 def test_dot_path_selects_the_whole_root(tmp_path):
     root = _mixed_workspace(tmp_path)
     manifest = _export_paths(root, tmp_path / "output", "--paths", ".")
-    assert len(manifest["selected_files"]) == 5
+    assert len(selected_paths(manifest)) == 5
 
 
 def test_paths_outside_the_root_are_named_without_a_scan(tmp_path, monkeypatch, capsys):

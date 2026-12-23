@@ -272,8 +272,8 @@ not reduce their size significantly.
 
 Use `--binary-policy include` to retain supported binary files in either transport, `skip` to omit them, or
 `compressed-only` to omit them from readable text bundles while retaining them with `--transport tar-gz`.
-BAIC never switches package type on its own. The manifest lists the files you selected, the files it packed
-and the files a binary policy left out, with their counts, so the AI can tell them apart.
+BAIC never switches package type on its own. The manifest lists each packed file once, with its size and SHA-256,
+and separately the files a binary policy left out, with their counts, so the AI can tell them apart.
 
 </details>
 

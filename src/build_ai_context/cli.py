@@ -599,7 +599,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     selection_metadata = {
                         "selection_mode": "keyword",
                         "selected_categories": [],
-                        "selected_paths": [f.rel_path.as_posix() for f in matched_files],
+                        "selected_paths": [],
                         "name_filters": matched_keywords,
                         "missing_paths": [],
                     }

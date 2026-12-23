@@ -155,7 +155,7 @@ If a file-local metadata error blocks whole-package extraction, an explicitly re
 # Replace only a prior reconstruction of the same package:
 #   python3 extract_ai_context.py --manifest '*_manifest_*.json' --output reconstructed-context --force
 """Validate and reconstruct build-ai-context manifest/bundle attachments."""
-import argparse, glob, hashlib, json, re, shutil, sys, tempfile
+import argparse, base64, glob, hashlib, json, re, shutil, sys, tempfile
 from pathlib import Path, PurePosixPath
 
 SEP = "=" * 60
@@ -236,6 +236,11 @@ def blocks(bundle, tree_path):
 
 def pick(parts, entry):
     raw = b"".join(parts)
+    if entry.get("encoding") == "base64":
+        data = base64.b64decode(b"".join(raw.split()), validate=True)
+        if len(data) != entry["size_bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            fail(f"{entry['path']}: decoded size or SHA-256 mismatch")
+        return data
     stripped = b"".join(x[:-2] if x.endswith(b"\r\n") else x[:-1] if x.endswith((b"\n", b"\r")) else x for x in parts)
     final = raw[:-2] if raw.endswith(b"\r\n") else raw[:-1] if raw.endswith((b"\n", b"\r")) else raw
     candidates = dict.fromkeys((stripped, raw, final))
@@ -283,7 +288,7 @@ def main():
         if indexes != found or indexes != list(range(1, count + 1)): fail(f"incomplete chunks for {name}")
         entry = entries[indexes[0]]; data = pick([chunks[name][i][1] for i in indexes], entry)
         if not entry.get("sha256") and len(data) != entry["size_bytes"]: fail(f"size mismatch for {name}")
-        if name in manifest["selected_files"] and not data: fail(f"empty selected file: {name}")
+        if entry["size_bytes"] and not data: fail(f"empty selected file: {name}")
         files[name] = data
     output = Path(args.output).resolve()
     if output.exists() and not args.force: fail(f"output exists; use --force to replace: {output}")
@@ -295,7 +300,7 @@ def main():
         stage.replace(output)
     finally:
         if stage.exists(): shutil.rmtree(stage)
-    report = {"status": "success", "manifest": manifest_path.name, "bundles": [x["bundle"] for x in manifest["bundles"]], "output": str(output), "selected_files": len(manifest["selected_files"]), "restored_entries": len(files), "sha256_checked": sum(bool(e[min(e)].get("sha256")) for e in expected.values()), "manifest_size_mismatches": sum(len(files[n]) != e[sorted(e)[0]]["size_bytes"] for n, e in expected.items()), "skipped_during_pack": skipped_during_pack}
+    report = {"status": "success", "manifest": manifest_path.name, "bundles": [x["bundle"] for x in manifest["bundles"]], "output": str(output), "selected_files": manifest["summary"]["selected_file_count"], "restored_entries": len(files), "sha256_checked": sum(bool(e[min(e)].get("sha256")) for e in expected.values()), "manifest_size_mismatches": sum(len(files[n]) != e[sorted(e)[0]]["size_bytes"] for n, e in expected.items()), "skipped_during_pack": skipped_during_pack}
     (output / "RECONSTRUCTION_REPORT.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

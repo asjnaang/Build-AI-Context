@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 
+from tests.manifest_paths import transported_paths
 from build_ai_context.models import SourceFile
 import build_ai_context.writing as writing
 
@@ -141,8 +142,8 @@ def test_split_transport_reassembles_single_file_larger_than_payload_limit(tmp_p
     )
 
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["schema_version"] == 5
-    assert manifest["transported_files"] == ["large.sqlite3"]
+    assert manifest["schema_version"] == 6
+    assert transported_paths(manifest) == ["large.sqlite3"]
     record = manifest["transport"]["reassembly"][0]
     members = {}
     for payload in manifest["transport"]["payloads"]:

@@ -249,16 +249,17 @@ fun writeGzipExport(
             "payload_size_bytes" to payload.size, "payload_sha256" to sha256(payload),
             "base64_body_size_bytes" to body.size, "base64_body_sha256" to sha256(body),
             "archive_name" to archiveName, "archive_size_bytes" to archive.size,
-            "archive_sha256" to sha256(archive), "entries" to files.map { it.relPath },
+            "archive_sha256" to sha256(archive),
         ))
         entries.addAll(files.map { source ->
-            linkedMapOf(
+            linkedMapOf<String, Any?>(
                 "path" to source.relPath, "category" to source.category,
-                "content_kind" to if (source.encoding == "text") "text" else "binary",
-                "source_format" to if (source.relPath.lowercase().endsWith(".gz")) "gzip" else null,
-                "transport_encoding" to "identity", "size_bytes" to source.sizeBytes,
-                "sha256" to source.sha256, "mode" to source.mode, "payload_part" to number,
-            )
+                "size_bytes" to source.sizeBytes, "sha256" to source.sha256,
+            ).apply {
+                if (source.encoding != "text") put("content_kind", "binary")
+                if (source.mode != 420) put("mode", source.mode)
+                if (split) put("payload_part", number)
+            }
         })
     }
     return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly)
@@ -317,8 +318,9 @@ fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path
             physical[name] = bytes
             part.add(name)
         }
-        val declared = record["entries"] as? List<*> ?: throw RestoreError("Missing payload entries")
-        if (declared.size != part.size || declared.map(::restorePath).toSet() != part) {
+        // Manifests before schema 6 also list each payload's paths.
+        val declared = record["entries"] as? List<*>
+        if (declared != null && (declared.size != part.size || declared.map(::restorePath).toSet() != part)) {
             throw RestoreError("Payload path-set mismatch")
         }
     }

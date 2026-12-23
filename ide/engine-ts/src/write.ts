@@ -18,6 +18,26 @@ import { assertTransport, promptContentForTransport, promptOutputName, setPrompt
 import { pathMatchesAnyPattern } from "./scan.ts";
 import { EngineCanceled, type Catalog, type ExportOptions, type ExportResult, type Selection } from "./types.ts";
 
+const MANIFEST_SCHEMA_VERSION = 6;
+
+/** Readable JSON with each flat record of a list on one line, byte-identical to the CLI's. */
+function manifestJson(value: unknown, indent = "", inList = false): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const isList = Array.isArray(value);
+  const items: Array<[string, unknown]> = isList
+    ? value.map((item) => ["", item])
+    : Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .map(([key, item]) => [`${JSON.stringify(key)}: `, item]);
+  if (!items.length) return isList ? "[]" : "{}";
+  if (!isList && inList && items.every(([, item]) => item === null || typeof item !== "object")) {
+    return JSON.stringify(value);
+  }
+  const inner = `${indent}  `;
+  const body = items.map(([key, item]) => `${inner}${key}${manifestJson(item, inner, isList)}`).join(",\n");
+  return `${isList ? "[" : "{"}\n${body}\n${indent}${isList ? "]" : "}"}`;
+}
+
 export { setPromptDir };
 export function setPromptPath(path: string): void {
   setPromptDir(path.endsWith(".md") ? dirname(path) : path);
@@ -93,13 +113,13 @@ export async function exportCatalog(
     warnings.push(...binarySizeWarnings(transportFiles, transport));
     const manifest: Record<string, unknown> = {
       tool: "build-ai-context",
+      schema_version: MANIFEST_SCHEMA_VERSION,
       created_at_utc: new Date().toISOString(),
       project_root: basename(root),
       max_lines_per_bundle: maxLines,
       max_file_lines: maxFileLines,
       bundle_count: 0,
       skip_secret_like_files: !includeSecretFiles,
-      schema_version: gzip.reassembly.length ? 5 : options.split ? 4 : 3,
       selection: {
         selection_mode: selection.metadata.selectionMode,
         selected_categories: selection.metadata.selectedCategories,
@@ -109,8 +129,6 @@ export async function exportCatalog(
         excluded_paths: selection.metadata.excludedPaths ?? [],
         excluded_formats: selection.metadata.excludedFormats ?? [],
       },
-      selected_files: effective.files.map((f) => f.relPath),
-      transported_files: gzip.logicalPaths,
       transport_policy: { transport, binary_policy: binaryPolicy, omitted_files: plan.omittedFiles },
       filetree: filetreeName,
       summary: {
@@ -136,12 +154,12 @@ export async function exportCatalog(
         payloads: gzip.payloadRecords,
         deterministic: true,
         reassembly: gzip.reassembly,
-        ...(options.split ? {} : Object.fromEntries(Object.entries(gzip.payloadRecords[0] ?? {}).filter(([key]) => !["part", "part_count", "entries"].includes(key)))),
+        ...(options.split ? {} : Object.fromEntries(Object.entries(gzip.payloadRecords[0] ?? {}).filter(([key]) => !["part", "part_count"].includes(key)))),
       },
     };
     const manifestName = `${folderName}_manifest_${timestamp}.json`;
     const manifestPath = join(outDir, manifestName);
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+    writeFileSync(manifestPath, manifestJson(manifest) + "\n", "utf8");
     throwIfCanceled(options.isCanceled);
     if (options.updateGitignore) updateGitignore(root, filetreeName);
     return {
@@ -173,6 +191,7 @@ export async function exportCatalog(
   const sourceLookup = new Map(transportFiles.map((s) => [s.relPath, s]));
   const manifest: Record<string, unknown> = {
     tool: "build-ai-context",
+    schema_version: MANIFEST_SCHEMA_VERSION,
     created_at_utc: new Date().toISOString(),
     project_root: basename(root),
     max_lines_per_bundle: maxLines,
@@ -188,8 +207,6 @@ export async function exportCatalog(
       excluded_paths: selection.metadata.excludedPaths ?? [],
       excluded_formats: selection.metadata.excludedFormats ?? [],
     },
-    selected_files: effective.files.map((f) => f.relPath),
-    transported_files: transportFiles.map((f) => f.relPath),
     transport_policy: { transport, binary_policy: binaryPolicy, omitted_files: plan.omittedFiles },
     filetree: filetreeName,
     summary: {
@@ -279,7 +296,7 @@ export async function exportCatalog(
 
   const manifestName = `${folderName}_manifest_${timestamp}.json`;
   const manifestPath = join(outDir, manifestName);
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+  writeFileSync(manifestPath, manifestJson(manifest), "utf8");
 
   let overviewPath: string | undefined;
   if (options.projectOverview) {

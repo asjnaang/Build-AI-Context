@@ -32,10 +32,9 @@ reversible, well-evidenced work. Never expose private chain-of-thought; provide 
 When the manifest reports `transport.split: true`, expect every file listed in
 `transport.payloads`, ordered by its numeric `part`. Each payload is an independent
 `BAIC-ENCODED-CONTEXT-V1` tar+gzip+base64 document. Validate and reconstruct every part
-using that part's payload, Base64-body, archive sizes, SHA-256 values, and `entries` path
-list. Extract each part into the same staged package only after checking that no normalized
-path appears in more than one part. The union of all part entries must equal
-`archive_entries`; do not concatenate Base64 bodies or gzip bytes. A missing, reordered,
+using that part's payload, Base64-body, archive sizes, and SHA-256 values. Extract each part into the same staged package only after checking that no normalized
+path appears in more than one part. Together the parts must hold exactly the
+paths in `archive_entries`, whose `payload_part` names each file's part; do not concatenate Base64 bodies or gzip bytes. A missing, reordered,
 duplicate, oversized, or invalid part fails the complete package.
 
 
@@ -101,7 +100,7 @@ def decode_payload(manifest_path, record, expected):
             if len(data) != entry["size_bytes"] or digest(data) != entry["sha256"]:
                 fail(f"entry size or SHA-256 mismatch: {name}")
             files[name] = data
-    if set(files) != set(record["entries"]):
+    if "entries" in record and set(files) != set(record["entries"]):
         fail(f"payload path-set mismatch: {payload.name}")
     return files, archive_bytes
 

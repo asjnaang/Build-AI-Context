@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pathspec
 
+from tests.manifest_paths import selected_paths, transported_paths
 from build_ai_context import __version__
 from build_ai_context.exporter import CodeExporter
 from build_ai_context.models import ExportConfig, FileChunk, SourceFile
@@ -570,8 +571,8 @@ def test_manifest_distinguishes_selected_transported_and_policy_omissions(tmp_pa
     )
 
     manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["main.py", "report.pdf"]
-    assert manifest["transported_files"] == ["main.py"]
+    assert selected_paths(manifest) == ["main.py", "report.pdf"]
+    assert transported_paths(manifest) == ["main.py"]
     assert manifest["summary"]["selected_file_count"] == 2
     assert manifest["summary"]["transported_file_count"] == 1
     assert manifest["summary"]["policy_omitted_count"] == 1
@@ -597,8 +598,8 @@ def test_tar_gz_manifest_preserves_selected_and_transported_distinction(tmp_path
     )
 
     manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
-    assert manifest["selected_files"] == ["main.py", "report.pdf"]
-    assert manifest["transported_files"] == ["main.py"]
+    assert selected_paths(manifest) == ["main.py", "report.pdf"]
+    assert transported_paths(manifest) == ["main.py"]
     assert manifest["summary"]["selected_file_count"] == 2
     assert manifest["summary"]["transported_file_count"] == 1
     assert manifest["summary"]["policy_omitted_count"] == 1
@@ -753,7 +754,7 @@ def test_tar_gz_split_creates_bounded_independent_payloads(tmp_path):
     )
 
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["schema_version"] == 5
+    assert manifest["schema_version"] == 6
     assert manifest["transport"]["split"] is True
     assert manifest["payload_count"] == len(manifest["transport"]["payloads"])
     members = {}
@@ -830,3 +831,84 @@ def test_force_restore_keeps_destination_when_staging_fails(tmp_path, monkeypatc
     with pytest.raises(OSError, match="simulated staging failure"):
         restore_export(archive, destination, force=True)
     assert marker.read_text() == "previous files"
+
+
+@pytest.mark.parametrize("extra", [[], ["--split"], ["--transport", "text"]])
+def test_manifest_names_each_file_once(tmp_path, extra):
+    """A path is written once, on one line, whatever the package type."""
+    from build_ai_context.cli import build_parser, run_exporter
+
+    project = tmp_path / "project"
+    project.mkdir()
+    for index in range(5):
+        (project / f"module_{index}.py").write_text(f"value = {index}\n")
+    output = tmp_path / "export"
+    args = build_parser().parse_args(
+        [str(project), "--non-interactive", "--keywords", "value", *extra, "--output-dir", str(output)]
+    )
+    assert run_exporter(args, CodeExporter())[0] == 0
+
+    text = next(output.glob("*_manifest_*.json")).read_text()
+    lines = [line for line in text.splitlines() if "module_3.py" in line]
+    assert len(lines) == 1 and text.count("module_3.py") == 1
+    assert json.loads(lines[0].rstrip(","))["path"] == "module_3.py"
+    assert transported_paths(json.loads(text)) == [f"module_{index}.py" for index in range(5)]
+
+
+def test_restore_accepts_manifests_that_list_payload_paths(tmp_path):
+    """Exports made before schema 6 stay restorable, and their path list is still checked."""
+    from build_ai_context.cli import build_parser, run_exporter
+    from build_ai_context.restore import RestoreError, restore_export
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("value = 1\n")
+    output = tmp_path / "export"
+    args = build_parser().parse_args([str(project), "--all", "--output-dir", str(output)])
+    assert run_exporter(args, CodeExporter())[0] == 0
+    path = next(output.glob("*_manifest_*.json"))
+    manifest = json.loads(path.read_text())
+    record = manifest["transport"]["payloads"][0]
+
+    record["entries"] = ["main.py"]
+    path.write_text(json.dumps(manifest))
+    assert restore_export(output, tmp_path / "restored")[1] == 1
+
+    record["entries"] = ["other.py"]
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(RestoreError, match="path-set mismatch"):
+        restore_export(output, tmp_path / "rejected")
+
+
+@pytest.mark.parametrize("transport", ["tar-gz", "text"])
+def test_prompt_extractor_rebuilds_text_and_binary_files(tmp_path, transport):
+    """The script an AI copies out of baic_prompt.md rebuilds the export byte for byte."""
+    import re
+    import subprocess
+    import sys
+
+    from build_ai_context.cli import build_parser, run_exporter
+
+    project = tmp_path / "project"
+    project.mkdir()
+    sources = {"main.py": b"value = 1\n", "report.pdf": b"%PDF-1.4\n" + bytes(range(256)) * 40}
+    for name, data in sources.items():
+        (project / name).write_bytes(data)
+    output = tmp_path / "export"
+    args = build_parser().parse_args(
+        [str(project), "--all", "--transport", transport, "--output-dir", str(output)]
+    )
+    assert run_exporter(args, CodeExporter())[0] == 0
+    blocks = re.findall(r"```python\n(.*?)```", (output / "baic_prompt.md").read_text(), re.S)
+    script = tmp_path / "extract.py"
+    script.write_text(max(blocks, key=len))
+    manifest = next(output.glob("*_manifest_*.json"))
+    rebuilt = tmp_path / "rebuilt"
+
+    done = subprocess.run(
+        [sys.executable, str(script), "--manifest", str(manifest), "--output", str(rebuilt)],
+        capture_output=True, text=True, cwd=output,
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert {name: (rebuilt / name).read_bytes() for name in sources} == sources
