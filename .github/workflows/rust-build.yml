@@ -61,6 +61,16 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then home=$(cygpath -w "$HOME"); work=$(cygpath -w "$GITHUB_WORKSPACE")
           else home=$HOME; work=$GITHUB_WORKSPACE; fi
           echo "RUSTFLAGS=--remap-path-prefix=$home=~ --remap-path-prefix=$work=/src" >> "$GITHUB_ENV"
+          # The C parser (tree-sitter) embeds source paths in assertions; map them the same way.
+          if [ "$RUNNER_OS" != Windows ]; then
+            echo "CFLAGS=-ffile-prefix-map=$home=~ -ffile-prefix-map=$work=/src" >> "$GITHUB_ENV"
+          fi
+      - name: C compiler for musl
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get install -y -qq musl-tools
+          target=${{ matrix.target }}
+          echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
       - name: Binary
         run: |
           cargo build --release --locked -p baic --target ${{ matrix.target }}

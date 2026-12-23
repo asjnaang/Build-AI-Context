@@ -37,18 +37,19 @@ jobs:
           cargo test --workspace --locked
       - name: Plugin engine layout
         run: BAIC_ENGINE=target/debug/baic python3 -m unittest tests.test_engine_layout -v
-      - name: Scan and selection match the Python CLI (parity harness, catalog only)
+      - name: Scan, selection, filetree and graph match the Python CLI (parity harness)
         run: |
           python3 -m venv /tmp/oracle
           /tmp/oracle/bin/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --catalog
+          python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --only tree graph-txt graph-json
       - name: Generated protocol types are current
         run: |
           cargo install typeshare-cli --version 1.13.4 --locked
           ide/protocol/generate.sh
           git diff --exit-code -- ide/protocol/generated
 
-  # Item 3 risk R3: Windows separators, drive letters and file modes, against the Python CLI on Windows.
+  # Item 3 risk R3 and item 4 on Windows: the Rust core against the Python CLI there.
   rust-core-windows:
     runs-on: windows-latest
     defaults:
@@ -65,12 +66,13 @@ jobs:
         run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
       - name: Rust tests
         run: cargo test --workspace --locked
-      - name: Scan and selection match the Python CLI (parity harness, catalog only)
+      - name: Scan, selection, filetree and graph match the Python CLI (parity harness)
         run: |
           python -m venv oracle
           oracle/Scripts/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           cargo build -q -p baic --locked
           python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe --catalog
+          python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe --only tree graph-txt graph-json
 
   policy-and-engine:
     runs-on: ubuntu-latest
