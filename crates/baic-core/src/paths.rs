@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn resolve_handles_missing_parts_and_parents() {
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let root = resolve(dir.path());
         std::fs::create_dir(root.join("a")).unwrap();
         assert_eq!(
             resolve(&root.join("a/../missing/x")),
