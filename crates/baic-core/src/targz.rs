@@ -17,7 +17,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 fn stn(text: &[u8], length: usize, out: &mut Vec<u8>) {
     let cut = &text[..text.len().min(length)];
     out.extend_from_slice(cut);
-    out.extend(std::iter::repeat_n(0u8, length - cut.len()));
+    out.extend(std::iter::repeat(0u8).take(length - cut.len()));
 }
 
 /// `itn` for values that fit: zero-padded octal and a NUL.
@@ -53,7 +53,7 @@ fn header_block(name: &[u8], mode: u32, size: u64, typeflag: u8) -> Vec<u8> {
 fn pad(data: &mut Vec<u8>) {
     let remainder = data.len() % BLOCK;
     if remainder > 0 {
-        data.extend(std::iter::repeat_n(0u8, BLOCK - remainder));
+        data.extend(std::iter::repeat(0u8).take(BLOCK - remainder));
     }
 }
 
@@ -84,7 +84,12 @@ pub fn member_header(path: &str, mode: u32, size: u64) -> Vec<u8> {
             }
             records.extend_from_slice(format!("{p} {keyword}={value}\n").as_bytes());
         }
-        out.extend(header_block(b"././@PaxHeader", 0, records.len() as u64, b'x'));
+        out.extend(header_block(
+            b"././@PaxHeader",
+            0,
+            records.len() as u64,
+            b'x',
+        ));
         pad(&mut records);
         out.extend(records);
     }
@@ -111,10 +116,10 @@ pub fn archive_tar(members: &[(String, u32, &[u8])]) -> Vec<u8> {
     for (path, mode, data) in members {
         out.extend(member_bytes(path, *mode, data));
     }
-    out.extend(std::iter::repeat_n(0u8, BLOCK * 2));
+    out.extend(std::iter::repeat(0u8).take(BLOCK * 2));
     let remainder = out.len() % RECORD;
     if remainder > 0 {
-        out.extend(std::iter::repeat_n(0u8, RECORD - remainder));
+        out.extend(std::iter::repeat(0u8).take(RECORD - remainder));
     }
     out
 }
@@ -204,7 +209,9 @@ pub fn read_archive(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             b'x' => {
                 let text = String::from_utf8_lossy(data);
                 for record in text.split('\n').filter(|r| !r.is_empty()) {
-                    let Some((_, kv)) = record.split_once(' ') else { continue };
+                    let Some((_, kv)) = record.split_once(' ') else {
+                        continue;
+                    };
                     match kv.split_once('=') {
                         Some(("path", value)) => pax_path = Some(value.to_string()),
                         Some(("size", value)) => pax_size = value.parse().ok(),
@@ -214,7 +221,11 @@ pub fn read_archive(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             }
             b'0' | 0 => {
                 let name = pax_path.take().unwrap_or_else(|| {
-                    let raw: Vec<u8> = header[..100].iter().take_while(|&&b| b != 0).copied().collect();
+                    let raw: Vec<u8> = header[..100]
+                        .iter()
+                        .take_while(|&&b| b != 0)
+                        .copied()
+                        .collect();
                     String::from_utf8_lossy(&raw).into_owned()
                 });
                 members.push((name, data.to_vec()));

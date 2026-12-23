@@ -325,8 +325,8 @@ both marketplaces are the rollback.
 | 3 | R12 exclude-paths prune behaves as on `fix/exclude-paths-scan-prune` | `exclude-dir`, `forced-in-excluded` and `bare-exclude` (an existing folder, a bare name, a missing path) are zero diff, including `skipped.excluded_path` and `excluded_paths` |
 | 3 | D13 session: toggled file survives a search change; large files start unchecked; export uses the checked set | `crates/baic-core/src/session.rs` tests and `crates/baic/tests/serve.rs`: large files start unchecked, a toggle survives search and format changes, filters compose and report missing paths, a rejected filter keeps the previous state; `checked_files` is what item 5 exports. Speed (D12): the catalog of /tmp/mainapp (12,740 files) takes 0.46 s in Rust and 6.2 s in Python |
 | 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | `tests/parity/run.py --only tree graph-txt graph-json`: byte-identical filetree and graph (txt and JSON) on the fixtures, the generated `patterns` and `--large` workspaces (filetree and graph split into parts within 19.5 to 19.7 MB) and three real repositories; CI runs it against Python on Linux and Windows. Edge `pep695.py`, `syntax_error.py`, `bom.py` and `graph_cases.py` (nested classes, decorators, async, a `def` under `try:` in a class and under `if` at module level) match the oracle. Graph of /tmp/mainapp: 0.9 s in Rust, 9.9 s in Python |
-| 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | TODO |
-| 5 | R11 killed mid-export leaves no complete-looking output | TODO |
+| 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | `tests/parity/run.py` (all 126 cases, `--large` and three real repositories) against Python 1.4.0: text bundles, manifest, prompt and overview byte-identical; tar-gz archives byte-identical to Python's (same `archive_sha256`), so `--split` parts fall at the same points under the 19_900_000 cap; each CLI restores its own payload with `--restore` to the same files. A single payload over 19.7 MB splits automatically as in 1.4.0 (55.9 MB on the large workspace). CI runs the full harness against Python on Linux and Windows |
+| 5 | R11 killed mid-export leaves no complete-looking output | Every output file is written to a `.partial` name and renamed into place, and the manifest is written last, so an unfinished export has no manifest and `--restore` refuses it. Killing a `--split` export of the large workspace at 0.3 to 7 s left either a folder with no manifest or a complete export |
 | 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | TODO |
 | 7 | R7 every VS Code output change versus the old TS port is listed | TODO |
 | 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | TODO |
@@ -345,7 +345,7 @@ on the code before the item.
 - [ ] 2c Plugin-layout smoke
 - [x] 3 Rust core: scan and selection (`Port scan and selection to the Rust core`, `Hold the panel selection in a Rust core session`)
 - [x] 4 Rust core: filetree, graph, parts (`Write the filetree from the Rust core`, `Build the code graph in the Rust core`)
-- [ ] 5 Rust core: export writers
+- [x] 5 Rust core: export writers (`Write text exports from the Rust core`, `Write tar-gz, split and restore from the Rust core`, `Finish the Rust export writers`)
 - [ ] 6 Rust CLI surface and PyPI packaging
 - [ ] 7 VS Code on `baic serve`
 - [ ] 8 JetBrains on `baic serve`
@@ -374,19 +374,5 @@ on the code before the item.
 ## Left for later
 - Optional tree-sitter graph engine for non-Python languages (D6).
 - Homebrew formula and a standalone install script.
-- R13 lands in Python first on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer must match it in item 5.
-
-## Handoff
-- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a, 2b, 3 and 4 are done. 2c waits only on the macOS
-  arm64 smoke job, which needs a GitHub macOS runner.
-- Item 5 (Dec 23, stopped at the daily limit): text exports, --redact, --force-bundle, --project-overview, --task,
-  tar-gz payloads (archives byte-identical to Python), --split packing and --restore are written in the Rust core
-  (`chunking.rs`, `redact.rs`, `writer.rs`, `targz.rs`, `packing.rs`, `restore.rs`). Text cases match Python on all
-  fixtures and real repos; all-gz, split, keywords-gz and force-formats match on the fixtures. Not yet run: tar-gz and
-  --split on the large workspace and real repos, CI for the new zlib build, fmt/clippy on the last commit.
-- Next: run `tests/parity/run.py --only all-gz split --large`, then fmt/clippy/tests, add tar-gz and split cases to the
-  CI harness steps, fill the item 5 rows and tick 5. Then port the automatic split from `fix/gzip-auto-split` once
-  it merges, then item 6.
-- Add commits on top; don't rewrite the pushed history of this PR branch. `docs/HANDOFF.md` stays uncommitted.
-- `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
-- Ask Evan about the Apple Developer and Windows signing accounts before item 9.
+- R13 lands in Python on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer already matches it (item 5). Once 1.4.0
+  is on `main`, the CI oracle is 1.4.0 too.

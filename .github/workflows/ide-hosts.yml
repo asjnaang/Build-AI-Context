@@ -42,7 +42,7 @@ jobs:
           python3 -m venv /tmp/oracle
           /tmp/oracle/bin/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --catalog
-          python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --only tree graph-txt graph-json
+          python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic
       - name: Generated protocol types are current
         run: |
           cargo install typeshare-cli --version 1.13.4 --locked
@@ -72,7 +72,7 @@ jobs:
           oracle/Scripts/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           cargo build -q -p baic --locked
           python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe --catalog
-          python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe --only tree graph-txt graph-json
+          python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe
 
   policy-and-engine:
     runs-on: ubuntu-latest

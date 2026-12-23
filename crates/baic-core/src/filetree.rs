@@ -110,7 +110,7 @@ pub fn update_gitignore(root: &Path) -> std::io::Result<()> {
     }
     let updated = lines.join("\n") + "\n";
     if updated != normalized {
-        std::fs::write(&path, updated)?;
+        crate::writer::write_atomic(&path, updated)?;
     }
     Ok(())
 }

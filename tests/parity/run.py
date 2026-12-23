@@ -182,7 +182,7 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
         code, log = run_cli(binary, project, args, out)
         texts, problems = collect(out, project, binary, scratch / side)
         results[side] = (code, normalize(log, project), texts, problems)
-    (o_code, _, o_texts, o_probs), (c_code, _, c_texts, c_probs) = results["oracle"], results["candidate"]
+    (o_code, o_log, o_texts, o_probs), (c_code, c_log, c_texts, c_probs) = results["oracle"], results["candidate"]
     # An invariant broken by both sides is a known oracle issue: report it, but only a candidate-only
     # break fails the case, because parity is the contract.
     stable = lambda p: STAMP.sub("TIMESTAMP", p)
@@ -200,7 +200,10 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
             line = next((i for i, (a, b) in enumerate(zip(o_lines, c_lines)) if a != b), min(len(o_lines), len(c_lines)))
             show = lambda lines: (lines[line][:120] if line < len(lines) else "<end>")
             diffs.append(f"{name}: line {line + 1}: {show(o_lines)!r} vs {show(c_lines)!r}")
-    if not o_texts:
+    last = lambda log: (log.strip().splitlines() or [""])[-1]
+    if not o_texts and not c_texts and last(o_log) == last(c_log) and "Nothing was exported" in last(o_log):
+        pass  # both found nothing to export, e.g. Windows-style separators on another platform
+    elif not o_texts:
         diffs.append("oracle wrote nothing")
     return diffs
 

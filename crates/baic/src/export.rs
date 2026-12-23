@@ -413,7 +413,10 @@ pub fn run(argv: &[String]) -> ExitCode {
             args.restore_force,
         ) {
             Ok((destination, count)) => {
-                println!("Restore complete: {count} file(s) written to {}", destination.display());
+                println!(
+                    "Restore complete: {count} file(s) written to {}",
+                    destination.display()
+                );
                 ExitCode::SUCCESS
             }
             Err(message) => {
@@ -662,7 +665,14 @@ fn run_export(args: &ExportArgs) -> Result<ExitCode, String> {
         omitted: &omitted,
     };
     let manifest_path = if args.transport == "tar-gz" {
-        writer::write_targz_export(&ctx, args.split)?
+        let (path, auto_parts) = writer::write_targz_export_inner(&ctx, args.split)?;
+        if let Some(parts) = auto_parts {
+            println!(
+                "The payload was over {} bytes, so it was written as {parts} parts, as with --split.",
+                group_thousands(baic_core::sizecap::MAX_OUTPUT_BYTES)
+            );
+        }
+        path
     } else {
         writer::write_text_export(&ctx, &bundles, args.redact).map_err(|e| e.to_string())?
     };
@@ -689,4 +699,16 @@ fn run_export(args: &ExportArgs) -> Result<ExitCode, String> {
     println!("Output directory : {}", output_dir.display());
     println!("Manifest         : {}", manifest_path.display());
     Ok(ExitCode::SUCCESS)
+}
+
+fn group_thousands(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }

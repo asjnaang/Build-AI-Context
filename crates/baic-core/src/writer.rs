@@ -186,7 +186,7 @@ pub fn write_text_export(
     std::fs::create_dir_all(ctx.output_dir)?;
     let folder = folder_name(ctx.root);
     let mut manifest = base_manifest(ctx, bundles.len());
-    std::fs::write(
+    write_atomic(
         ctx.output_dir.join(PROMPT_OUTPUT_NAME),
         prompt_content(ctx.transport, ctx.task),
     )?;
@@ -257,14 +257,14 @@ pub fn write_text_export(
             entry.insert("bundle_line_count".into(), json!(count));
             files.push(Value::Object(entry));
         }
-        std::fs::write(ctx.output_dir.join(&name), text_out)?;
+        write_atomic(ctx.output_dir.join(&name), text_out)?;
         bundle_records.push(json!({"bundle": name, "files": files}));
     }
     manifest.insert("bundles".into(), Value::Array(bundle_records));
     let manifest_path = ctx
         .output_dir
         .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
-    std::fs::write(
+    write_atomic(
         &manifest_path,
         pyjson::dumps_unicode(&Value::Object(manifest), Some(2)),
     )?;
@@ -445,7 +445,7 @@ pub fn write_project_overview(
     lines.push("END OF PROJECT OVERVIEW".into());
     lines.push(rule);
     let path = output_dir.join("PROJECT_OVERVIEW.txt");
-    std::fs::write(&path, lines.join("\n"))?;
+    write_atomic(&path, lines.join("\n"))?;
     Ok(path)
 }
 
@@ -464,12 +464,21 @@ struct Physical {
 
 /// tar-gz transport: payload text files (one, or several with `--split`), the prompt and the manifest.
 pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, String> {
+    write_targz_export_inner(ctx, split).map(|(path, _)| path)
+}
+
+/// Like [`write_targz_export`], also saying how many parts an automatic split wrote: without `--split`, a
+/// payload that would pass `MAX_OUTPUT_BYTES` is written as `--split` parts instead (CLI 1.4.0).
+pub fn write_targz_export_inner(
+    ctx: &ExportContext,
+    mut split: bool,
+) -> Result<(PathBuf, Option<usize>), String> {
     use crate::targz;
     let io = |e: std::io::Error| e.to_string();
     std::fs::create_dir_all(ctx.output_dir).map_err(io)?;
     let folder = folder_name(ctx.root);
     let mut manifest = base_manifest(ctx, 0);
-    std::fs::write(
+    write_atomic(
         ctx.output_dir.join(PROMPT_OUTPUT_NAME),
         prompt_content(ctx.transport, ctx.task),
     )
@@ -488,6 +497,26 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
             }
         }
     };
+    let mut auto_split = false;
+    let mut single_archive: Option<Vec<u8>> = None;
+    if !split {
+        let mut members = Vec::new();
+        for f in &logical {
+            members.push((f.rel_path.clone(), f.mode, bytes_of(f)?));
+        }
+        let borrowed: Vec<(String, u32, &[u8])> = members
+            .iter()
+            .map(|(p, m, d)| (p.clone(), *m, d.as_slice()))
+            .collect();
+        let archive = targz::gzip(&targz::archive_tar(&borrowed), GZIP_LEVEL);
+        let name = format!("{folder}_context_{}.tar.gz", ctx.timestamp);
+        if targz::payload_bytes(&name, &archive).0.len() > crate::sizecap::MAX_OUTPUT_BYTES {
+            split = true;
+            auto_split = true;
+        } else {
+            single_archive = Some(archive);
+        }
+    }
     let mut physical: Vec<Physical> = Vec::new();
     let mut reassembly: Vec<Value> = Vec::new();
     let mut owner: std::collections::HashMap<String, String> = Default::default();
@@ -495,7 +524,9 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
     for f in &logical {
         let data = bytes_of(f)?;
         let max_member = if split {
-            (cap * 3 / 8).saturating_sub((128 * 1024).min(cap / 8)).max(1)
+            (cap * 3 / 8)
+                .saturating_sub((128 * 1024).min(cap / 8))
+                .max(1)
         } else {
             usize::MAX
         };
@@ -539,7 +570,12 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
         let probe = format!("{folder}_context_part_001_of_999_{}.tar.gz", ctx.timestamp);
         let compressed: Vec<Vec<u8>> = physical
             .iter()
-            .map(|p| targz::gzip(&targz::member_bytes(&p.path, p.mode, &p.data), SPLIT_GZIP_LEVEL))
+            .map(|p| {
+                targz::gzip(
+                    &targz::member_bytes(&p.path, p.mode, &p.data),
+                    SPLIT_GZIP_LEVEL,
+                )
+            })
             .collect();
         let end_blocks = targz::gzip(&[0u8; 1024], GZIP_LEVEL);
         let payload_size = |archive: usize| -> usize {
@@ -553,7 +589,7 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
         };
         let (mut low, mut high) = (0usize, cap);
         while low < high {
-            let middle = (low + high + 1) / 2;
+            let middle = (low + high).div_ceil(2);
             if payload_size(middle) <= cap {
                 low = middle;
             } else {
@@ -599,11 +635,11 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
             .iter()
             .map(|p| (p.path.clone(), p.mode, p.data.as_slice()))
             .collect();
-        let tar = targz::archive_tar(&members);
-        (
-            vec![(0..physical.len()).collect()],
-            vec![targz::gzip(&tar, GZIP_LEVEL)],
-        )
+        let archive = match single_archive.take() {
+            Some(archive) => archive,
+            None => targz::gzip(&targz::archive_tar(&members), GZIP_LEVEL),
+        };
+        (vec![(0..physical.len()).collect()], vec![archive])
     };
     let part_count = groups.len();
     let mut records = Vec::new();
@@ -619,9 +655,11 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
         let payload_name = format!("{folder}_payload{suffix}_{}.txt", ctx.timestamp);
         let (payload, body) = targz::payload_bytes(&archive_name, archive);
         if split && payload.len() > cap {
-            return Err(format!("Generated payload exceeds split limit: {payload_name}"));
+            return Err(format!(
+                "Generated payload exceeds split limit: {payload_name}"
+            ));
         }
-        std::fs::write(ctx.output_dir.join(&payload_name), &payload).map_err(io)?;
+        write_atomic(ctx.output_dir.join(&payload_name), &payload).map_err(io)?;
         for &m in members {
             part_of.insert(m, part);
         }
@@ -638,7 +676,10 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
         record.insert("archive_sha256".into(), json!(targz::sha256_hex(archive)));
         record.insert(
             "entries".into(),
-            json!(members.iter().map(|&m| physical[m].path.clone()).collect::<Vec<_>>()),
+            json!(members
+                .iter()
+                .map(|&m| physical[m].path.clone())
+                .collect::<Vec<_>>()),
         );
         records.push(Value::Object(record));
     }
@@ -651,10 +692,17 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
             entry.insert("category".into(), json!(p.category));
             entry.insert(
                 "content_kind".into(),
-                json!(if p.encoding != "text" { "binary" } else { "text" }),
+                json!(if p.encoding != "text" {
+                    "binary"
+                } else {
+                    "text"
+                }),
             );
             let gz = crate::paths::suffix(crate::paths::name(&p.path)).to_lowercase() == ".gz";
-            entry.insert("source_format".into(), if gz { json!("gzip") } else { Value::Null });
+            entry.insert(
+                "source_format".into(),
+                if gz { json!("gzip") } else { Value::Null },
+            );
             entry.insert("transport_encoding".into(), json!("identity"));
             entry.insert("size_bytes".into(), json!(p.data.len()));
             entry.insert("sha256".into(), json!(p.sha256));
@@ -670,6 +718,12 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
     transport.insert("payloads".into(), Value::Array(records.clone()));
     transport.insert("deterministic".into(), json!(true));
     transport.insert("reassembly".into(), Value::Array(reassembly.clone()));
+    if auto_split {
+        transport.insert(
+            "auto_split".into(),
+            json!({"reason": "single payload over the output cap", "max_output_bytes": crate::sizecap::MAX_OUTPUT_BYTES}),
+        );
+    }
     if !split {
         if let Value::Object(first) = &records[0] {
             for (key, value) in first {
@@ -689,7 +743,10 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
     manifest.insert("schema_version".into(), json!(schema));
     manifest.insert(
         "transported_files".into(),
-        json!(logical.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>()),
+        json!(logical
+            .iter()
+            .map(|f| f.rel_path.clone())
+            .collect::<Vec<_>>()),
     );
     if let Some(Value::Object(summary)) = manifest.get_mut("summary") {
         summary.insert("transported_file_count".into(), json!(entries.len()));
@@ -706,10 +763,36 @@ pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, S
     let path = ctx
         .output_dir
         .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
-    std::fs::write(
+    write_atomic(
         &path,
         pyjson::dumps_unicode(&Value::Object(manifest), Some(2)) + "\n",
     )
     .map_err(io)?;
-    Ok(path)
+    Ok((path, auto_split.then_some(part_count)))
+}
+
+/// Write through a `.partial` sibling and rename it into place, so an export killed part way leaves no file
+/// that looks complete. The manifest is written last, so a folder without one is an unfinished export.
+pub fn write_atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    std::fs::write(&partial, data)?;
+    std::fs::rename(&partial, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&partial);
+    })
+}
+
+#[cfg(test)]
+mod atomic_tests {
+    #[test]
+    fn write_atomic_leaves_only_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("out.txt");
+        super::write_atomic(&target, b"one").unwrap();
+        super::write_atomic(&target, b"two").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }

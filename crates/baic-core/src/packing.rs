@@ -66,7 +66,14 @@ fn repack_window(groups: &[Vec<Item>], sizes: &[usize], capacity: usize) -> Opti
         false
     }
 
-    if place(0, &sources, &mut targets, &mut remaining, &mut nodes, capacity) {
+    if place(
+        0,
+        &sources,
+        &mut targets,
+        &mut remaining,
+        &mut nodes,
+        capacity,
+    ) {
         return Some(targets.into_iter().filter(|g| !g.is_empty()).collect());
     }
     if target_count != 2 {
@@ -151,7 +158,7 @@ pub fn pack(items: &[Item], budget: usize) -> Vec<Vec<Item>> {
         for (index, &size) in sizes.iter().enumerate() {
             if size + item.weight <= budget {
                 let remaining = budget - size - item.weight;
-                if best.is_none_or(|(_, r)| remaining < r) {
+                if best.map_or(true, |(_, r)| remaining < r) {
                     best = Some((index, remaining));
                 }
             }
@@ -174,13 +181,17 @@ pub fn pack(items: &[Item], budget: usize) -> Vec<Vec<Item>> {
             let mut by_size: Vec<usize> = (0..groups.len()).collect();
             by_size.sort_by_key(|&i| sizes[i]);
             let selected: Vec<usize> = by_size[..window].to_vec();
-            let window_groups: Vec<Vec<Item>> = selected.iter().map(|&i| groups[i].clone()).collect();
+            let window_groups: Vec<Vec<Item>> =
+                selected.iter().map(|&i| groups[i].clone()).collect();
             let window_sizes: Vec<usize> = selected.iter().map(|&i| sizes[i]).collect();
             let Some(repacked) = repack_window(&window_groups, &window_sizes, budget) else {
                 continue;
             };
-            let retained: Vec<usize> = (0..groups.len()).filter(|i| !selected.contains(i)).collect();
-            let mut new_groups: Vec<Vec<Item>> = retained.iter().map(|&i| groups[i].clone()).collect();
+            let retained: Vec<usize> = (0..groups.len())
+                .filter(|i| !selected.contains(i))
+                .collect();
+            let mut new_groups: Vec<Vec<Item>> =
+                retained.iter().map(|&i| groups[i].clone()).collect();
             let mut new_sizes: Vec<usize> = retained.iter().map(|&i| sizes[i]).collect();
             for group in repacked {
                 new_sizes.push(group.iter().map(|s| s.weight).sum());
@@ -194,9 +205,7 @@ pub fn pack(items: &[Item], budget: usize) -> Vec<Vec<Item>> {
     }
     if groups.len() > 1 {
         loop {
-            let light = (0..groups.len())
-                .min_by_key(|&i| (sizes[i], i))
-                .unwrap();
+            let light = (0..groups.len()).min_by_key(|&i| (sizes[i], i)).unwrap();
             let heavy = (0..groups.len())
                 .max_by_key(|&i| (sizes[i], std::cmp::Reverse(i)))
                 .unwrap();
@@ -227,11 +236,16 @@ mod tests {
     #[test]
     fn groups_fit_the_budget() {
         let items: Vec<Item> = (0..40)
-            .map(|i| Item { path: format!("f{i:02}"), weight: 100 + i * 37 })
+            .map(|i| Item {
+                path: format!("f{i:02}"),
+                weight: 100 + i * 37,
+            })
             .collect();
         let groups = pack(&items, 3000);
         let total: usize = items.iter().map(|i| i.weight).sum();
-        assert!(groups.iter().all(|g| g.iter().map(|i| i.weight).sum::<usize>() <= 3000));
+        assert!(groups
+            .iter()
+            .all(|g| g.iter().map(|i| i.weight).sum::<usize>() <= 3000));
         assert_eq!(groups.iter().flatten().count(), 40);
         assert!(groups.len() <= total.div_ceil(3000) + 1);
     }

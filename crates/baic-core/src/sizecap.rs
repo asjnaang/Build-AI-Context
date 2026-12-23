@@ -284,7 +284,7 @@ pub fn part_paths(path: &Path, count: usize) -> Vec<PathBuf> {
 pub fn write_parts(path: &Path, parts: &[String]) -> std::io::Result<Vec<PathBuf>> {
     let paths = part_paths(path, parts.len());
     for (target, content) in paths.iter().zip(parts) {
-        std::fs::write(target, content.as_bytes())?;
+        crate::writer::write_atomic(target, content.as_bytes())?;
     }
     Ok(paths)
 }

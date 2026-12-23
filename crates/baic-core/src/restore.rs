@@ -10,7 +10,9 @@ fn safe(name: &str) -> Result<String, String> {
     let bad = name.is_empty()
         || name.contains('\\')
         || name.starts_with('/')
-        || name.split('/').any(|p| p.is_empty() || p == "." || p == "..");
+        || name
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..");
     if bad {
         Err(format!("Unsafe archive path: {name:?}"))
     } else {
@@ -21,7 +23,9 @@ fn safe(name: &str) -> Result<String, String> {
 fn manifest_for(source: &Path) -> Result<PathBuf, String> {
     let source = crate::paths::resolve(source);
     if source.is_file() {
-        if crate::paths::suffix(crate::paths::name(&source.to_string_lossy())).to_lowercase() != ".json" {
+        if crate::paths::suffix(crate::paths::name(&source.to_string_lossy())).to_lowercase()
+            != ".json"
+        {
             return Err(format!(
                 "Restore source must be a manifest JSON file or export directory: {}",
                 source.display()
@@ -30,7 +34,10 @@ fn manifest_for(source: &Path) -> Result<PathBuf, String> {
         return Ok(source);
     }
     if !source.is_dir() {
-        return Err(format!("Restore source does not exist: {}", source.display()));
+        return Err(format!(
+            "Restore source does not exist: {}",
+            source.display()
+        ));
     }
     let mut names: Vec<PathBuf> = std::fs::read_dir(&source)
         .map_err(|e| e.to_string())?
@@ -68,7 +75,11 @@ fn int(value: &Value) -> i64 {
 }
 
 /// `restore_export`: the destination and how many files were written.
-pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Result<(PathBuf, usize), String> {
+pub fn restore_export(
+    source: &Path,
+    output: Option<&Path>,
+    force: bool,
+) -> Result<(PathBuf, usize), String> {
     let manifest_path = manifest_for(source)?;
     let manifest: Value = std::fs::read_to_string(&manifest_path)
         .ok()
@@ -78,10 +89,16 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
     if transport["format"] != "tar+gzip+base64" {
         return Err("Only tar+gzip+base64 exports can be restored byte-for-byte".into());
     }
-    let entries = manifest["archive_entries"].as_array().cloned().unwrap_or_default();
+    let entries = manifest["archive_entries"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let mut expected: HashMap<String, &Value> = HashMap::new();
     for entry in &entries {
-        expected.insert(entry["path"].as_str().unwrap_or_default().to_string(), entry);
+        expected.insert(
+            entry["path"].as_str().unwrap_or_default().to_string(),
+            entry,
+        );
     }
     if expected.is_empty() || expected.len() != entries.len() {
         return Err("Manifest has no archive entries or contains duplicate paths".into());
@@ -95,7 +112,11 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
     };
     let part = |r: &Value| r.get("part").and_then(Value::as_i64).unwrap_or(1);
     records.sort_by_key(part);
-    if records.iter().enumerate().any(|(i, r)| part(r) != i as i64 + 1) {
+    if records
+        .iter()
+        .enumerate()
+        .any(|(i, r)| part(r) != i as i64 + 1)
+    {
         return Err("Manifest has missing, duplicate, or reordered payload parts".into());
     }
     let count = records.len() as i64;
@@ -117,7 +138,8 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
             return Err(format!("Payload size or SHA-256 mismatch: {name}"));
         }
         let split_at = payload.windows(2).position(|w| w == b"\n\n");
-        let Some(split_at) = split_at.filter(|_| payload.starts_with(b"BAIC-ENCODED-CONTEXT-V1\n")) else {
+        let Some(split_at) = split_at.filter(|_| payload.starts_with(b"BAIC-ENCODED-CONTEXT-V1\n"))
+        else {
             return Err(format!("Invalid payload header: {name}"));
         };
         let encoded: Vec<u8> = payload[split_at + 2..]
@@ -130,13 +152,15 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
         {
             return Err(format!("Base64 body size or SHA-256 mismatch: {name}"));
         }
-        let archive = base64_decode(&encoded).ok_or_else(|| format!("Invalid Base64 body: {name}"))?;
+        let archive =
+            base64_decode(&encoded).ok_or_else(|| format!("Invalid Base64 body: {name}"))?;
         if archive.len() as i64 != int(&record["archive_size_bytes"])
             || sha256_hex(&archive) != record["archive_sha256"].as_str().unwrap_or_default()
         {
             return Err(format!("Decoded archive size or SHA-256 mismatch: {name}"));
         }
-        let members = read_archive(&archive).map_err(|_| format!("Invalid tar+gzip archive: {name}"))?;
+        let members =
+            read_archive(&archive).map_err(|_| format!("Invalid tar+gzip archive: {name}"))?;
         let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (member, data) in members {
             let member = safe(&member)?;
@@ -153,40 +177,64 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
         }
         let listed: HashSet<String> = record["entries"]
             .as_array()
-            .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|l| {
+                l.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         if files.keys().cloned().collect::<HashSet<_>>() != listed {
             return Err(format!("Payload path-set mismatch: {name}"));
         }
         let overlap: Vec<&String> = files.keys().filter(|k| physical.contains_key(*k)).collect();
         if !overlap.is_empty() {
-            return Err(format!("Archive members appear in multiple payloads: {overlap:?}"));
+            return Err(format!(
+                "Archive members appear in multiple payloads: {overlap:?}"
+            ));
         }
         physical.extend(files);
     }
     if physical.len() != expected.len() {
-        let mut missing: Vec<&String> = expected.keys().filter(|k| !physical.contains_key(*k)).collect();
+        let mut missing: Vec<&String> = expected
+            .keys()
+            .filter(|k| !physical.contains_key(*k))
+            .collect();
         missing.sort();
         return Err(format!("Archive path-set mismatch; missing: {missing:?}"));
     }
     let mut modes: HashMap<String, u32> = expected
         .iter()
-        .map(|(k, e)| (k.clone(), e.get("mode").and_then(Value::as_u64).unwrap_or(420) as u32))
+        .map(|(k, e)| {
+            (
+                k.clone(),
+                e.get("mode").and_then(Value::as_u64).unwrap_or(420) as u32,
+            )
+        })
         .collect();
     let mut consumed: HashSet<String> = HashSet::new();
     let mut restored: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for record in transport["reassembly"].as_array().cloned().unwrap_or_default() {
+    for record in transport["reassembly"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
         let name = safe(record["path"].as_str().unwrap_or_default())?;
         let members: Vec<String> = record["members"]
             .as_array()
-            .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|l| {
+                l.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         for m in &members {
             safe(m)?;
         }
         if members.is_empty()
             || restored.contains_key(&name)
-            || members.iter().any(|m| consumed.contains(m) || !physical.contains_key(m))
+            || members
+                .iter()
+                .any(|m| consumed.contains(m) || !physical.contains_key(m))
         {
             return Err(format!("Invalid reassembly record: {name}"));
         }
@@ -196,7 +244,10 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
         {
             return Err(format!("Reassembled file size or SHA-256 mismatch: {name}"));
         }
-        modes.insert(name.clone(), record.get("mode").and_then(Value::as_u64).unwrap_or(420) as u32);
+        modes.insert(
+            name.clone(),
+            record.get("mode").and_then(Value::as_u64).unwrap_or(420) as u32,
+        );
         restored.insert(name, data);
         consumed.extend(members);
     }
@@ -215,10 +266,16 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
             }
         }
         None => {
-            let root = manifest["project_root"].as_str().unwrap_or_default().replace('\\', "/");
+            let root = manifest["project_root"]
+                .as_str()
+                .unwrap_or_default()
+                .replace('\\', "/");
             let name = crate::paths::name(&root).to_string();
             if name.is_empty() || name == "." || name == ".." {
-                return Err("Manifest project_root has no usable project name; pass --restore-output".into());
+                return Err(
+                    "Manifest project_root has no usable project name; pass --restore-output"
+                        .into(),
+                );
             }
             std::env::current_dir().unwrap_or_default().join(name)
         }
@@ -236,7 +293,10 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
     std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
     let work = parent.join(format!(
         ".{}.restore-{}",
-        destination.file_name().unwrap_or_default().to_string_lossy(),
+        destination
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy(),
         std::process::id()
     ));
     let stage = work.join("files");
@@ -265,9 +325,15 @@ pub fn restore_export(source: &Path, output: Option<&Path>, force: bool) -> Resu
         }
         if destination.exists() {
             let occupied = !destination.is_dir()
-                || std::fs::read_dir(&destination).map_err(|e| e.to_string())?.next().is_some();
+                || std::fs::read_dir(&destination)
+                    .map_err(|e| e.to_string())?
+                    .next()
+                    .is_some();
             if !force && occupied {
-                return Err(format!("Output is not empty; use --restore-force: {}", destination.display()));
+                return Err(format!(
+                    "Output is not empty; use --restore-force: {}",
+                    destination.display()
+                ));
             }
             std::fs::rename(&destination, &backup).map_err(|e| e.to_string())?;
         }
