@@ -89,8 +89,10 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
   - `session/toggleFile` (relPath, checked), `session/setVisibleChecked` (checked), `session/addPaths` (current
     file or explorer selection) -> counts.
   - `session/page` (offset, limit 100) -> the visible rows with checked, oversized and line count.
+  - `session/rows` (offset, limit 200, folders the user opened or closed) -> the visible files as an indented folder
+    tree, so the panel keeps its tree and draws only a window of it.
   - `session/export` (transport, split, redact, binary policy, force bundle, task, project overview,
-    updateGitignore) -> result paths. It exports the server's checked set, not a filter re-run.
+    updateGitignore) -> result paths. It exports the checked files that the search and format filter show, as the panel always did.
   - `tree`, `graph` (format, updateGitignore); `restore` (path, dest, force); `$/cancelRequest` (id); `ping`.
 - Speed rules (D12): the catalog stores metadata and bytes, never per-line arrays; reads run in parallel (rayon);
   keyword search runs on bytes; clients debounce typing by 75 ms and render only the visible page; every request
@@ -98,7 +100,8 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 - Notifications: `$/progress` (throttled to 10 per second, same text as CLI stage lines).
 - Exports write into a temporary folder next to the target and rename on success, so a cancel, crash or kill
   leaves no half-written export.
-- Clients: VS Code uses `vscode-jsonrpc`'s `MessageConnection` directly (not a language client); JetBrains uses
+- Clients: VS Code uses a small client of its own (`ide/vscode/src/engine.ts`), so the extension keeps having no
+  runtime dependency; JetBrains uses
   a small JSON-RPC client over the generated types, because a bundled lsp4j can clash with the IDE's own copy.
   Multi-root workspaces: one session per root folder (today both hosts use only the first folder). JetBrains
   Gateway and VS Code remote: the binary for the backend's OS runs on the backend.
@@ -328,9 +331,9 @@ both marketplaces are the rollback.
 | 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | `tests/parity/run.py` (all 126 cases, `--large` and three real repositories) against Python 1.4.0: text bundles, manifest, prompt and overview byte-identical; tar-gz archives byte-identical to Python's (same `archive_sha256`), so `--split` parts fall at the same points under the 19_900_000 cap; each CLI restores its own payload with `--restore` to the same files. A single payload over 19.7 MB splits automatically as in 1.4.0 (55.9 MB on the large workspace). CI runs the full harness against Python on Linux and Windows |
 | 5 | R11 killed mid-export leaves no complete-looking output | Every output file is written to a `.partial` name and renamed into place, and the manifest is written last, so an unfinished export has no manifest and `--restore` refuses it. Killing a `--split` export of the large workspace at 0.3 to 7 s left either a folder with no manifest or a complete export |
 | 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | The harness now compares stdout too (stage timings and output folder masked): all 126 cases, `--catalog`, `--large` and three real repositories match Python 1.4.0 line for line, including Rich's word wrap at 80 columns, its markup (`[x]` in a path is dropped as Rich drops it) and the warning lists. Help, `--version`, usage errors (exit 2) and the `Error:` and `Unexpected error:` paths match. `tests/cli` passes against both CLIs, and `tests/cli/test_wizard_pty.py` drives the category and keyword checkboxes with the same keys on a pty and gets the same export from both. Scripted wizard runs on a pipe (all five modes, the oversized-file question, the export-more loop, end of input) print the same as Python without questionary. Known differences: help is laid out for 80 columns at any width; on a pipe Python's questionary checkboxes crash with EOFError while Rust falls back to the numbered lists; `missing_paths` of the path mode is sorted (Python's comes from a set, so its order changes between runs); Rich emoji codes such as `:smile:` are not replaced; on Windows a pipe gets UTF-8, not cp1252. Owner's layout command on /tmp/mainapp: 0.16 to 0.21 s for the Rust CLI (binary or wheel) against 0.34 to 0.67 s for Python, same selection. The wheel (`maturin build` in `python/`, 2.0.0a1, 1.7 MB) installs a `baic` that passes the harness CLI 1.4.0 and 1.5.0 behaviour (scan limited to `--paths`, forcing only ignored paths, manifest schema 6, automatic splitting) is ported and covered by the `paths-*` and `forced-*` cases: `--catalog` and the full matrix with `--large` have 0 failing cases on macOS arm64 |
-| 7 | R7 every VS Code output change versus the old TS port is listed | TODO |
-| 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | TODO |
-| 7 | D12 search on 12,740 files within 100 ms after debounce | TODO |
+| 7 | R7 every VS Code output change versus the old TS port is listed | See "VS Code changes" below: the same exports of the five fixture workspaces from the old engine and from `baic serve`, compared file by file |
+| 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | `ide/vscode/test/engine.test.ts`: killed while idle and with a request open, the engine starts again once with the same filters, and a second crash before the next scan is an error; an engine that stops answering is stopped, a slow one is not. `crates/baic/tests/serve.rs`: `ping` answers during an export, a canceled export leaves no folder. In VS Code on macOS an idle crash recovers in 1.2 s on 12,749 files |
+| 7 | D12 search on 12,740 files within 100 ms after debounce | 2 to 5 ms in the engine; in the VS Code panel the results are on screen 79 ms after the last key, 75 ms of it debounce |
 | 8 | R7 every JetBrains output change versus the old Kotlin port is listed | TODO |
 | 9 | R5 wheel per platform installs and runs `baic --help`; unlisted platform gets 1.3.x; Gatekeeper and Defender | TODO |
 | 10 | `--update-headers` output matches Python on the corpus | TODO |
@@ -347,7 +350,7 @@ on the code before the item.
 - [x] 4 Rust core: filetree, graph, parts (`Write the filetree from the Rust core`, `Build the code graph in the Rust core`)
 - [x] 5 Rust core: export writers (`Write text exports from the Rust core`, `Write tar-gz, split and restore from the Rust core`, `Finish the Rust export writers`)
 - [x] 6 Rust CLI surface and PyPI packaging (`Give the Rust CLI the Python CLI's output, help and wizard`)
-- [ ] 7 VS Code on `baic serve`
+- [ ] 7 VS Code on `baic serve` (built and tested, panel driven on macOS arm64 with no Python on PATH; the owner's check is open)
 - [ ] 8 JetBrains on `baic serve`
 - [ ] 9 Release, removals, ADR 0007, docs
 - [ ] 10 `--update-headers` in Rust
@@ -357,6 +360,22 @@ on the code before the item.
 | --- | --- | --- |
 | Item 1: harness and CLI process tests | Variant rows for item 1; 385 Python tests pass on 3.9 and 3.13 | done |
 | Item 2a: workspace and handshake | 9 Rust tests, clippy clean; 391 Python tests; `tests/cli` version test passes against the Rust binary | done |
+
+## VS Code changes
+What a user of the extension sees or gets differently after item 7. Each one makes the extension match the CLI,
+except where noted.
+- Nested `.gitignore` rules that re-include a file (`!keep.log`) are followed; the old engine left the file out.
+- The code graph lists the same symbols as `--graph`; the old one counted some nested functions as methods.
+- File trees and code graphs over 19.7 MB are written in parts.
+- Exclude paths are applied before the scan, so those folders are never read. The manifest lists the folder as typed
+  (`docs`) instead of every file in it, and a change rescans.
+- Several words in Keywords are separate keywords, as in the CLI and the JetBrains plugin; the old panel searched for
+  the whole phrase.
+- `skipped_counts` counts an ignored folder once and does not look inside it.
+- PROJECT_OVERVIEW.txt shows the local time, and manifest fields keep the CLI's order.
+- An export with no matching file is refused; the old engine could write an empty one from a command.
+- Extension only: switching gzip or text rescans and keeps the ticks; a folder row shows an arrow instead of the
+  browser's disclosure mark; a crashed engine starts again once, after which files are ticked as after a scan.
 
 ## Done when
 - [ ] Harness: zero diffs between the latest Python 1.x and the Rust CLI over the full corpus and

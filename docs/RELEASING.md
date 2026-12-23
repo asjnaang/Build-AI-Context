@@ -20,7 +20,7 @@ Platform IDEs from one build.
 Releases are automatic. Nobody uploads by hand and nobody pushes release tags.
 
 1. Open a pull request against `main`. `ide-hosts.yml` runs on every pull request:
-   Python tests, the TypeScript engine tests, VS Code compile and tests, VSIX
+   Python tests, the Rust core tests, VS Code compile and tests, VSIX
    packaging and archive check, the Kotlin engine tests, and the plugin ZIP build and
    archive check. Publish jobs are skipped on pull requests.
 2. Merge with a merge commit once every check passes.
@@ -89,7 +89,7 @@ sample is [Now in Android](https://github.com/android/nowinandroid).
 
 ```bash
 python -m pytest tests/ -q                       # also on Python 3.9
-npm --prefix ide/engine-ts test
+cargo test --workspace && npm --prefix ide/vscode run stage-engine
 npm --prefix ide/vscode test && npm --prefix ide/vscode run package
 python3 ide/scripts/check-package.py ide/vscode/baic-X.Y.Z.vsix X.Y.Z
 (cd ide/intellij && ./gradlew :engine:test :plugin:buildPlugin --no-daemon)

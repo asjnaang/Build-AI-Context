@@ -97,9 +97,10 @@ jobs:
         run: python -m pip install -e '.[dev]'
       - name: Python CLI and policy tests
         run: python -m pytest tests/ -q
-      - name: TypeScript engine
-        working-directory: ide/engine-ts
-        run: npm ci && npm test
+      - name: Engine for the VS Code tests
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+          cargo build -q -p baic --locked
       - name: VS Code compile and tests
         working-directory: ide/vscode
         run: npm ci && npm test
@@ -186,6 +187,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vscode-vsix
+      - name: Refuse a package without an engine
+        env:
+          VERSION: ${{ needs.decide.outputs.vscode_version }}
+        run: unzip -l "baic-$VERSION.vsix" | grep -q ' extension/bin/SHA256SUMS$'
       - name: Publish the tested VSIX
         env:
           VERSION: ${{ needs.decide.outputs.vscode_version }}

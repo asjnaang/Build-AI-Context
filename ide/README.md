@@ -12,7 +12,7 @@ Run every command from the repository root.
 
 ## Prerequisites
 
-- Node 20+ and npm.
+- Node 20+ and npm, and Rust 1.80 or later for the VS Code extension's engine.
 - JDK 21. If `JAVA_HOME` points at a JDK that was removed, set it for the command:
   `(cd ide/intellij && JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew ...)`
 - The `code` CLI is often not on `PATH` on macOS. Use the full path, or add it with
@@ -23,6 +23,7 @@ Run every command from the repository root.
 
 ```sh
 npm --prefix ide/vscode ci                    # first time, or after package-lock changes
+npm --prefix ide/vscode run stage-engine      # build this machine's engine into ide/vscode/bin
 npm --prefix ide/vscode test                  # compile + unit tests
 npm --prefix ide/vscode run package           # writes ide/vscode/baic-X.Y.Z.vsix
 "$CODE" --install-extension ide/vscode/baic-X.Y.Z.vsix --force

@@ -208,6 +208,9 @@ def main(argv=None):
     smoke_cmd.add_argument("--key", default=None, help="bin folder key (default: this machine)")
     smoke_cmd.add_argument("--version", default="0.0.0-smoke")
     smoke_cmd.add_argument("--expect-missing", action="store_true", help="pass only if the package lacks the key")
+    local_cmd = commands.add_parser("stage-host", help="copy this machine's own build into a plugin bin folder")
+    local_cmd.add_argument("build", type=Path, help="folder that holds baic, such as target/release")
+    local_cmd.add_argument("dest", type=Path)
     commands.add_parser("host-key", help="print the bin folder key for this machine")
     target_cmd = commands.add_parser("vscode-target", help="print the VS Code target for a key")
     target_cmd.add_argument("key", choices=sorted(PLATFORMS))
@@ -215,6 +218,14 @@ def main(argv=None):
     try:
         if args.command == "stage":
             stage(args.artifacts, args.dest, args.keys)
+        elif args.command == "stage-host":
+            key = host_key()
+            with tempfile.TemporaryDirectory() as work:
+                folder = Path(work) / f"baic-{PLATFORMS[key][0]}"
+                folder.mkdir()
+                shutil.copy2(args.build / exe_name(key), folder / exe_name(key))
+                stage(Path(work), args.dest, [key])
+            print(f"{args.dest}: {key}")
         elif args.command == "host-key":
             print(host_key())
         elif args.command == "vscode-target":

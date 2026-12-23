@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { scan } from "../../engine-ts/src/scan.ts";
-import { applyScan, createState } from "../src/state.ts";
-import { panelMarkup, panelSnapshot, type PanelSettings } from "../src/panelModel.ts";
+import { WorkspaceSession } from "../src/session.ts";
+import { panelMarkup, panelSnapshot, rowsMarkup, type PanelSettings } from "../src/panelModel.ts";
+import { openSession, scanDefaults, startEngine, workspaces } from "./support.ts";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../testdata/workspaces/small-py");
+const root = path.join(workspaces, "small-py");
 
 const settings: PanelSettings = {
   transport: "tar-gz",
@@ -24,10 +23,8 @@ function headingOrder(html: string): string[] {
   return labels;
 }
 
-test("export-first panel lists search, format, export, files, options, last export in that order", async () => {
-  const catalog = await scan(root, { includeSecretFiles: false });
-  const state = createState();
-  applyScan(state, catalog);
+test("export-first panel lists search, format, export, files, options, last export in that order", async (t) => {
+  const state = await openSession(t, root);
   const snap = panelSnapshot(state, settings);
   const html = panelMarkup(snap);
   assert.deepEqual(headingOrder(html), [
@@ -58,85 +55,92 @@ test("export-first panel lists search, format, export, files, options, last expo
   assert.ok(html.includes("README.md"));
 });
 
-test("additive ignored paths have a separate value from the Selection Paths filter", async () => {
-  const state = createState();
-  applyScan(state, await scan(root, { includeSecretFiles: false }));
-  state.filters.paths = ["src"];
+test("additive ignored paths have a separate value from the Selection Paths filter", async (t) => {
+  const state = await openSession(t, root);
+  await state.applyFilters({ paths: "src" });
   const html = panelMarkup(panelSnapshot(state, { ...settings, forceIgnoredPaths: "outputs/a outputs/b" }));
   assert.match(html, /id="paths" value="src"/);
   assert.match(html, /id="ignoredPaths"[^>]*value="outputs\/a outputs\/b"/);
 });
 
-test("select-all checkbox reflects whether every visible result is checked", async () => {
-  const catalog = await scan(root, { includeSecretFiles: false });
-  const state = createState();
-  applyScan(state, catalog);
+test("select-all checkbox reflects whether every visible result is checked", async (t) => {
+  const state = await openSession(t, root);
   const all = panelSnapshot(state, settings);
   assert.equal(all.selectAllChecked, true);
   assert.equal(all.selectAllMixed, false);
-  state.checked.delete(state.checked.values().next().value!);
+  await state.toggleFile("main.py", false);
   assert.equal(panelSnapshot(state, settings).selectAllMixed, true);
-  state.checked.clear();
+  await state.setVisibleChecked(false);
   const none = panelSnapshot(state, settings);
   assert.equal(none.selectAllChecked, false);
   assert.match(panelMarkup(none), /Export 0 files/);
 });
 
-test("empty states offer the action that fits the catalog and filters", async () => {
-  const state = createState();
-  assert.match(panelMarkup(panelSnapshot(state, settings, "noFolder")), /data-action="openWorkspace"/);
+test("empty states offer the action that fits the catalog and filters", async (t) => {
+  const state = new WorkspaceSession(startEngine(t), root);
+  assert.match(panelMarkup(panelSnapshot(undefined, settings, "noFolder")), /data-action="openWorkspace"/);
   assert.match(panelMarkup(panelSnapshot(state, settings, "retry")), /Refresh the catalog to try again/);
-  applyScan(state, await scan(root, { includeSecretFiles: false }));
-  state.searchQuery = "unmatched-file";
+  await state.open(scanDefaults);
+  await state.setSearch("unmatched-file");
   const html = panelMarkup(panelSnapshot(state, settings));
   assert.match(html, /data-action="clearSearch"/);
   assert.match(html, /No files match your search and format/);
   assert.match(html, /id="selectAll"\s+disabled/);
 });
 
-test("export progress disables duplicate submission and success offers output actions", async () => {
-  const state = createState();
-  applyScan(state, await scan(root, { includeSecretFiles: false }));
+test("export progress disables duplicate submission and success offers output actions", async (t) => {
+  const state = await openSession(t, root);
   state.exporting = true;
   assert.match(panelMarkup(panelSnapshot(state, settings)), /id="export" disabled>Exporting…/);
   state.exporting = false;
-  state.lastExportDir = "/tmp/example";
-  state.lastPromptPath = "/tmp/example/baic_prompt.md";
+  state.lastExport = {
+    outputDir: "/tmp/example", manifestPath: "/tmp/example/m.json", promptPath: "/tmp/example/baic_prompt.md",
+    graphPaths: [], filesExported: 1, packages: 1, autoSplitParts: 0,
+  };
   const html = panelMarkup(panelSnapshot(state, settings));
   assert.match(html, />Reveal output</);
   assert.match(html, />Open prompt</);
 });
 
-test("the panel footer shows the running extension version", async () => {
-  const state = createState();
-  applyScan(state, await scan(root, { includeSecretFiles: false }));
+test("the panel footer shows the running extension version", async (t) => {
+  const state = await openSession(t, root);
   const html = panelMarkup(panelSnapshot(state, { ...settings, version: "9.8.7" }));
   assert.match(html, /<footer data-section="version"[^>]*>Build AI Context v9\.8\.7<\/footer>/);
   assert.equal(headingOrder(html).at(-1), "version");
 });
 
-test("pasted Paths with a saved ignored-paths setting select exactly the pasted folders and name the unmatched one", async () => {
-  const { forcedScanPaths } = await import("../../engine-ts/src/pathInput.ts");
-  const { setPathFilters } = await import("../src/state.ts");
-  const ws = path.resolve(root, "../path-input");
+test("pasted Paths with a saved ignored-paths setting select exactly the pasted folders and name the unmatched one", async (t) => {
+  const ws = path.join(workspaces, "path-input");
   const out = (name: string) => path.join(ws, "outputs", name);
   const saved = { ...settings, forceIgnored: true, forceIgnoredPaths: out("alpha") };
-  const state = createState();
   // The owner's paste: one path per line, indented, one folder name with a space, one typo.
-  setPathFilters(state, `${out("alpha")}\n  ${out("beta")}\n  ${out("run with space")}\n  ${out("nope")}`, ws);
-  const forced = forcedScanPaths(true, saved.forceIgnoredPaths, state.filters.paths, ws);
-  applyScan(state, await scan(ws, { includeSecretFiles: false, forceIgnoredPaths: forced }));
-  const html = panelMarkup(panelSnapshot(state, saved, "ready"));
-  const checked = [...html.matchAll(/data-path="([^"]+)"[^>]*checked/g)].map((m) => m[1]).sort();
+  const paths = `${out("alpha")}\n  ${out("beta")}\n  ${out("run with space")}\n  ${out("nope")}`;
+  const state = new WorkspaceSession(startEngine(t), ws);
+  await state.applyFilters({ paths });
+  await state.open({ ...scanDefaults, forcedPaths: `${saved.forceIgnoredPaths}\n${paths}` });
+  await state.setSearch("outputs"); // a search opens every folder
+  const html = panelMarkup(panelSnapshot(state, saved));
+  const checked = [...html.matchAll(/data-path="([^"]+)" checked/g)].map((m) => m[1]).sort();
   assert.deepEqual(checked, ["outputs/alpha/alpha.py", "outputs/beta/beta.py", "outputs/run with space/notes.py"]);
+  assert.equal(state.counts?.selected, 3);
   assert.match(html, /data-section="paths-note"[^>]*>1 path matched no files: [^<]*outputs\/nope\./);
 });
 
-test("no paths note when every pasted path matched", async () => {
-  const { setPathFilters } = await import("../src/state.ts");
-  const ws = path.resolve(root, "../path-input");
-  const state = createState();
-  setPathFilters(state, "main.py", ws);
-  applyScan(state, await scan(ws, { includeSecretFiles: false }));
-  assert.doesNotMatch(panelMarkup(panelSnapshot(state, settings, "ready")), /paths-note/);
+test("no paths note when every pasted path matched", async (t) => {
+  const state = await openSession(t, path.join(workspaces, "path-input"));
+  await state.applyFilters({ paths: "main.py" });
+  assert.doesNotMatch(panelMarkup(panelSnapshot(state, settings)), /paths-note/);
+});
+
+test("folder rows open and close, and names are escaped", async (t) => {
+  const state = await openSession(t, root);
+  assert.match(rowsMarkup(state.rows), /data-folder="src" aria-expanded="true"/);
+  await state.toggleFolder("src");
+  const closed = rowsMarkup(state.rows);
+  assert.match(closed, /data-folder="src" aria-expanded="false"/);
+  assert.doesNotMatch(closed, /util\.py/);
+  const row = { folder: false, name: '<b>"', relPath: 'a/<b>"', depth: 40, open: false, checked: true, oversized: true };
+  const markup = rowsMarkup({ offset: 0, total: 1, rows: [row] });
+  assert.match(markup, /class="row file indent-12"><input type="checkbox" data-path="a\/&lt;b&gt;&quot;" checked/);
+  assert.match(markup, />large</);
 });

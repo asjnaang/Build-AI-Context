@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import { panelMarkup, type PanelSnapshot } from "./panelModel.ts";
+import type { Rows } from "../../protocol/generated/protocol.ts";
+import { panelMarkup, rowsMarkup, type PanelSnapshot } from "./panelModel.ts";
 
 export type PanelMessage =
   | { type: "search"; value: string }
@@ -7,6 +8,8 @@ export type PanelMessage =
   | { type: "selectAll"; checked: boolean }
   | { type: "toggleFile"; path: string; checked: boolean }
   | { type: "toggleCategory"; category: string }
+  | { type: "toggleFolder"; path: string }
+  | { type: "rows"; offset: number }
   | { type: "export" }
   | { type: "restore" }
   | { type: "refresh" }
@@ -48,6 +51,11 @@ export class BaicPanelView implements vscode.WebviewViewProvider {
       return;
     }
     void this.view.webview.postMessage({ type: "snapshot", snapshot, markup: panelMarkup(snapshot) });
+  }
+
+  /** Replace only the file rows, so scrolling does not redraw the panel. */
+  showRows(rows: Rows): void {
+    void this.view?.webview.postMessage({ type: "rows", offset: rows.offset, total: rows.total, markup: rowsMarkup(rows) });
   }
 }
 
@@ -122,16 +130,17 @@ input[type="search"], input:not([type="checkbox"]), select {
 }
 select { width: auto; min-width: 88px; max-width: 60%; }
 .link:hover { text-decoration: underline; }
-.file:focus-within, .dir > summary:focus-visible { background: var(--vscode-list-hoverBackground); }
+.file:focus-within, .folder:focus-visible { background: var(--vscode-list-hoverBackground); }
 .tree { overflow: auto; }
-.file-name, .dir > summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { height: 22px; box-sizing: border-box; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.folder { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.folder:hover { background: var(--vscode-list-hoverBackground); }
+${Array.from({ length: 13 }, (_, depth) => `.indent-${depth} { padding: 0 0 0 ${2 + depth * 12}px; }`).join("\n")}
+.file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file input { flex: none; }
 .file:hover { background: var(--vscode-list-hoverBackground); }
 #options input:not([type="checkbox"]) { margin-top: 4px; }
-.file, .chip { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-.file { margin: 3px 0 3px 2px; }
-.dir { margin: 2px 0 2px 6px; }
-.dir > summary { cursor: pointer; }
+.chip { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .warning { color: var(--vscode-editorWarning-foreground); }
 .section { padding-top: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 10px; justify-content: flex-end; }
@@ -148,9 +157,51 @@ const vscode = acquireVsCodeApi();
 const root = document.getElementById('root');
 function send(msg) { vscode.postMessage(msg); }
 const lastSent = {};
+const ROW = 22;
+const WINDOW = 200;
+let asked = -1;
+// Reserve the height of the rows that are not loaded, so the scrollbar covers the whole tree.
+function placeRows() {
+  const tree = document.getElementById('tree');
+  const rows = document.getElementById('rows');
+  if (!tree || !rows) return;
+  const offset = Number(tree.dataset.offset);
+  rows.style.paddingTop = offset * ROW + 'px';
+  rows.style.paddingBottom = Math.max(0, Number(tree.dataset.total) - offset - rows.children.length) * ROW + 'px';
+}
+function askForRows() {
+  const tree = document.getElementById('tree');
+  const rows = document.getElementById('rows');
+  if (!tree || !rows) return;
+  const offset = Number(tree.dataset.offset);
+  const total = Number(tree.dataset.total);
+  const first = Math.min(total, Math.floor(tree.scrollTop / ROW));
+  const last = Math.min(total, first + Math.ceil(tree.clientHeight / ROW) + 1);
+  if (first >= offset && last <= offset + rows.children.length) return;
+  const next = Math.max(0, first - Math.floor(WINDOW / 3));
+  if (asked === next) return;
+  asked = next;
+  send({ type: 'rows', offset: next });
+}
+function bindRows() {
+  placeRows();
+  root.querySelectorAll('input[data-path]').forEach((el) => {
+    el.addEventListener('change', (e) => send({ type: 'toggleFile', path: e.target.dataset.path, checked: e.target.checked }));
+  });
+  root.querySelectorAll('[data-folder]').forEach((el) => {
+    el.addEventListener('click', (e) => send({ type: 'toggleFolder', path: e.currentTarget.dataset.folder }));
+  });
+}
+let searchTimer;
 function bind() {
   const search = document.getElementById('search');
-  search?.addEventListener('input', (e) => send({ type: 'search', value: e.target.value }));
+  // Typing waits a moment, so a fast typist sends one search instead of one for each key.
+  search?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const value = e.target.value;
+    searchTimer = setTimeout(() => send({ type: 'search', value }), 75);
+  });
+  document.getElementById('tree')?.addEventListener('scroll', askForRows);
   document.getElementById('format')?.addEventListener('change', (e) => send({ type: 'format', value: e.target.value }));
   const selectAll = document.getElementById('selectAll');
   selectAll.indeterminate = selectAll.hasAttribute('data-mixed');
@@ -184,9 +235,7 @@ function bind() {
   document.getElementById('excludePaths')?.addEventListener('change', (e) => send({ type: 'excludePaths', value: e.target.value }));
   document.getElementById('excludeFormats')?.addEventListener('change', (e) => send({ type: 'excludeFormats', value: e.target.value }));
   document.getElementById('extraFormats')?.addEventListener('change', (e) => send({ type: 'extraFormats', value: e.target.value }));
-  root.querySelectorAll('input[data-path]').forEach((el) => {
-    el.addEventListener('change', (e) => send({ type: 'toggleFile', path: e.target.dataset.path, checked: e.target.checked }));
-  });
+  bindRows();
   root.querySelectorAll('input[data-category]').forEach((el) => {
     el.addEventListener('change', (e) => send({ type: 'toggleCategory', category: e.target.dataset.category }));
   });
@@ -198,11 +247,31 @@ bind();
 let filterKey = JSON.stringify([document.getElementById('search').value, document.getElementById('format').value]);
 window.addEventListener('message', (event) => {
   const data = event.data;
+  if (data?.type === 'rows') {
+    asked = -1;
+    const tree = document.getElementById('tree');
+    const rows = document.getElementById('rows');
+    if (!tree || !rows) return;
+    const focused = document.activeElement;
+    const path = rows.contains(focused) ? focused.dataset.path ?? focused.dataset.folder : undefined;
+    const top = tree.scrollTop;
+    tree.dataset.offset = data.offset;
+    tree.dataset.total = data.total;
+    rows.innerHTML = data.markup;
+    bindRows();
+    tree.scrollTop = top;
+    if (path !== undefined) {
+      rows.querySelector('[data-path="' + CSS.escape(path) + '"], [data-folder="' + CSS.escape(path) + '"]')?.focus({ preventScroll: true });
+    }
+    askForRows();
+    return;
+  }
   if (data?.type !== 'snapshot') return;
+  asked = -1;
   const active = document.activeElement;
   const keep = active && ['search', 'keywords', 'paths', 'task', 'filename', 'excludePaths', 'excludeFormats', 'extraFormats'].includes(active.id) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
   const activePath = active?.dataset.path;
-  const activeFolder = active?.closest('summary')?.parentElement.dataset.path;
+  const activeFolder = active?.dataset.folder;
   const activeAction = active?.dataset.action;
   const activeId = active?.id;
   const nextFilterKey = JSON.stringify([data.snapshot.searchQuery, data.snapshot.formatFilter]);
@@ -210,21 +279,18 @@ window.addEventListener('message', (event) => {
   filterKey = nextFilterKey;
   const scroll = root.querySelector('.tree')?.scrollTop ?? 0;
   const optionsScroll = document.getElementById('options')?.scrollTop ?? 0;
-  const disclosures = new Map(Array.from(root.querySelectorAll('details'), (el) => [
-    el.dataset.path ? 'path:' + el.dataset.path : el.id, el.open
-  ]));
+  const disclosures = new Map(Array.from(root.querySelectorAll('details'), (el) => [el.id, el.open]));
   root.innerHTML = data.markup;
   for (const el of root.querySelectorAll('details')) {
-    const key = el.dataset.path ? 'path:' + el.dataset.path : el.id;
-    if ((!el.dataset.path || !filterChanged) && disclosures.has(key)) el.open = disclosures.get(key);
+    if (disclosures.has(el.id)) el.open = disclosures.get(el.id);
   }
+  bind();
   root.querySelector('.tree').scrollTop = filterChanged ? 0 : scroll;
   document.getElementById('options').scrollTop = optionsScroll;
-  bind();
   if (!keep && activePath) {
     root.querySelector('input[data-path="' + CSS.escape(activePath) + '"]')?.focus({ preventScroll: true });
   } else if (activeFolder) {
-    root.querySelector('details[data-path="' + CSS.escape(activeFolder) + '"] > summary')?.focus({ preventScroll: true });
+    root.querySelector('[data-folder="' + CSS.escape(activeFolder) + '"]')?.focus({ preventScroll: true });
   } else if (activeAction) {
     const action = root.querySelector('[data-action="' + CSS.escape(activeAction) + '"]');
     (action ?? (activeAction === 'clearSearch' ? document.getElementById('search') : null))?.focus({ preventScroll: true });
@@ -235,6 +301,7 @@ window.addEventListener('message', (event) => {
     const el = document.getElementById(keep.id);
     if (el) { el.value = keep.value; el.focus(); try { el.setSelectionRange(keep.start, keep.end); } catch (_) {} }
   }
+  askForRows();
 });
 </script>
 </body>
