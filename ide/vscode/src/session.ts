@@ -41,6 +41,8 @@ export class WorkspaceSession {
   private rowOffset = 0;
   private options?: ScanOptions;
   private restarted = false;
+  /** Counts the scans, so an older one that ends late cannot replace the newest. */
+  private scans = 0;
 
   constructor(private readonly engine: Engine, readonly root: string, maxFileLines?: number) {
     this.filters = emptyFilters(maxFileLines);
@@ -48,10 +50,13 @@ export class WorkspaceSession {
 
   /** Scan the folder. `keepChecks` keeps ticked and unticked files, for options that do not change the list. */
   async open(options: ScanOptions, keepChecks = false, request: RequestOptions = {}): Promise<void> {
+    const scan = ++this.scans;
     this.restarted = false;
     const keepSelection = keepChecks && this.counts !== undefined;
     let counts = await this.recovering(() => this.openEngine(options, keepSelection, request));
+    if (scan !== this.scans) return;
     if (!keepSelection || this.restarted) counts = await this.restore();
+    if (scan !== this.scans) return;
     this.options = options;
     this.counts = counts;
     await this.loadRows();

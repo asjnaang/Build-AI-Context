@@ -297,10 +297,15 @@ fn write_export_into(
         filetree::generate_timestamp()
     };
     opts.cancel.check()?;
-    if !output_dir.exists() {
-        *created = Some(output_dir.clone());
+    if let Some(parent) = output_dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
+    // Only a folder this call made itself is removed when the export is canceled.
+    match std::fs::create_dir(&output_dir) {
+        Ok(()) => *created = Some(output_dir.clone()),
+        Err(_) if output_dir.is_dir() => {}
+        Err(e) => return Err(e.to_string()),
+    }
     reporter.begin("Writing filetree");
     let filetree_content = filetree::generate_parts_unsplit(all_files, &root);
     reporter.complete(&count(all_files.len(), "path", "paths"));

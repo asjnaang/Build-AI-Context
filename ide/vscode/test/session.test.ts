@@ -131,3 +131,14 @@ test("only a window of rows is loaded, and scrolling moves it", async (t) => {
   assert.equal(session.rows.offset, 0);
   assert.equal(session.rows.rows.length, 10);
 });
+
+test("the newest of two scans decides what the panel shows", async (t) => {
+  const session = await openSession(t, smallPy);
+  await session.toggleFile("main.py", false);
+  const older = session.open({ ...scanDefaults, excludePaths: "src" });
+  const newer = session.open({ ...scanDefaults, transport: "text" }, true);
+  await Promise.all([older, newer]);
+  assert.ok(files(session).includes("src/util.py"));
+  const { options } = session as unknown as { options: { transport: string } };
+  assert.equal(options.transport, "text");
+});
