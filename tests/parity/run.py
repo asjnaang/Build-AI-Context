@@ -135,7 +135,7 @@ def transport_values(manifest: dict) -> list:
     return sorted(set(found), key=len, reverse=True)
 
 
-def run_cli(binary: str, project: Path, args: list, out: Path) -> tuple[int, str]:
+def run_cli(binary: str, project: Path, args: list, out: Path, columns: int = 80) -> tuple[int, str]:
     out.mkdir(parents=True, exist_ok=True)
     cmd = [binary, str(project), "--non-interactive", *args, "--output-dir", str(out)]
     if "--tree" in args or "--graph" in args:
@@ -143,7 +143,7 @@ def run_cli(binary: str, project: Path, args: list, out: Path) -> tuple[int, str
     proc = subprocess.run(
         # Python writes a pipe in the locale encoding (cp1252 on Windows); the Rust CLI always writes UTF-8.
         cmd, capture_output=True, encoding="utf-8", errors="replace",
-        env={**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": "80"},
+        env={**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": str(columns)},
     )
     return proc.returncode, proc.stdout
 
@@ -203,7 +203,9 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
         # Both sides write to the same path, so a long temporary folder wraps the same way in both outputs.
         side_dir = scratch / "side"
         out = side_dir / "out"
-        code, log = run_cli(binary, project, args, out)
+        # Rich leaves the last column free on a Windows pipe; the Rust CLI does not, so give Python one more.
+        columns = 81 if os.name == "nt" and side == "oracle" else 80
+        code, log = run_cli(binary, project, args, out, columns)
         texts, problems = collect(out, project, binary, side_dir)
         log = ELAPSED.sub(r"\1Ns", WRAPPED_STAMP.sub("TIMESTAMP", log.replace(str(out), "OUTPUT_DIR")))
         results[side] = (code, normalize(log, project), texts, problems)
