@@ -41,6 +41,8 @@ pub enum ReadMode {
     Metadata,
     /// Stat and classify only.
     Paths,
+    /// Read graphable source files in full and stat the rest (`--graph`).
+    Graph,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -318,6 +320,11 @@ fn read_snapshot(path: &Path) -> Option<(u32, Vec<u8>)> {
 }
 
 fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'static str> {
+    let read_mode = match read_mode {
+        ReadMode::Graph if crate::graph::is_graphable(&pending.rel) => ReadMode::Full,
+        ReadMode::Graph => ReadMode::Paths,
+        other => other,
+    };
     let suffix = paths::suffix(paths::name(&pending.rel)).to_lowercase();
     let mut encoding = pending.encoding;
     let abs_path = paths::resolve(&pending.path);

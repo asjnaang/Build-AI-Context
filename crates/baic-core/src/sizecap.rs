@@ -11,6 +11,9 @@ const PART_DIGITS: usize = 999_999;
 /// A heading and its blocks; each block is one or more lines.
 pub type Section = (String, Vec<String>);
 
+/// A JSON list section: its key and items.
+pub type JsonSection = (String, Vec<serde_json::Value>);
+
 /// Header lines, then each section as a blank line, its heading and its blocks.
 pub fn render_unsplit(header: &[String], sections: &[Section]) -> String {
     let mut lines: Vec<&str> = header.iter().map(String::as_str).collect();
@@ -111,6 +114,147 @@ pub fn split_text(
                 lines.push(piece);
             }
             lines.join("\n")
+        })
+        .collect()
+}
+
+/// Bytes an item adds as one element of an `indent=2` list nested `indent` deep.
+fn item_cost(item: &serde_json::Value, indent: usize) -> usize {
+    let text = crate::pyjson::dumps(item, Some(2));
+    text.len() + indent * (text.matches('\n').count() + 1) + 2
+}
+
+/// Cut a catalog entry with very many symbols into entries for the same path.
+fn split_item(item: &serde_json::Value, limit: usize) -> Vec<serde_json::Value> {
+    use serde_json::Value;
+    let Some(symbols) = item.get("symbols").and_then(Value::as_array) else {
+        return vec![item.clone()];
+    };
+    let Value::Object(map) = item else {
+        return vec![item.clone()];
+    };
+    let with = |list: Vec<Value>| {
+        let mut entry = serde_json::Map::new();
+        for (key, value) in map {
+            if key != "symbols" {
+                entry.insert(key.clone(), value.clone());
+            }
+        }
+        entry.insert("symbols".to_string(), Value::Array(list));
+        Value::Object(entry)
+    };
+    let empty_cost = item_cost(&with(Vec::new()), 4);
+    let mut pieces = Vec::new();
+    let mut current: Vec<Value> = Vec::new();
+    let mut size = empty_cost;
+    for symbol in symbols {
+        let cost = item_cost(symbol, 8);
+        if !current.is_empty() && size + cost > limit {
+            pieces.push(with(std::mem::take(&mut current)));
+            size = empty_cost;
+        }
+        current.push(symbol.clone());
+        size += cost;
+    }
+    pieces.push(with(current));
+    pieces
+}
+
+/// `split_json`: `json.dumps(indent=2)` output whole if it fits, else valid JSON parts, each with
+/// `"part": {"index", "count"}` after the header keys.
+pub fn split_json(
+    header: &serde_json::Map<String, serde_json::Value>,
+    sections: &[JsonSection],
+    max_bytes: Option<usize>,
+    min_bytes: Option<usize>,
+) -> Vec<String> {
+    use serde_json::{json, Value};
+    let high = max_bytes.unwrap_or(MAX_OUTPUT_BYTES);
+    let low = min_bytes.unwrap_or(MIN_PART_BYTES).min(high);
+    let keys: Vec<&str> = sections.iter().map(|(k, _)| k.as_str()).collect();
+    let render = |head: &serde_json::Map<String, Value>, bodies: &[Vec<String>]| -> String {
+        let mut shell = head.clone();
+        for (index, key) in keys.iter().enumerate() {
+            shell.insert(key.to_string(), Value::String(format!("\0{index}")));
+        }
+        let mut text = crate::pyjson::dumps(&Value::Object(shell), Some(2));
+        for (index, _) in keys.iter().enumerate() {
+            let body = bodies.get(index).filter(|b| !b.is_empty());
+            let value = match body {
+                Some(body) => format!("[\n{}\n  ]", body.join(",\n")),
+                None => "[]".to_string(),
+            };
+            text = text.replacen(&format!("\"\\u0000{index}\""), &value, 1);
+        }
+        text + "\n"
+    };
+    let item_text = |item: &Value| -> String {
+        crate::pyjson::dumps(item, Some(2))
+            .split('\n')
+            .map(|line| format!("    {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let texts: Vec<Vec<String>> = sections
+        .iter()
+        .map(|(_, items)| items.iter().map(item_text).collect())
+        .collect();
+    let whole = render(header, &texts);
+    if whole.len() <= high {
+        return vec![whole];
+    }
+    let mut reserve_head = header.clone();
+    reserve_head.insert(
+        "part".to_string(),
+        json!({"index": PART_DIGITS, "count": PART_DIGITS}),
+    );
+    let base = render(&reserve_head, &[]).len() + 4 * keys.len();
+    let piece_limit = (high as i64 - base as i64 - 64)
+        .min(high as i64 - low as i64 - 64)
+        .max(1) as usize;
+    let mut parts: Vec<Vec<Vec<String>>> = Vec::new();
+    let mut current: Vec<Vec<String>> = vec![Vec::new(); keys.len()];
+    let mut current_empty = true;
+    let mut size = base;
+    for (section, (_, items)) in sections.iter().enumerate() {
+        for (item, text) in items.iter().zip(&texts[section]) {
+            let pieces: Vec<String> = if text.len() + 2 > piece_limit {
+                split_item(item, piece_limit)
+                    .iter()
+                    .map(item_text)
+                    .collect()
+            } else {
+                vec![text.clone()]
+            };
+            for piece in pieces {
+                let cost = piece.len() + 2;
+                if !current_empty && size + cost > high {
+                    parts.push(std::mem::replace(
+                        &mut current,
+                        vec![Vec::new(); keys.len()],
+                    ));
+                    size = base;
+                }
+                current[section].push(piece);
+                current_empty = false;
+                size += cost;
+            }
+        }
+    }
+    if !current_empty || parts.is_empty() {
+        parts.push(current);
+    }
+    let total = parts.len();
+    parts
+        .iter()
+        .enumerate()
+        .map(|(number, part)| {
+            let mut head = header.clone();
+            head.insert(
+                "part".to_string(),
+                json!({"index": number + 1, "count": total}),
+            );
+            render(&head, part)
         })
         .collect()
 }

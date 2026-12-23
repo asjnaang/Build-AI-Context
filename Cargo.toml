@@ -16,6 +16,8 @@ typeshare = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 sha2 = "0.10"
 rayon = "1"
+tree-sitter = "0.25"
+tree-sitter-python = "0.25"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.release]

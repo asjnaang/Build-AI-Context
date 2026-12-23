@@ -364,10 +364,6 @@ pub fn run(argv: &[String]) -> ExitCode {
 /// `run_quick_artifacts`: write `--tree` (and, from item 4b, `--graph`) after one scan.
 fn quick_artifacts(args: &ExportArgs) -> ExitCode {
     use baic_core::{filetree, sizecap};
-    if args.graph {
-        eprintln!("baic: --graph is not available in this build yet; use the Python baic 1.x");
-        return ExitCode::from(2);
-    }
     let root = resolve(&expanduser(&args.project_root));
     if !root.exists() {
         eprintln!("Error: Project root does not exist: {}", root.display());
@@ -384,7 +380,12 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             prune_paths: pruned,
             ..Default::default()
         };
-        let (files, _) = scan::scan(&root, &options, ReadMode::Paths).map_err(|e| e.to_string())?;
+        let read_mode = if args.graph {
+            ReadMode::Graph
+        } else {
+            ReadMode::Paths
+        };
+        let (files, _) = scan::scan(&root, &options, read_mode).map_err(|e| e.to_string())?;
         if files.is_empty() {
             println!("No supported files found.");
             return Ok(false);
@@ -404,13 +405,27 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             }
             None => filetree::generated_files_dir(&root).map_err(|e| e.to_string())?,
         };
-        let name = format!("{folder}_file_tree_{timestamp}.txt");
-        let parts = filetree::generate_parts(&files, &root);
-        let written =
-            sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
-        filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
-        for path in written {
-            println!("Filetree created: {}", path.display());
+        if args.tree {
+            let name = format!("{folder}_file_tree_{timestamp}.txt");
+            let parts = filetree::generate_parts(&files, &root);
+            let written =
+                sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+            filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+            for path in written {
+                println!("Filetree created: {}", path.display());
+            }
+        }
+        if args.graph {
+            let json_format = args.output_format == "json";
+            let ext = if json_format { "json" } else { "txt" };
+            let name = format!("{folder}_code_graph_{timestamp}.{ext}");
+            let parts = baic_core::graph::generate_parts(&files, &root, json_format);
+            let written =
+                sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+            filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+            for path in written {
+                println!("Code graph created: {}", path.display());
+            }
         }
         Ok(true)
     })();

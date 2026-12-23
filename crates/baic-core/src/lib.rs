@@ -6,10 +6,12 @@
 pub mod filetree;
 pub mod gitignore;
 pub mod glob;
+pub mod graph;
 pub mod paths;
 pub mod policy;
 pub mod prompts;
 pub mod protocol;
+pub mod pyjson;
 pub mod rpc;
 pub mod scan;
 pub mod select;
