@@ -59,7 +59,7 @@ pub fn float_repr(value: f64) -> String {
     }
 }
 
-fn write_string(text: &str, out: &mut String) {
+fn write_string(text: &str, ascii: bool, out: &mut String) {
     out.push('"');
     for c in text.chars() {
         match c {
@@ -70,7 +70,7 @@ fn write_string(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+            c if (c as u32) < 0x20 || (ascii && (c as u32) > 0x7e) => {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
                     out.push_str(&format!("\\u{unit:04x}"));
@@ -82,7 +82,7 @@ fn write_string(text: &str, out: &mut String) {
     out.push('"');
 }
 
-fn write_value(value: &Value, indent: Option<usize>, level: usize, out: &mut String) {
+fn write_value(value: &Value, indent: Option<usize>, ascii: bool, level: usize, out: &mut String) {
     let newline = |out: &mut String, level: usize| {
         if let Some(width) = indent {
             out.push('\n');
@@ -102,7 +102,7 @@ fn write_value(value: &Value, indent: Option<usize>, level: usize, out: &mut Str
                 out.push_str(&float_repr(n.as_f64().unwrap_or(0.0)));
             }
         }
-        Value::String(s) => write_string(s, out),
+        Value::String(s) => write_string(s, ascii, out),
         Value::Array(items) => {
             if items.is_empty() {
                 out.push_str("[]");
@@ -114,7 +114,7 @@ fn write_value(value: &Value, indent: Option<usize>, level: usize, out: &mut Str
                     out.push_str(separator);
                 }
                 newline(out, level + 1);
-                write_value(item, indent, level + 1, out);
+                write_value(item, indent, ascii, level + 1, out);
             }
             newline(out, level);
             out.push(']');
@@ -130,9 +130,9 @@ fn write_value(value: &Value, indent: Option<usize>, level: usize, out: &mut Str
                     out.push_str(separator);
                 }
                 newline(out, level + 1);
-                write_string(key, out);
+                write_string(key, ascii, out);
                 out.push_str(": ");
-                write_value(item, indent, level + 1, out);
+                write_value(item, indent, ascii, level + 1, out);
             }
             newline(out, level);
             out.push('}');
@@ -143,7 +143,14 @@ fn write_value(value: &Value, indent: Option<usize>, level: usize, out: &mut Str
 /// `json.dumps(value, indent=indent)`; keys keep their insertion order.
 pub fn dumps(value: &Value, indent: Option<usize>) -> String {
     let mut out = String::new();
-    write_value(value, indent, 0, &mut out);
+    write_value(value, indent, true, 0, &mut out);
+    out
+}
+
+/// `json.dumps(value, indent=indent, ensure_ascii=False)`.
+pub fn dumps_unicode(value: &Value, indent: Option<usize>) -> String {
+    let mut out = String::new();
+    write_value(value, indent, false, 0, &mut out);
     out
 }
 

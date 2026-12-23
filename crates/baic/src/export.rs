@@ -27,6 +27,13 @@ pub struct ExportArgs {
     pub graph: bool,
     pub output_format: String,
     pub output_dir: Option<String>,
+    pub redact: bool,
+    pub max_file_lines: i64,
+    pub force_bundle: bool,
+    pub binary_policy: String,
+    pub split: bool,
+    pub task: Option<String>,
+    pub project_overview: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +106,8 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
         project_root: ".".to_string(),
         transport: "tar-gz".to_string(),
         output_format: "txt".to_string(),
+        max_file_lines: 3000,
+        binary_policy: "include".to_string(),
         ..Default::default()
     };
     let mut positional: Vec<String> = Vec::new();
@@ -160,6 +169,26 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--force-ignored" => args.force_ignored = true,
             "--force-include-formats" => args.force_include_formats = values,
             "--include-secret-files" => args.include_secret_files = true,
+            "--redact" => args.redact = true,
+            "--force-bundle" => args.force_bundle = true,
+            "--split" => args.split = true,
+            "--project-overview" => args.project_overview = true,
+            "--task" => args.task = Some(one()),
+            "--max-file-lines" => {
+                let value = one();
+                args.max_file_lines = value.trim().parse().map_err(|_| {
+                    format!("argument --max-file-lines: invalid int value: '{value}'")
+                })?;
+            }
+            "--binary-policy" => {
+                let value = one();
+                if !["include", "skip", "compressed-only"].contains(&value.as_str()) {
+                    return Err(format!(
+                        "argument --binary-policy: invalid choice: '{value}' (choose from 'include', 'skip', 'compressed-only')"
+                    ));
+                }
+                args.binary_policy = value;
+            }
             "--tree" => args.tree = true,
             "--graph" => args.graph = true,
             "--output-dir" => args.output_dir = Some(one()),
@@ -214,8 +243,35 @@ fn file_json(file: &SourceFile) -> Value {
     })
 }
 
+/// The scan and selection result `run_exporter` builds before writing.
+pub struct Selected {
+    pub root: PathBuf,
+    pub all_files: Vec<SourceFile>,
+    pub skipped: baic_core::scan::Skipped,
+    pub kept: Vec<SourceFile>,
+    /// `selection_metadata` in the Python key order.
+    pub meta: Map<String, Value>,
+}
+
 /// Scan and select as `run_exporter` does, up to the point where an export would be written.
 pub fn catalog(args: &ExportArgs) -> Result<Option<Value>, String> {
+    let Some(selected) = select_for_export(args)? else {
+        return Ok(None);
+    };
+    let mut sorted_meta: Vec<(String, Value)> = selected.meta.into_iter().collect();
+    sorted_meta.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(Some(json!({
+        "files": selected.all_files.iter().map(file_json).collect::<Vec<_>>(),
+        "selected": selected.kept.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>(),
+        "selection": Value::Object(sorted_meta.into_iter().collect()),
+        "skipped": selected.skipped,
+    })))
+}
+
+pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> {
+    if args.transport == "tar-gz" && args.redact {
+        return Err("--redact requires --transport text".to_string());
+    }
     let root: PathBuf = resolve(&expanduser(&args.project_root));
     if !root.exists() {
         return Err(format!("Project root does not exist: {}", root.display()));
@@ -225,6 +281,9 @@ pub fn catalog(args: &ExportArgs) -> Result<Option<Value>, String> {
             "Project root is not a directory: {}",
             root.display()
         ));
+    }
+    if args.max_file_lines < 0 {
+        return Err("--max-file-lines must be >= 0 (0 = unlimited)".to_string());
     }
     if !args.force_include_formats.is_empty() && args.transport != "tar-gz" {
         return Err("--force-include-formats requires --transport tar-gz".to_string());
@@ -323,14 +382,13 @@ pub fn catalog(args: &ExportArgs) -> Result<Option<Value>, String> {
     );
     meta.insert("excluded_formats".into(), json!(excluded_formats));
     // Like the Python CLI, the catalog is printed before the "no files remain" check.
-    let mut sorted_meta: Vec<(String, Value)> = meta.into_iter().collect();
-    sorted_meta.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(Some(json!({
-        "files": all_files.iter().map(file_json).collect::<Vec<_>>(),
-        "selected": kept.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>(),
-        "selection": Value::Object(sorted_meta.into_iter().collect()),
-        "skipped": skipped,
-    })))
+    Ok(Some(Selected {
+        root: root.to_path_buf(),
+        all_files,
+        skipped,
+        kept,
+        meta,
+    }))
 }
 
 pub fn run(argv: &[String]) -> ExitCode {
@@ -345,8 +403,13 @@ pub fn run(argv: &[String]) -> ExitCode {
         return quick_artifacts(&args);
     }
     if args.debug_catalog.is_none() {
-        eprintln!("baic: exports are not available in this build yet; use the Python baic 1.x");
-        return ExitCode::from(2);
+        return match run_export(&args) {
+            Ok(code) => code,
+            Err(message) => {
+                eprintln!("Error: {message}");
+                ExitCode::from(1)
+            }
+        };
     }
     match catalog(&args) {
         Ok(Some(value)) => {
@@ -437,4 +500,168 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+fn is_timestamp(text: &str) -> bool {
+    let b = text.as_bytes();
+    if b.len() < 15 || !b[..8].iter().all(u8::is_ascii_digit) || b[8] != b'T' {
+        return false;
+    }
+    if !b[9..15].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    match &b[15..] {
+        [] | [b'Z'] => true,
+        [sign, rest @ ..] if (*sign == b'+' || *sign == b'-') && rest.len() == 4 => {
+            rest.iter().all(u8::is_ascii_digit)
+        }
+        _ => false,
+    }
+}
+
+/// `run_exporter` after selection: plan, chunk, pack and write the export.
+fn run_export(args: &ExportArgs) -> Result<ExitCode, String> {
+    use baic_core::{chunking, filetree, writer};
+    if !args.non_interactive {
+        return Err(
+            "the interactive wizard is not available in this build yet; pass --all or --paths"
+                .into(),
+        );
+    }
+    let Some(selected) = select_for_export(args)? else {
+        return Ok(ExitCode::SUCCESS);
+    };
+    let Selected {
+        root,
+        all_files,
+        skipped,
+        kept,
+        meta,
+        ..
+    } = selected;
+    if kept.is_empty() {
+        println!("No files remain after applying exclusions. Nothing was exported.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let max_file_lines = args.max_file_lines as usize;
+    let mut force_events = Vec::new();
+    let mut selected_files = kept;
+    if args.force_bundle && args.transport == "text" {
+        let (files, events) = chunking::force_bundle_json_files(selected_files, max_file_lines);
+        selected_files = files;
+        force_events = events;
+    }
+    let (transport_files, omitted) =
+        writer::build_export_plan(&selected_files, &args.transport, &args.binary_policy);
+    let to_values = |items: Vec<Map<String, Value>>| -> Vec<Value> {
+        items.into_iter().map(Value::Object).collect()
+    };
+    let (bundles, warnings, skipped_during) = if args.transport == "tar-gz" {
+        let warnings: Vec<Value> = transport_files
+            .iter()
+            .filter(|f| max_file_lines > 0 && f.line_count as usize >= max_file_lines)
+            .map(|f| {
+                json!({"path": f.rel_path, "reason": "large_file_warning", "line_count": f.line_count, "threshold": max_file_lines})
+            })
+            .collect();
+        (Vec::new(), warnings, Vec::new())
+    } else {
+        let effective = if args.force_bundle { 0 } else { max_file_lines };
+        let (chunks, items) = chunking::split_into_chunks(
+            &transport_files,
+            chunking::BUNDLE_MAX_LINES,
+            args.redact,
+            effective,
+        );
+        let (warn, other): (Vec<_>, Vec<_>) = items
+            .into_iter()
+            .partition(|i| i.get("reason") == Some(&json!("large_file_warning")));
+        let mut warnings = to_values(warn);
+        warnings.extend(to_values(force_events));
+        let (bundles, pack_skipped) =
+            chunking::pack_chunks(chunks, chunking::BUNDLE_MAX_LINES, args.redact);
+        let mut skipped_during = to_values(other);
+        skipped_during.extend(to_values(pack_skipped));
+        (bundles, warnings, skipped_during)
+    };
+    let folder = filetree::folder_name(&root);
+    let output_dir = match &args.output_dir {
+        Some(dir) => resolve(&expanduser(dir)),
+        None => {
+            let prefix = baic_core::policy::policy()["defaultOutputDir"]
+                .as_str()
+                .unwrap_or("exported_sources")
+                .to_string();
+            filetree::generated_files_dir(&root)
+                .map_err(|e| e.to_string())?
+                .join(format!(
+                    "{prefix}_{folder}_{}",
+                    filetree::generate_timestamp()
+                ))
+        }
+    };
+    let dir_name = output_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let last = dir_name.rsplit('_').next().unwrap_or_default().to_string();
+    let timestamp = if is_timestamp(&last) {
+        last
+    } else {
+        filetree::generate_timestamp()
+    };
+    std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
+    let filetree_content = filetree::generate_parts_unsplit(&all_files, &root);
+    let filetree_name = format!("{folder}_file_tree_{timestamp}.txt");
+    filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+    let ctx = writer::ExportContext {
+        root: &root,
+        selected: &selected_files,
+        transported: &transport_files,
+        output_dir: &output_dir,
+        max_lines: chunking::BUNDLE_MAX_LINES,
+        max_file_lines: args.max_file_lines,
+        skipped_counts: &skipped,
+        selection: &meta,
+        skip_secret_files: !args.include_secret_files,
+        skipped_during_pack: &skipped_during,
+        warnings: &warnings,
+        filetree_name: &filetree_name,
+        filetree_content: &filetree_content,
+        timestamp: &timestamp,
+        task: args.task.as_deref(),
+        transport: &args.transport,
+        binary_policy: &args.binary_policy,
+        omitted: &omitted,
+    };
+    let manifest_path = if args.transport == "tar-gz" {
+        return Err(
+            "--transport tar-gz is not available in this build yet; use --transport text".into(),
+        );
+    } else {
+        writer::write_text_export(&ctx, &bundles, args.redact).map_err(|e| e.to_string())?
+    };
+    if args.project_overview {
+        let mode = meta
+            .get("selection_mode")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        let manifest_name = manifest_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        writer::write_project_overview(
+            &root,
+            &all_files,
+            &selected_files,
+            &output_dir,
+            mode,
+            &manifest_name,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    println!("Export complete.");
+    println!("Output directory : {}", output_dir.display());
+    println!("Manifest         : {}", manifest_path.display());
+    Ok(ExitCode::SUCCESS)
 }

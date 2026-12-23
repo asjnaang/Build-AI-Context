@@ -66,6 +66,8 @@ EXTRA = {
         "backslash": ["--paths", "src\\gen", "docs\\a\\final.md", "--transport", "text"],
         "forced-gitignored": ["--all", "--force-ignored", "--paths", "src/sub", "logs", "--transport", "text"],
         "force-formats": ["--all", "--force-include-formats", "log", "lock"],
+        "force-bundle": ["--all", "--transport", "text", "--force-bundle"],
+        "overview-task": ["--all", "--transport", "text", "--project-overview", "--task", "Fix the ÄÖ bug"],
     },
     "edge": {
         "forced": ["--all", "--transport", "text", "--force-ignored", "--paths", "ignored_dir/forced"],
@@ -264,6 +266,10 @@ def make_patterns(dest: Path) -> Path:
         "node_modules/m.js": "m\n", "exported_sources_x/e.py": "e\n", "pkg/yarn.lock": "y\n",
         "pkg/.env.local": "SECRET=1\n", "pkg/id_rsa": "k\n",
     }
+    records = [{"id": i, "name": f"n{i}", "tags": ["a", "b"], "meta": {"ok": i % 2 == 0, "score": i / 7}} for i in range(400)]
+    files["data/big.json"] = json.dumps({"_meta": {"v": 1}, "records": records, "extra": {"x": 1, "y": "é"}}, indent=2)
+    # Invalid in the same way on every Python version the harness runs (no trailing comma).
+    files["data/bad.json"] = "{\n" + "\n".join(f'"k{i}": {i},' for i in range(3200)) + "\n// end\n}"
     for rel, text in files.items():
         path = dest / rel
         path.parent.mkdir(parents=True, exist_ok=True)

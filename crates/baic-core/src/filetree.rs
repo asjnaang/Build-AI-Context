@@ -50,6 +50,12 @@ fn layout(files: &[SourceFile], root: &Path) -> (Vec<String>, Vec<Section>) {
     (header, sections)
 }
 
+/// The whole filetree as one string, as text bundles embed it.
+pub fn generate_parts_unsplit(files: &[SourceFile], root: &Path) -> String {
+    let (header, sections) = layout(files, root);
+    sizecap::render_unsplit(&header, &sections)
+}
+
 /// The filetree as one string, or as parts that each fit the size cap.
 pub fn generate_parts(files: &[SourceFile], root: &Path) -> Vec<String> {
     let (header, sections) = layout(files, root);
