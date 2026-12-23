@@ -34,6 +34,7 @@ from build_ai_context.restore import RestoreError, restore_export
 from build_ai_context.scanner import (
     expand_explicit_path_inputs,
     merge_excluded_paths,
+    resolve_scan_scope,
     split_walk_exclusions,
 )
 
@@ -45,6 +46,16 @@ class ExportAllAction(argparse.Action):
         del parser, values, option_string
         setattr(namespace, self.dest, True)
         setattr(namespace, "non_interactive", True)
+
+
+class ExportPathsAction(argparse.Action):
+    """Export the listed paths directly: naming them is already the selection."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        del parser, option_string
+        setattr(namespace, self.dest, values)
+        if values:
+            setattr(namespace, "non_interactive", True)
 from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_and_update
 
 
@@ -221,9 +232,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--paths",
+        action=ExportPathsAction,
         nargs="*",
         default=[],
-        help="Relative paths, absolute paths, or filenames to include in non-interactive mode.",
+        help="Relative paths, absolute paths, or filenames to export without prompts. "
+        "Only these paths are scanned, unless --all is also given.",
     )
     parser.add_argument(
         "--keywords",
@@ -411,6 +424,14 @@ def run_quick_artifacts(args) -> int:
             all_files, _skipped_reasons = exporter.scan_supported_files(
                 root,
                 skip_secret_files=True,
+                force_ignored_paths=(
+                    expand_explicit_path_inputs(args.paths, root) if args.force_ignored else []
+                ),
+                only_paths=(
+                    resolve_scan_scope(args.paths, root)
+                    if args.paths and not args.select_all
+                    else None
+                ),
                 read_mode=read_mode,
                 on_progress=stage.describe,
                 prune_paths=pruned_paths,
@@ -506,6 +527,10 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         pruned_paths, leftover_excludes = split_walk_exclusions(
             getattr(args, "exclude_paths", []), root
         )
+        # Naming paths limits the scan to them; only --all adds the rest of the project.
+        scan_scope = None
+        if args.paths and not args.select_all:
+            scan_scope = resolve_scan_scope(args.paths, root)
         if pre_scanned:
             all_files, skipped_reasons = pre_scanned
         else:
@@ -525,6 +550,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     metadata_only=args.transport == "tar-gz",
                     on_progress=stage.describe,
                     prune_paths=pruned_paths,
+                    only_paths=scan_scope,
                 )
                 stage.complete(
                     f"{len(all_files):,} supported "
@@ -533,6 +559,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
 
         if not all_files:
+            report_unmatched_paths(exporter, all_files, root, args, {}, pruned_paths)
             exporter.print_warning(
                 "No supported files were found after applying .gitignore and default exclusions."
             )
@@ -581,7 +608,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     return 0, all_files, skipped_reasons
             else:
                 path_inputs = args.paths
-                if args.paths:
+                if scan_scope is not None:
+                    path_inputs = expand_explicit_path_inputs(args.paths, root)
+                elif args.paths:
                     raw_path_input = "\n".join(expand_explicit_path_inputs(args.paths, root))
                     path_inputs = exporter.parse_intelligent_input(raw_path_input, all_files, root)
                     if not path_inputs:
@@ -716,7 +745,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         dir_name = output_dir.name
         timestamp = extract_timestamp_from_dir_name(dir_name)
 
-        # Always generate filetree from ALL files - AI needs full project view
+        # The filetree covers every scanned file: the whole project, or just the listed paths
         output_dir.mkdir(parents=True, exist_ok=True)
         with progress.stage("Writing filetree") as stage:
             filetree_content = exporter.generate_filetree(all_files, root)

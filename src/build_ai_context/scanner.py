@@ -8,11 +8,12 @@ import base64
 import fnmatch
 import hashlib
 import os
+import posixpath
 import time
 import re
 from collections import defaultdict
-from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from pathlib import Path, PurePosixPath
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import pathspec
 
@@ -342,11 +343,16 @@ def scan_supported_files(
     read_mode: Optional[str] = None,
     on_progress: Optional[Callable[[str], None]] = None,
     prune_paths: Sequence[str] = (),
+    only_paths: Optional[Sequence[str]] = None,
 ) -> Tuple[List[SourceFile], Dict[str, int]]:
     """Scan supported files after applying authoritative format exclusions.
 
     prune_paths are root-relative POSIX paths (from split_walk_exclusions) that
     the walk never enters or opens; they win over force_ignored_paths.
+
+    only_paths are root-relative POSIX paths (from resolve_scan_scope). When given,
+    the walk enters only those paths and the folders leading to them, whose
+    .gitignore rules still apply. None walks the whole root.
 
     read_mode:
       full — read every included file (default)
@@ -364,15 +370,38 @@ def scan_supported_files(
     normalized_excluded_formats = set(_normalize_exclude_formats(exclude_formats))
     pruned = {value.rstrip("/") for value in prune_paths if value.strip("/")}
 
-    def can_force_include(rel_path: Path) -> bool:
-        rel = rel_path.as_posix().rstrip("/")
-        is_requested = any(
-            rel == requested or rel.startswith(requested + "/") or requested.startswith(rel + "/")
-            for requested in normalized_forced_paths
+    scope = None if only_paths is None else set(only_paths)
+    scope_parents = {
+        parent.as_posix() for value in scope or () for parent in PurePosixPath(value).parents
+    }
+
+    def in_scope(rel_path: Path) -> bool:
+        return scope is None or any(
+            item.as_posix() in scope for item in (rel_path, *rel_path.parents)
         )
-        if not is_requested or ".git" in rel_path.parts:
+
+    forced = set(normalized_forced_paths)
+    forced_parents = {
+        parent.as_posix() for value in forced for parent in PurePosixPath(value).parents
+    }
+    forced_roots: Set[str] = set()
+
+    def can_force_include(rel_path: Path, spec: pathspec.PathSpec) -> bool:
+        """Force only a listed path that is itself ignored, never ignored items inside a normal one."""
+        rel = rel_path.as_posix()
+        if ".git" in rel_path.parts:
             return False
-        return not (skip_secret_files and path_matches_any_pattern(rel, DEFAULT_SECRET_PATTERNS))
+        if skip_secret_files and path_matches_any_pattern(rel, DEFAULT_SECRET_PATTERNS):
+            return False
+        if rel in forced:
+            # "out/*" ignores everything in out but not out itself, so probe a child too.
+            if is_ignored(rel_path, spec, False)[0] or spec.match_file(f"{rel}/_"):
+                forced_roots.add(rel)
+        return (
+            rel in forced
+            or rel in forced_parents
+            or any(parent.as_posix() in forced_roots for parent in rel_path.parents)
+        )
 
     discovered: List[SourceFile] = []
     skipped_reasons: Dict[str, int] = defaultdict(int)
@@ -412,11 +441,13 @@ def scan_supported_files(
         kept_dirs: List[str] = []
         for dirname in dirnames:
             rel_dir = current_rel / dirname
+            if not in_scope(rel_dir) and rel_dir.as_posix() not in scope_parents:
+                continue
             if rel_dir.as_posix() in pruned:
                 skipped_reasons["excluded_path"] += 1
                 continue
             ignored, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files)
-            if ignored and can_force_include(rel_dir):
+            if can_force_include(rel_dir, gitignore_spec):
                 ignored = False
             if ignored:
                 skipped_reasons[reason] += 1
@@ -428,6 +459,8 @@ def scan_supported_files(
         for filename in filenames:
             path = current_dir / filename
             rel_path = current_rel / filename
+            if not in_scope(rel_path):
+                continue
             if rel_path.as_posix() in pruned:
                 skipped_reasons["excluded_path"] += 1
                 continue
@@ -435,7 +468,7 @@ def scan_supported_files(
                 skipped_reasons["excluded_format"] += 1
                 continue
             ignored, reason = is_ignored(rel_path, gitignore_spec, skip_secret_files)
-            if ignored and can_force_include(rel_path):
+            if ignored and can_force_include(rel_path, gitignore_spec):
                 ignored = False
             if ignored:
                 skipped_reasons[reason] += 1
@@ -688,7 +721,9 @@ def filter_files_by_paths(
 
         prefix = normalized.rstrip("/") + "/"
         exact_matches = [
-            item for item, rel in rel_texts if rel == normalized or rel.startswith(prefix)
+            item
+            for item, rel in rel_texts
+            if normalized in (rel, ".") or rel.startswith(prefix)
         ]
         if normalized in absolute_candidate_text:
             exact_ids = {id(item) for item in exact_matches}
@@ -787,6 +822,28 @@ def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> Tuple[List[st
     return pruned, leftover
 
 
+def resolve_scan_scope(raw_paths: Sequence[str], root: Path) -> List[str]:
+    """Return the root-relative paths a --paths scan may enter.
+
+    Inputs that are missing or outside root add nothing: they never widen the
+    scan, and are reported by name after it.
+    """
+    scope: List[str] = []
+    for raw in expand_explicit_path_inputs(raw_paths, root):
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            targets = [Path(os.path.normpath(root / candidate))]
+        else:
+            # A symlink is found at its own place as well as at its target.
+            targets = [Path(os.path.normpath(candidate)), candidate.resolve()]
+        for target in targets:
+            if target.is_relative_to(root) and target.exists():
+                rel = target.relative_to(root).as_posix()
+                if rel not in scope:
+                    scope.append(rel)
+    return scope
+
+
 def merge_excluded_paths(pruned: Sequence[str], matched: Sequence[str]) -> List[str]:
     """Combine walk-time and post-selection exclusions for the manifest, without repeats."""
     merged: List[str] = []
@@ -811,7 +868,7 @@ def _normalize_selection_paths(raw_paths: Sequence[str], root: Path) -> List[str
             except Exception:
                 value = candidate.resolve().as_posix()
         else:
-            value = value.rstrip("/")
+            value = posixpath.normpath(value)
         if value not in normalized:
             normalized.append(value)
     return normalized

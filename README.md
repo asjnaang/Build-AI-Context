@@ -173,7 +173,7 @@ export, and you can run several exports in one session.
 | `--format` | Graph file format: `txt` (default) or `json` | `--graph --format json` |
 | `--categories` | Export by category | `--categories python typescript` |
 | `--all` | Export all normally discoverable files; explicit `--paths` remain additive | `--all --force-ignored --paths outputs/run` |
-| `--paths` | Export by path/filename | `--paths src tests` |
+| `--paths` | Export these files or folders without prompts. Only they are scanned, unless `--all` is also given | `--paths src tests` |
 | `--keywords` | Search in code content | `--keywords TODO FIXME` |
 | `--exclude-paths` | Skip files/folders during the scan (never read) | `--exclude-paths tests fixtures` |
 | `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json *.md` |
@@ -181,7 +181,7 @@ export, and you can run several exports in one session.
 | `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
 | `--non-interactive` | Run without prompts | `--non-interactive` |
 | `--max-file-lines` | Skip repo source files with ≥ N lines when bundling (default: 3000; `0` = no limit). Bundle output size stays fixed at 8000 lines. | `--max-file-lines 10000` |
-| `--force-ignored` | Include supported files under explicit `--paths` even when ignored; secret-like files still require `--include-secret-files` | `--paths .gen_files/reports --force-ignored` |
+| `--force-ignored` | Include `--paths` entries that are ignored themselves; ignored items inside a normal folder stay out unless listed; secret-like files still require `--include-secret-files` | `--paths .gen_files/reports --force-ignored` |
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |

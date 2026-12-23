@@ -847,3 +847,119 @@ def test_tree_honours_exclude_paths(tmp_path, monkeypatch):
     tree = next(output.glob("*_file_tree_*.txt")).read_text()
     assert "App.kt" in tree and "alpha.kt" not in tree and "modules.md" in tree
     assert project / "modules" not in walked
+
+
+def _mixed_workspace(tmp_path):
+    """A plain parent folder with two git-style projects, a plain folder and unrelated bulk."""
+    root = tmp_path / "work"
+    for rel, text in {
+        "group/app/src/main.py": "a = 1\n",
+        "group/app/app.py": "b = 1\n",
+        "group/app/.gitignore": "out/\n",
+        "group/app/out/report.json": "{}\n",
+        "plain/notes.md": "# notes\n",
+        "bulk/deep/big.py": "c = 1\n",
+        "group/other/lib.py": "d = 1\n",
+    }.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    return root
+
+
+def _export_paths(root, output, *extra):
+    import json
+
+    args = build_parser().parse_args([str(root), *extra, "--output-dir", str(output)])
+    result, _files, _skipped = run_exporter(args, CodeExporter())
+    assert result == 0
+    manifests = list(output.glob("*_manifest_*.json")) if output.exists() else []
+    return json.loads(manifests[0].read_text()) if manifests else None
+
+
+@pytest.mark.parametrize("absolute", [True, False])
+def test_paths_limits_the_scan_to_the_listed_paths(tmp_path, monkeypatch, absolute):
+    """Folders outside --paths are never walked or read, and no menu is shown."""
+    root = _mixed_workspace(tmp_path)
+    walked, read = _spy_scan(monkeypatch)
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("--paths must not prompt"))
+    listed = ["group/app", "plain/notes.md"]
+    if absolute:
+        listed = [str(root / item) for item in listed]
+
+    manifest = _export_paths(root, tmp_path / "output", "--paths", *listed)
+
+    assert {path.relative_to(root).as_posix() for path in walked} == {
+        ".", "group", "group/app", "group/app/src", "plain",
+    }
+    expected = ["group/app/app.py", "group/app/src/main.py", "plain/notes.md"]
+    assert sorted(path.relative_to(root).as_posix() for path in read) == expected
+    assert manifest["selected_files"] == expected
+    assert manifest["selection"]["missing_paths"] == []
+
+
+def test_scoped_paths_honour_force_ignored(tmp_path):
+    root = _mixed_workspace(tmp_path)
+    manifest = _export_paths(
+        root, tmp_path / "output", "--force-ignored", "--paths", "group/app/out", "./plain"
+    )
+    assert manifest["selected_files"] == ["group/app/out/report.json", "plain/notes.md"]
+
+
+@pytest.mark.parametrize("pattern", ["out/", "out/*", "out/**"])
+def test_force_ignored_leaves_unlisted_ignored_folders_out(tmp_path, pattern):
+    """Listing a project does not pull in what it ignores; listing the ignored folder does."""
+    root = _mixed_workspace(tmp_path)
+    (root / "group/app/.gitignore").write_text(pattern + "\n")
+    normal = ["group/app/app.py", "group/app/src/main.py"]
+    manifest = _export_paths(root, tmp_path / "a", "--force-ignored", "--paths", "group/app")
+    assert manifest["selected_files"] == normal
+    both = ["group/app", "group/app/out"]
+    manifest = _export_paths(root, tmp_path / "b", "--force-ignored", "--paths", *both)
+    assert manifest["selected_files"] == [normal[0], "group/app/out/report.json", normal[1]]
+    manifest = _export_paths(root, tmp_path / "c", "--paths", *both)
+    assert manifest["selected_files"] == normal
+
+
+def test_missing_name_never_widens_the_scan(tmp_path, monkeypatch, capsys):
+    root = _mixed_workspace(tmp_path)
+    walked, _read = _spy_scan(monkeypatch)
+    manifest = _export_paths(root, tmp_path / "output", "--paths", "big.py", "plain")
+    assert manifest["selected_files"] == ["plain/notes.md"]
+    assert manifest["selection"]["missing_paths"] == ["big.py"]
+    assert walked == [root, root / "plain"]
+    assert "matched no files: big.py" in capsys.readouterr().out
+
+
+def test_keywords_and_tree_stay_inside_the_listed_paths(tmp_path, monkeypatch):
+    from build_ai_context.cli import run_quick_artifacts
+
+    root = _mixed_workspace(tmp_path)
+    walked, _read = _spy_scan(monkeypatch)
+    manifest = _export_paths(
+        root, tmp_path / "a", "--keywords", "= 1", "--paths", "group/app"
+    )
+    assert manifest["selected_files"] == ["group/app/app.py", "group/app/src/main.py"]
+    args = build_parser().parse_args(
+        [str(root), "--tree", "--paths", "plain", "--output-dir", str(tmp_path / "b")]
+    )
+    assert run_quick_artifacts(args) == 0
+    assert root / "bulk" not in walked and root / "group/other" not in walked
+    tree = next((tmp_path / "b").glob("*_file_tree_*.txt")).read_text()
+    assert "notes.md" in tree and "big.py" not in tree
+
+
+def test_dot_path_selects_the_whole_root(tmp_path):
+    root = _mixed_workspace(tmp_path)
+    manifest = _export_paths(root, tmp_path / "output", "--paths", ".")
+    assert len(manifest["selected_files"]) == 5
+
+
+def test_paths_outside_the_root_are_named_without_a_scan(tmp_path, monkeypatch, capsys):
+    root = _mixed_workspace(tmp_path)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    walked, _read = _spy_scan(monkeypatch)
+    assert _export_paths(root, tmp_path / "output", "--paths", str(outside)) is None
+    assert walked in ([], [root])
+    assert "matched no files" in capsys.readouterr().out
