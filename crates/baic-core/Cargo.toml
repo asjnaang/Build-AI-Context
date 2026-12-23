@@ -14,6 +14,7 @@ typeshare.workspace = true
 regex.workspace = true
 sha2.workspace = true
 rayon.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

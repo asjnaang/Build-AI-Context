@@ -23,6 +23,10 @@ pub struct ExportArgs {
     pub include_secret_files: bool,
     pub transport: String,
     pub debug_catalog: Option<String>,
+    pub tree: bool,
+    pub graph: bool,
+    pub output_format: String,
+    pub output_dir: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -94,6 +98,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
     let mut args = ExportArgs {
         project_root: ".".to_string(),
         transport: "tar-gz".to_string(),
+        output_format: "txt".to_string(),
         ..Default::default()
     };
     let mut positional: Vec<String> = Vec::new();
@@ -155,6 +160,18 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--force-ignored" => args.force_ignored = true,
             "--force-include-formats" => args.force_include_formats = values,
             "--include-secret-files" => args.include_secret_files = true,
+            "--tree" => args.tree = true,
+            "--graph" => args.graph = true,
+            "--output-dir" => args.output_dir = Some(one()),
+            "--format" => {
+                let value = one();
+                if value != "txt" && value != "json" {
+                    return Err(format!(
+                        "argument --format: invalid choice: '{value}' (choose from 'txt', 'json')"
+                    ));
+                }
+                args.output_format = value;
+            }
             "--transport" => {
                 let value = one();
                 if value != "tar-gz" && value != "text" {
@@ -324,6 +341,9 @@ pub fn run(argv: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if args.tree || args.graph {
+        return quick_artifacts(&args);
+    }
     if args.debug_catalog.is_none() {
         eprintln!("baic: exports are not available in this build yet; use the Python baic 1.x");
         return ExitCode::from(2);
@@ -336,6 +356,69 @@ pub fn run(argv: &[String]) -> ExitCode {
         Ok(None) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("Error: {message}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `run_quick_artifacts`: write `--tree` (and, from item 4b, `--graph`) after one scan.
+fn quick_artifacts(args: &ExportArgs) -> ExitCode {
+    use baic_core::{filetree, sizecap};
+    if args.graph {
+        eprintln!("baic: --graph is not available in this build yet; use the Python baic 1.x");
+        return ExitCode::from(2);
+    }
+    let root = resolve(&expanduser(&args.project_root));
+    if !root.exists() {
+        eprintln!("Error: Project root does not exist: {}", root.display());
+        return ExitCode::from(1);
+    }
+    if !root.is_dir() {
+        eprintln!("Error: Project root is not a directory: {}", root.display());
+        return ExitCode::from(1);
+    }
+    let result = (|| -> Result<bool, String> {
+        let (pruned, _) = select::split_walk_exclusions(&args.exclude_paths, &root);
+        let options = ScanOptions {
+            skip_secret_files: true,
+            prune_paths: pruned,
+            ..Default::default()
+        };
+        let (files, _) = scan::scan(&root, &options, ReadMode::Paths).map_err(|e| e.to_string())?;
+        if files.is_empty() {
+            println!("No supported files found.");
+            return Ok(false);
+        }
+        println!(
+            "Detected {} supported {}.",
+            files.len(),
+            if files.len() == 1 { "file" } else { "files" }
+        );
+        let timestamp = filetree::generate_timestamp();
+        let folder = filetree::folder_name(&root);
+        let output_root = match &args.output_dir {
+            Some(dir) => {
+                let dir = resolve(&expanduser(dir));
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                dir
+            }
+            None => filetree::generated_files_dir(&root).map_err(|e| e.to_string())?,
+        };
+        let name = format!("{folder}_file_tree_{timestamp}.txt");
+        let parts = filetree::generate_parts(&files, &root);
+        let written =
+            sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+        filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+        for path in written {
+            println!("Filetree created: {}", path.display());
+        }
+        Ok(true)
+    })();
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(message) => {
+            eprintln!("Unexpected error: {message}");
             ExitCode::from(1)
         }
     }

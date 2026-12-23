@@ -1,0 +1,131 @@
+//! The filetree artifact (`--tree`), output folder names and the `.gitignore` rule for generated files,
+//! as `filetree.py` writes them.
+
+use crate::scan::SourceFile;
+use crate::sizecap::{self, Section};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub const GENERATED_FILES_DIR: &str = ".gen_files";
+
+/// Local wall-clock time as `YYYYMMDDTHHMMSS`.
+pub fn generate_timestamp() -> String {
+    chrono::Local::now().format("%Y%m%dT%H%M%S").to_string()
+}
+
+/// The root folder's name with spaces replaced, or `project`.
+pub fn folder_name(root: &Path) -> String {
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().replace(' ', "_"))
+        .unwrap_or_default();
+    if name.is_empty() {
+        "project".to_string()
+    } else {
+        name
+    }
+}
+
+fn layout(files: &[SourceFile], root: &Path) -> (Vec<String>, Vec<Section>) {
+    let mut paths: Vec<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+    paths.sort_unstable();
+    let mut types: BTreeMap<&str, usize> = BTreeMap::new();
+    for file in files {
+        *types.entry(file.category.as_str()).or_default() += 1;
+    }
+    let header = vec![
+        format!("root: {}", folder_name(root)),
+        format!("file_count: {}", paths.len()),
+    ];
+    let sections = vec![
+        (
+            "paths:".to_string(),
+            paths.iter().map(|p| format!("{p},")).collect(),
+        ),
+        (
+            "types:".to_string(),
+            types.iter().map(|(c, n)| format!("{c}: {n}")).collect(),
+        ),
+    ];
+    (header, sections)
+}
+
+/// The filetree as one string, or as parts that each fit the size cap.
+pub fn generate_parts(files: &[SourceFile], root: &Path) -> Vec<String> {
+    let (header, sections) = layout(files, root);
+    sizecap::split_text(&header, &sections, None, None)
+}
+
+/// `<root>/.gen_files`, created if needed.
+pub fn generated_files_dir(root: &Path) -> std::io::Result<PathBuf> {
+    let output = root.join(GENERATED_FILES_DIR);
+    std::fs::create_dir_all(&output)?;
+    Ok(output)
+}
+
+const LEGACY_PATTERNS: &[&str] = &[
+    "exported_sources**",
+    "exported_sources*",
+    "exported_sources*/",
+    "*_file_tree_*.txt",
+    "*_code_graph_*.txt",
+    "*_code_graph_*.json",
+    ".gapply-logs",
+    ".gapply-logs*",
+    "git_commit_exports",
+    "git_commit_exports/",
+];
+
+/// `update_gitignore`: replace legacy generated-output rules with one `.gen_files/**` rule, if the
+/// root has a `.gitignore`.
+pub fn update_gitignore(root: &Path) -> std::io::Result<()> {
+    let path = root.join(".gitignore");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read(&path)?;
+    let original = String::from_utf8(raw)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    // read_text applies universal newlines before splitlines.
+    let normalized = original.replace("\r\n", "\n").replace('\r', "\n");
+    let strip = |s: &str| s.trim_matches(crate::text::is_py_space).to_string();
+    let mut lines: Vec<String> = crate::text::splitlines(&normalized)
+        .into_iter()
+        .filter(|line| !LEGACY_PATTERNS.contains(&strip(line).as_str()))
+        .map(str::to_string)
+        .collect();
+    let rule = format!("{GENERATED_FILES_DIR}/**");
+    if !lines.iter().any(|line| strip(line) == rule) {
+        if lines.last().is_some_and(|l| !strip(l).is_empty()) {
+            lines.push(String::new());
+        }
+        lines.push("# Generated files created by build".to_string());
+        lines.push(rule);
+    }
+    let updated = lines.join("\n") + "\n";
+    if updated != normalized {
+        std::fs::write(&path, updated)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitignore_gets_one_generated_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".gitignore");
+        std::fs::write(&path, "node_modules\n*_file_tree_*.txt\n").unwrap();
+        update_gitignore(dir.path()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "node_modules\n\n# Generated files created by build\n.gen_files/**\n"
+        );
+        update_gitignore(dir.path()).unwrap();
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .ends_with(".gen_files/**\n"));
+    }
+}
