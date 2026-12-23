@@ -4,6 +4,7 @@
 use crate::console;
 use crate::wizard;
 use baic_core::paths::{expanduser, resolve};
+use baic_core::pipeline;
 use baic_core::scan::{self, ReadMode, ScanOptions, SourceFile};
 use baic_core::select;
 use serde_json::{json, Map, Value};
@@ -479,6 +480,7 @@ pub fn select_for_export(
         prune_paths: pruned.clone(),
         // Naming paths limits the scan to them; only --all adds the rest of the project.
         only_paths: scoped.then(|| select::resolve_scan_scope(&args.paths, root)),
+        cancel: Default::default(),
     };
     let read_mode = if args.transport == "tar-gz" {
         ReadMode::Metadata
@@ -701,7 +703,7 @@ pub fn run(argv: &[String]) -> ExitCode {
 
 /// `run_quick_artifacts`: write `--tree` (and, from item 4b, `--graph`) after one scan.
 fn quick_artifacts(args: &ExportArgs) -> ExitCode {
-    use baic_core::{filetree, sizecap};
+    use baic_core::filetree;
     let root = resolve(&expanduser(&args.project_root));
     if !root.exists() {
         eprintln!("Error: Project root does not exist: {}", root.display());
@@ -776,7 +778,6 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             console::plural(files.len(), "file", "files")
         ))?;
         let timestamp = filetree::generate_timestamp();
-        let folder = filetree::folder_name(&root);
         let output_root = match &args.output_dir {
             Some(dir) => {
                 let dir = resolve(&expanduser(dir));
@@ -786,11 +787,9 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             None => filetree::generated_files_dir(&root).map_err(|e| e.to_string())?,
         };
         if args.tree {
-            let name = format!("{folder}_file_tree_{timestamp}.txt");
             let stage = console::Stage::begin("Writing filetree");
-            let parts = filetree::generate_parts(&files, &root);
-            let written =
-                sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+            let written = pipeline::write_tree(&files, &root, &output_root, &timestamp)
+                .map_err(|e| e.to_string())?;
             stage.complete(&format!(
                 "{} paths · {}",
                 console::thousands(files.len() as u128),
@@ -801,12 +800,10 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
         }
         if args.graph {
             let json_format = args.output_format == "json";
-            let ext = if json_format { "json" } else { "txt" };
-            let name = format!("{folder}_code_graph_{timestamp}.{ext}");
             let stage = console::Stage::begin("Building code graph");
-            let parts = baic_core::graph::generate_parts(&files, &root, json_format);
             let written =
-                sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+                pipeline::write_graph(&files, &root, &output_root, json_format, &timestamp)
+                    .map_err(|e| e.to_string())?;
             stage.complete(&parts_summary(&written));
             filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
             print_written("Code graph created", &written)?;
@@ -874,6 +871,8 @@ fn run_export(
         project_overview: args.project_overview,
         include_secret_files: args.include_secret_files,
         ask_oversized: !args.non_interactive,
+        update_gitignore: true,
+        cancel: Default::default(),
     };
     let mut reporter = CliReporter::default();
     let outcome = baic_core::pipeline::write_export(

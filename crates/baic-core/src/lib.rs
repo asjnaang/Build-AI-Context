@@ -3,6 +3,7 @@
 //! Behaviour is defined by the Python CLI 1.x until the parity harness (`tests/parity/run.py`)
 //! shows no differences; see `docs/PLAN-rust-core.md`.
 
+pub mod cancel;
 pub mod chunking;
 pub mod filetree;
 pub mod gitignore;

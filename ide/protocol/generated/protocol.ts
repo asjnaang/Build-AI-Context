@@ -9,10 +9,63 @@ export interface AddPathsParams {
 	paths: string[];
 }
 
+/** `session/writeTree` and `session/writeGraph`: write one artifact of the whole catalog to `.gen_files`. */
+export interface ArtifactParams {
+	/** The root given to `session/open`. */
+	root: string;
+	/** `txt` or `json`; the file tree is always text. */
+	format: string;
+	updateGitignore: boolean;
+}
+
+export interface ArtifactResult {
+	/** One path, or one for each part when the artifact is over 19.7 MB. */
+	paths: string[];
+}
+
+export interface CategoryCount {
+	name: string;
+	count: number;
+}
+
 export interface CheckedParams {
 	/** The root given to `session/open`. */
 	root: string;
 	checked: boolean;
+}
+
+/** `session/export`: write the visible checked files. */
+export interface ExportParams {
+	/** The root given to `session/open`. */
+	root: string;
+	/** Empty for a new folder under `.gen_files`; a relative path is taken from the root. */
+	outputDir: string;
+	/** `tar-gz` or `text`. */
+	transport: string;
+	split: boolean;
+	redact: boolean;
+	forceBundle: boolean;
+	/** `include`, `skip` or `compressed-only`; empty means `include`. */
+	binaryPolicy: string;
+	task: string;
+	projectOverview: boolean;
+	/** `txt`, `json`, or empty for no code graph. */
+	graph: string;
+	/** False leaves secret-like files out even when the catalog holds them. */
+	includeSecretFiles: boolean;
+	updateGitignore: boolean;
+}
+
+export interface ExportResult {
+	outputDir: string;
+	manifestPath: string;
+	promptPath: string;
+	/** Empty when no code graph was asked for. */
+	graphPaths: string[];
+	filesExported: number;
+	packages: number;
+	/** Parts an oversized tar-gz payload was split into without `split`; 0 when it was not. */
+	autoSplitParts: number;
 }
 
 export interface FileRow {
@@ -73,6 +126,8 @@ export interface OpenParams {
 	excludePaths: string;
 	/** `tar-gz` counts lines from newline bytes, `text` from decoded lines, as the CLI does. */
 	transport: string;
+	/** Keep the filters, the search and the checks of the session already open for this root. */
+	keepSelection: boolean;
 }
 
 export interface Page {
@@ -94,6 +149,61 @@ export interface PingResult {
 	engine: string;
 }
 
+/** `$/progress` notification: a stage of a running request. */
+export interface ProgressParams {
+	/** The id of the request it belongs to. */
+	id: number;
+	message: string;
+}
+
+/** `restore`: rebuild the files of a gzip export. */
+export interface RestoreParams {
+	/** An export folder or its manifest file. */
+	path: string;
+	dest: string;
+	/** Replace the contents of a folder that is not empty. */
+	force: boolean;
+}
+
+export interface RestoreResult {
+	destination: string;
+	restoredCount: number;
+}
+
+export interface TreeRow {
+	/** True for a folder row. */
+	folder: boolean;
+	name: string;
+	relPath: string;
+	depth: number;
+	/** Folders only. */
+	open: boolean;
+	/** Files only. */
+	checked: boolean;
+	oversized: boolean;
+}
+
+export interface Rows {
+	offset: number;
+	/** All rows, not only the ones returned. */
+	total: number;
+	rows: TreeRow[];
+}
+
+/** `session/rows`: the visible files as an indented folder tree, one row each. */
+export interface RowsParams {
+	/** The root given to `session/open`. */
+	root: string;
+	offset: number;
+	/** At most 200 rows a request. */
+	limit: number;
+	/**
+	 * Folders the user opened or closed. Top-level folders start open, the others closed, and all are
+	 * open while a search or format filter is set.
+	 */
+	toggled: string[];
+}
+
 export interface SearchParams {
 	/** The root given to `session/open`. */
 	root: string;
@@ -108,10 +218,13 @@ export interface SessionCounts {
 	selected: number;
 	/** Selected files that also match the search and format filter. */
 	visible: number;
+	/** Visible files that are checked: what `session/export` writes. */
 	checked: number;
-	/** Checked files that will be exported, across all filters. */
 	checkedLines: number;
+	/** Visible files at or over the line limit. */
 	oversized: number;
+	/** Every category in the catalog with its file count, sorted by name. */
+	categories: CategoryCount[];
 	/** Path filter entries that matched no file, as typed. */
 	missingPaths: string[];
 	/** Extensions present in the catalog, for the format filter. */

@@ -3,11 +3,12 @@
 //! overview. It reports its stages through a [`Reporter`], so the CLI can print them as Python does and
 //! the server can send them as progress.
 
+use crate::cancel::Cancel;
 use crate::paths::{expanduser, resolve};
 use crate::scan::{Skipped, SourceFile};
-use crate::{chunking, filetree, writer};
+use crate::{chunking, filetree, sizecap, writer};
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `f"{n:,}"`.
 pub fn thousands(value: impl Into<u128>) -> String {
@@ -67,6 +68,9 @@ pub struct ExportOptions {
     pub include_secret_files: bool,
     /// Ask the reporter which files over `max_file_lines` to include anyway (the interactive CLI).
     pub ask_oversized: bool,
+    /// Keep the project's `.gitignore` rule for generated files current.
+    pub update_gitignore: bool,
+    pub cancel: Cancel,
 }
 
 /// Where the pipeline reports its stages; every method has a quiet default.
@@ -87,6 +91,8 @@ pub trait Reporter {
 /// What an export wrote.
 #[derive(Debug, Clone)]
 pub struct ExportOutcome {
+    /// The stamp in the export's file names.
+    pub timestamp: String,
     pub output_dir: PathBuf,
     pub manifest_path: PathBuf,
     pub overview_path: Option<PathBuf>,
@@ -112,6 +118,65 @@ pub fn write_export(
     opts: &ExportOptions,
     reporter: &mut dyn Reporter,
 ) -> Result<ExportOutcome, String> {
+    let mut created = None;
+    write_export_into(
+        root,
+        all_files,
+        skipped,
+        selected_files,
+        meta,
+        opts,
+        reporter,
+        &mut created,
+    )
+    .inspect_err(|_| {
+        // A canceled export leaves nothing behind, but never removes a folder that was already there.
+        if let (true, Some(dir)) = (opts.cancel.is_canceled(), &created) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    })
+}
+
+/// Write the file tree of `files` into `dir`, in parts when it is over the output cap.
+pub fn write_tree(
+    files: &[SourceFile],
+    root: &Path,
+    dir: &Path,
+    timestamp: &str,
+) -> std::io::Result<Vec<PathBuf>> {
+    let name = format!("{}_file_tree_{timestamp}.txt", filetree::folder_name(root));
+    sizecap::write_parts(&dir.join(name), &filetree::generate_parts(files, root))
+}
+
+/// Write the code graph of `files` into `dir`, in parts when it is over the output cap.
+pub fn write_graph(
+    files: &[SourceFile],
+    root: &Path,
+    dir: &Path,
+    json_format: bool,
+    timestamp: &str,
+) -> std::io::Result<Vec<PathBuf>> {
+    let ext = if json_format { "json" } else { "txt" };
+    let name = format!(
+        "{}_code_graph_{timestamp}.{ext}",
+        filetree::folder_name(root)
+    );
+    let parts = crate::graph::generate_parts(files, root, json_format);
+    sizecap::write_parts(&dir.join(name), &parts)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_export_into(
+    root: PathBuf,
+    all_files: &[SourceFile],
+    skipped: &Skipped,
+    selected_files: Vec<SourceFile>,
+    meta: &Map<String, Value>,
+    opts: &ExportOptions,
+    reporter: &mut dyn Reporter,
+    created: &mut Option<PathBuf>,
+) -> Result<ExportOutcome, String> {
+    opts.cancel.check()?;
     let task = opts.task.clone();
     let kept = selected_files;
     let max_file_lines = opts.max_file_lines as usize;
@@ -231,12 +296,18 @@ pub fn write_export(
     } else {
         filetree::generate_timestamp()
     };
+    opts.cancel.check()?;
+    if !output_dir.exists() {
+        *created = Some(output_dir.clone());
+    }
     std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
     reporter.begin("Writing filetree");
     let filetree_content = filetree::generate_parts_unsplit(all_files, &root);
     reporter.complete(&count(all_files.len(), "path", "paths"));
     let filetree_name = format!("{folder}_file_tree_{timestamp}.txt");
-    filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+    if opts.update_gitignore {
+        filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
+    }
     let ctx = writer::ExportContext {
         root: &root,
         selected: &selected_files,
@@ -255,6 +326,7 @@ pub fn write_export(
         task: task.as_deref(),
         transport: &opts.transport,
         binary_policy: &opts.binary_policy,
+        cancel: &opts.cancel,
         omitted: &omitted,
     };
     reporter.begin("Writing export");
@@ -313,6 +385,7 @@ pub fn write_export(
         .and_then(|m| m.get("payload_count").and_then(Value::as_u64))
         .unwrap_or(bundles.len() as u64);
     Ok(ExportOutcome {
+        timestamp,
         prompt_path: output_dir.join(writer::PROMPT_OUTPUT_NAME),
         output_dir,
         manifest_path,

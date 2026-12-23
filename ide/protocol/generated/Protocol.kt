@@ -15,11 +15,69 @@ data class AddPathsParams (
 	val paths: List<String>
 )
 
+/// `session/writeTree` and `session/writeGraph`: write one artifact of the whole catalog to `.gen_files`.
+@Serializable
+data class ArtifactParams (
+	/// The root given to `session/open`.
+	val root: String,
+	/// `txt` or `json`; the file tree is always text.
+	val format: String,
+	val updateGitignore: Boolean
+)
+
+@Serializable
+data class ArtifactResult (
+	/// One path, or one for each part when the artifact is over 19.7 MB.
+	val paths: List<String>
+)
+
+@Serializable
+data class CategoryCount (
+	val name: String,
+	val count: UInt
+)
+
 @Serializable
 data class CheckedParams (
 	/// The root given to `session/open`.
 	val root: String,
 	val checked: Boolean
+)
+
+/// `session/export`: write the visible checked files.
+@Serializable
+data class ExportParams (
+	/// The root given to `session/open`.
+	val root: String,
+	/// Empty for a new folder under `.gen_files`; a relative path is taken from the root.
+	val outputDir: String,
+	/// `tar-gz` or `text`.
+	val transport: String,
+	val split: Boolean,
+	val redact: Boolean,
+	val forceBundle: Boolean,
+	/// `include`, `skip` or `compressed-only`; empty means `include`.
+	val binaryPolicy: String,
+	val task: String,
+	val projectOverview: Boolean,
+	/// `txt`, `json`, or empty for no code graph.
+	val graph: String,
+	/// False leaves secret-like files out even when the catalog holds them.
+	val includeSecretFiles: Boolean,
+	val updateGitignore: Boolean
+)
+
+@Serializable
+data class ExportResult (
+	val outputDir: String,
+	val manifestPath: String,
+	val promptPath: String,
+	/// Empty when no code graph was asked for.
+	val graphPaths: List<String>,
+	val filesExported: UInt,
+	val packages: UInt,
+	/// Parts an oversized tar-gz payload was split into without `split`; 0 when it was not.
+	val autoSplitParts: UInt
 )
 
 @Serializable
@@ -85,7 +143,9 @@ data class OpenParams (
 	/// Paths as typed; existing folders are never walked.
 	val excludePaths: String,
 	/// `tar-gz` counts lines from newline bytes, `text` from decoded lines, as the CLI does.
-	val transport: String
+	val transport: String,
+	/// Keep the filters, the search and the checks of the session already open for this root.
+	val keepSelection: Boolean
 )
 
 @Serializable
@@ -110,6 +170,65 @@ data class PingResult (
 	val engine: String
 )
 
+/// `$/progress` notification: a stage of a running request.
+@Serializable
+data class ProgressParams (
+	/// The id of the request it belongs to.
+	val id: UInt,
+	val message: String
+)
+
+/// `restore`: rebuild the files of a gzip export.
+@Serializable
+data class RestoreParams (
+	/// An export folder or its manifest file.
+	val path: String,
+	val dest: String,
+	/// Replace the contents of a folder that is not empty.
+	val force: Boolean
+)
+
+@Serializable
+data class RestoreResult (
+	val destination: String,
+	val restoredCount: UInt
+)
+
+@Serializable
+data class TreeRow (
+	/// True for a folder row.
+	val folder: Boolean,
+	val name: String,
+	val relPath: String,
+	val depth: UInt,
+	/// Folders only.
+	val open: Boolean,
+	/// Files only.
+	val checked: Boolean,
+	val oversized: Boolean
+)
+
+@Serializable
+data class Rows (
+	val offset: UInt,
+	/// All rows, not only the ones returned.
+	val total: UInt,
+	val rows: List<TreeRow>
+)
+
+/// `session/rows`: the visible files as an indented folder tree, one row each.
+@Serializable
+data class RowsParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val offset: UInt,
+	/// At most 200 rows a request.
+	val limit: UInt,
+	/// Folders the user opened or closed. Top-level folders start open, the others closed, and all are
+	/// open while a search or format filter is set.
+	val toggled: List<String>
+)
+
 @Serializable
 data class SearchParams (
 	/// The root given to `session/open`.
@@ -126,10 +245,13 @@ data class SessionCounts (
 	val selected: UInt,
 	/// Selected files that also match the search and format filter.
 	val visible: UInt,
+	/// Visible files that are checked: what `session/export` writes.
 	val checked: UInt,
-	/// Checked files that will be exported, across all filters.
 	val checkedLines: UInt,
+	/// Visible files at or over the line limit.
 	val oversized: UInt,
+	/// Every category in the catalog with its file count, sorted by name.
+	val categories: List<CategoryCount>,
 	/// Path filter entries that matched no file, as typed.
 	val missingPaths: List<String>,
 	/// Extensions present in the catalog, for the format filter.

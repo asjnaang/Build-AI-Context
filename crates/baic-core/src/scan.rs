@@ -1,6 +1,7 @@
 //! The workspace scan: walk with `.gitignore`, skip lists and pruned folders, classify, read in parallel.
 //! Mirrors `scan_supported_files` in the Python CLI.
 
+use crate::cancel::CANCELED;
 use crate::gitignore::{self, PatternError, Spec};
 use crate::glob::matches_any;
 use crate::paths::{self, as_posix};
@@ -56,6 +57,7 @@ pub struct ScanOptions {
     /// Root-relative POSIX paths (from `select::resolve_scan_scope`) the walk is limited to, with the
     /// folders leading to them. `None` walks the whole root.
     pub only_paths: Option<Vec<String>>,
+    pub cancel: crate::cancel::Cancel,
 }
 
 pub type Skipped = BTreeMap<String, u64>;
@@ -90,6 +92,11 @@ pub fn detect_category(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, extensions)| extensions.contains(&suffix))
         .map(|(category, _)| category.as_str())
+}
+
+/// Whether a path looks like a credential file, which an export leaves out unless asked.
+pub fn is_secret_like(rel: &str) -> bool {
+    matches_any(rel, &scan_policy().secret_patterns)
 }
 
 /// `is_ignored`: the first reason a root-relative path is skipped.
@@ -244,6 +251,9 @@ impl Walker<'_> {
     fn walk(&mut self, root_lines: Vec<String>) -> Result<(), PatternError> {
         let mut folders = vec![(self.root.to_path_buf(), String::new(), root_lines)];
         while let Some((dir, rel_dir, inherited)) = folders.pop() {
+            if self.options.cancel.is_canceled() {
+                return Err(PatternError(CANCELED.into()));
+            }
             for (path, rel, lines) in self.visit(&dir, &rel_dir, &inherited)? {
                 folders.push((path, rel, lines));
             }
@@ -483,8 +493,16 @@ pub fn scan(
     let results: Vec<Result<SourceFile, &'static str>> = walker
         .pending
         .par_iter()
-        .map(|pending| classify(pending, read_mode))
+        .map(|pending| {
+            if options.cancel.is_canceled() {
+                return Err(CANCELED);
+            }
+            classify(pending, read_mode)
+        })
         .collect();
+    if options.cancel.is_canceled() {
+        return Err(PatternError(CANCELED.into()));
+    }
     let mut files = Vec::with_capacity(results.len());
     for result in results {
         match result {

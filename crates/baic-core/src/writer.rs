@@ -105,6 +105,7 @@ pub struct ExportContext<'a> {
     pub task: Option<&'a str>,
     pub transport: &'a str,
     pub binary_policy: &'a str,
+    pub cancel: &'a crate::cancel::Cancel,
     pub omitted: &'a [Value],
 }
 
@@ -197,6 +198,7 @@ pub fn write_text_export(
     let mut bundle_records = Vec::new();
     let rule = "=".repeat(60);
     for (index, bundle) in bundles.iter().enumerate() {
+        ctx.cancel.check().map_err(std::io::Error::other)?;
         let index = index + 1;
         let name = format!("{folder}_bundle_{index:03}_{}.txt", ctx.timestamp);
         let mut text_out = String::new();
@@ -482,6 +484,7 @@ pub fn write_targz_export_inner(
     let mut logical: Vec<&SourceFile> = ctx.transported.iter().collect();
     logical.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     let bytes_of = |f: &SourceFile| -> Result<Vec<u8>, String> {
+        ctx.cancel.check()?;
         match &f.bytes {
             Some(b) => Ok(b.clone()),
             None => {
@@ -567,12 +570,13 @@ pub fn write_targz_export_inner(
         let compressed: Vec<Vec<u8>> = physical
             .iter()
             .map(|p| {
-                targz::gzip(
+                ctx.cancel.check()?;
+                Ok(targz::gzip(
                     &targz::member_bytes(&p.path, p.mode, &p.data),
                     SPLIT_GZIP_LEVEL,
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         let end_blocks = targz::gzip(&[0u8; 1024], GZIP_LEVEL);
         let payload_size = |archive: usize| -> usize {
             let body = archive.div_ceil(3) * 4;

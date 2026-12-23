@@ -20,6 +20,10 @@ pub mod error_code {
     pub const NO_SESSION: i32 = -32003;
     /// The engine refused the request (for example an unknown category); the message says why.
     pub const REQUEST_FAILED: i32 = -32004;
+    /// The client canceled the request with `$/cancelRequest`.
+    pub const REQUEST_CANCELED: i32 = -32800;
+    /// The engine hit a bug; the server keeps running.
+    pub const INTERNAL_ERROR: i32 = -32603;
 }
 
 /// `initialize` request: the first request a client sends.
@@ -65,6 +69,8 @@ pub struct OpenParams {
     pub exclude_paths: String,
     /// `tar-gz` counts lines from newline bytes, `text` from decoded lines, as the CLI does.
     pub transport: String,
+    /// Keep the filters, the search and the checks of the session already open for this root.
+    pub keep_selection: bool,
 }
 
 /// `session/setFilters`: every field as typed; an empty field is no filter.
@@ -154,14 +160,156 @@ pub struct SessionCounts {
     pub selected: u32,
     /// Selected files that also match the search and format filter.
     pub visible: u32,
+    /// Visible files that are checked: what `session/export` writes.
     pub checked: u32,
-    /// Checked files that will be exported, across all filters.
     pub checked_lines: u32,
+    /// Visible files at or over the line limit.
     pub oversized: u32,
+    /// Every category in the catalog with its file count, sorted by name.
+    pub categories: Vec<CategoryCount>,
     /// Path filter entries that matched no file, as typed.
     pub missing_paths: Vec<String>,
     /// Extensions present in the catalog, for the format filter.
     pub formats: Vec<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryCount {
+    pub name: String,
+    pub count: u32,
+}
+
+/// `session/rows`: the visible files as an indented folder tree, one row each.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RowsParams {
+    /// The root given to `session/open`.
+    pub root: String,
+    pub offset: u32,
+    /// At most 200 rows a request.
+    pub limit: u32,
+    /// Folders the user opened or closed. Top-level folders start open, the others closed, and all are
+    /// open while a search or format filter is set.
+    pub toggled: Vec<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeRow {
+    /// True for a folder row.
+    pub folder: bool,
+    pub name: String,
+    pub rel_path: String,
+    pub depth: u32,
+    /// Folders only.
+    pub open: bool,
+    /// Files only.
+    pub checked: bool,
+    pub oversized: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rows {
+    pub offset: u32,
+    /// All rows, not only the ones returned.
+    pub total: u32,
+    pub rows: Vec<TreeRow>,
+}
+
+/// `session/export`: write the visible checked files.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExportParams {
+    /// The root given to `session/open`.
+    pub root: String,
+    /// Empty for a new folder under `.gen_files`; a relative path is taken from the root.
+    pub output_dir: String,
+    /// `tar-gz` or `text`.
+    pub transport: String,
+    pub split: bool,
+    pub redact: bool,
+    pub force_bundle: bool,
+    /// `include`, `skip` or `compressed-only`; empty means `include`.
+    pub binary_policy: String,
+    pub task: String,
+    pub project_overview: bool,
+    /// `txt`, `json`, or empty for no code graph.
+    pub graph: String,
+    /// False leaves secret-like files out even when the catalog holds them.
+    pub include_secret_files: bool,
+    pub update_gitignore: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub output_dir: String,
+    pub manifest_path: String,
+    pub prompt_path: String,
+    /// Empty when no code graph was asked for.
+    pub graph_paths: Vec<String>,
+    pub files_exported: u32,
+    pub packages: u32,
+    /// Parts an oversized tar-gz payload was split into without `split`; 0 when it was not.
+    pub auto_split_parts: u32,
+}
+
+/// `session/writeTree` and `session/writeGraph`: write one artifact of the whole catalog to `.gen_files`.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ArtifactParams {
+    /// The root given to `session/open`.
+    pub root: String,
+    /// `txt` or `json`; the file tree is always text.
+    pub format: String,
+    pub update_gitignore: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactResult {
+    /// One path, or one for each part when the artifact is over 19.7 MB.
+    pub paths: Vec<String>,
+}
+
+/// `restore`: rebuild the files of a gzip export.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RestoreParams {
+    /// An export folder or its manifest file.
+    pub path: String,
+    pub dest: String,
+    /// Replace the contents of a folder that is not empty.
+    pub force: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    pub destination: String,
+    pub restored_count: u32,
+}
+
+/// `$/progress` notification: a stage of a running request.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressParams {
+    /// The id of the request it belongs to.
+    pub id: u32,
+    pub message: String,
 }
 
 #[typeshare]
@@ -198,4 +346,11 @@ pub const CAPABILITIES: &[&str] = &[
     "session/setVisibleChecked",
     "session/addPaths",
     "session/page",
+    "session/rows",
+    "session/export",
+    "session/writeTree",
+    "session/writeGraph",
+    "restore",
+    "$/progress",
+    "$/cancelRequest",
 ];
