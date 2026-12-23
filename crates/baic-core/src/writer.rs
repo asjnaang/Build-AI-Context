@@ -7,6 +7,7 @@ use crate::scan::SourceFile;
 use crate::text;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const TASK_PLACEHOLDER: &str = "[PASTE THE SPECIFIC FEATURE / BUGFIX / REFACTOR REQUEST HERE]";
@@ -734,17 +735,40 @@ pub fn write_targz_export_inner(
     Ok((path, auto_split.then_some(part_count)))
 }
 
+/// A new `.partial` sibling of `path`. It must not exist yet, so a file or link already there is never
+/// written through.
+fn create_partial(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    let mut attempt = 0u32;
+    loop {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{}-{attempt}.partial", std::process::id()));
+        let partial = PathBuf::from(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
+        {
+            Ok(file) => return Ok((partial, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 1000 => {
+                attempt += 1
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Write through a `.partial` sibling and rename it into place, so an export killed part way leaves no file
 /// that looks complete. The manifest is written last, so a folder without one is an unfinished export.
 pub fn write_atomic(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> std::io::Result<()> {
     let path = path.as_ref();
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".partial");
-    let partial = PathBuf::from(partial);
-    std::fs::write(&partial, data)?;
-    std::fs::rename(&partial, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&partial);
-    })
+    let (partial, mut file) = create_partial(path)?;
+    let written = file.write_all(data.as_ref());
+    drop(file);
+    written
+        .and_then(|()| std::fs::rename(&partial, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&partial);
+        })
 }
 
 #[cfg(test)]
@@ -757,5 +781,16 @@ mod atomic_tests {
         super::write_atomic(&target, b"two").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn write_atomic_keeps_a_file_that_has_the_partial_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir
+            .path()
+            .join(format!("out.txt.{}-0.partial", std::process::id()));
+        std::fs::write(&taken, b"mine").unwrap();
+        super::write_atomic(dir.path().join("out.txt"), b"new").unwrap();
+        assert_eq!(std::fs::read(&taken).unwrap(), b"mine");
     }
 }

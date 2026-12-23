@@ -1,7 +1,11 @@
 //! JSON-RPC 2.0 framing with `Content-Length` headers (the LSP base protocol) over any byte streams.
 
 use serde_json::{json, Value};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
+
+/// Larger messages are refused: no client request comes near this, and the length is read before the body.
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_HEADER_BYTES: u64 = 8 * 1024;
 
 /// Reads one message. Returns `Ok(None)` at end of input.
 pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
@@ -10,7 +14,12 @@ pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut line = String::new();
     loop {
         line.clear();
-        if reader.read_line(&mut line)? == 0 {
+        if reader
+            .by_ref()
+            .take(MAX_HEADER_BYTES)
+            .read_line(&mut line)?
+            == 0
+        {
             return Ok(None);
         }
         let header = line.trim_end_matches(['\r', '\n']);
@@ -29,6 +38,12 @@ pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
     }
     let length = length
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length"))?;
+    if length > MAX_MESSAGE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "message is too large",
+        ));
+    }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body)?;
     serde_json::from_slice(&body)
@@ -68,6 +83,13 @@ mod tests {
         assert_eq!(read_message(&mut reader).unwrap(), Some(first));
         assert_eq!(read_message(&mut reader).unwrap(), Some(second));
         assert_eq!(read_message(&mut reader).unwrap(), None);
+    }
+
+    #[test]
+    fn refuses_an_oversized_message_before_allocating_it() {
+        let header = format!("Content-Length: {}\r\n\r\n", u64::MAX);
+        let error = read_message(&mut Cursor::new(header.into_bytes())).unwrap_err();
+        assert_eq!(error.to_string(), "message is too large");
     }
 
     #[test]

@@ -240,14 +240,26 @@ impl Walker<'_> {
             || parents(rel).any(|p| self.forced_roots.contains(p))
     }
 
-    fn walk(
+    /// Walk with a list of folders still to visit, so a deep tree cannot exhaust the stack.
+    fn walk(&mut self, root_lines: Vec<String>) -> Result<(), PatternError> {
+        let mut folders = vec![(self.root.to_path_buf(), String::new(), root_lines)];
+        while let Some((dir, rel_dir, inherited)) = folders.pop() {
+            for (path, rel, lines) in self.visit(&dir, &rel_dir, &inherited)? {
+                folders.push((path, rel, lines));
+            }
+        }
+        Ok(())
+    }
+
+    /// Record one folder's files and return its folders to walk, each with the ignore rules it inherits.
+    fn visit(
         &mut self,
         dir: &Path,
         rel_dir: &str,
         inherited: &[String],
-    ) -> Result<(), PatternError> {
+    ) -> Result<Vec<(PathBuf, String, Vec<String>)>, PatternError> {
         let Ok(entries) = std::fs::read_dir(dir) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let mut dirs = Vec::new();
         let mut files = Vec::new();
@@ -257,9 +269,9 @@ impl Walker<'_> {
             let is_dir = std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir());
             if is_dir {
                 let is_link = entry.file_type().is_ok_and(|t| t.is_symlink());
-                dirs.push((name, is_link));
+                dirs.push((name, entry.path(), is_link));
             } else {
-                files.push(name);
+                files.push((name, entry.path()));
             }
         }
         let mut lines = inherited.to_vec();
@@ -278,7 +290,7 @@ impl Walker<'_> {
             }
         };
         let mut kept = Vec::new();
-        for (name, is_link) in dirs {
+        for (name, path, is_link) in dirs {
             let rel = join(&name);
             if !self.in_scope(&rel) && !self.scope_parents.contains(&rel) {
                 continue;
@@ -292,10 +304,10 @@ impl Walker<'_> {
                 Some(reason) if !forced => self.skip(reason),
                 // os.walk lists a symlinked folder but does not enter it.
                 _ if is_link => {}
-                _ => kept.push((name, rel)),
+                _ => kept.push((path, rel, lines.clone())),
             }
         }
-        for name in files {
+        for (name, path) in files {
             let rel = join(&name);
             if !self.in_scope(&rel) {
                 continue;
@@ -330,17 +342,14 @@ impl Walker<'_> {
                 "text"
             };
             self.pending.push(Pending {
-                path: dir.join(&name),
+                path,
                 rel,
                 category,
                 encoding,
                 force_format,
             });
         }
-        for (name, rel) in kept {
-            self.walk(&dir.join(&name), &rel, &lines)?;
-        }
-        Ok(())
+        Ok(kept)
     }
 }
 
@@ -470,7 +479,7 @@ pub fn scan(
         pending: Vec::new(),
     };
     let root_lines = gitignore::read_lines(&root.join(".gitignore"));
-    walker.walk(walker.root, "", &root_lines)?;
+    walker.walk(root_lines)?;
     let results: Vec<Result<SourceFile, &'static str>> = walker
         .pending
         .par_iter()
@@ -490,4 +499,32 @@ pub fn scan(
 /// Root-relative POSIX text of a path under `root`.
 pub fn rel_text(path: &Path, root: &Path) -> Option<String> {
     path.strip_prefix(root).ok().map(as_posix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_very_deep_tree_is_walked_on_a_small_stack() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut path = dir.path().to_path_buf();
+        for _ in 0..300 {
+            path.push("d");
+        }
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("a.py"), "x = 1\n").unwrap();
+        let root = dir.path().to_path_buf();
+        let files = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                scan(&root, &ScanOptions::default(), ReadMode::Metadata)
+                    .unwrap()
+                    .0
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(files.len(), 1);
+    }
 }

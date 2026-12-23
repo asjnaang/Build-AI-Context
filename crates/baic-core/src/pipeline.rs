@@ -278,8 +278,9 @@ pub fn write_export(
     });
     if let Some(parts) = auto_parts {
         reporter.info(&format!(
-            "The payload was over {} bytes, so it was written as {parts} parts, as with --split.",
-            thousands(crate::sizecap::MAX_OUTPUT_BYTES as u128)
+            "The payload was over {} bytes, so it was written as {parts} {}, as with --split.",
+            thousands(crate::sizecap::MAX_OUTPUT_BYTES as u128),
+            plural(parts, "part", "parts")
         ));
     }
     let mut overview_path = None;
