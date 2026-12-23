@@ -346,6 +346,12 @@ impl Walker<'_> {
                     continue;
                 }
             };
+            // A link's name says nothing about its target, which may be private or outside the project.
+            // A target inside the project is scanned under its own path and rules.
+            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+                self.skip("symbolic_link");
+                continue;
+            }
             let encoding = if is_binary_format(&suffix) {
                 "base64"
             } else {

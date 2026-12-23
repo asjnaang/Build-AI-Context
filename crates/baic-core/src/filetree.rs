@@ -62,9 +62,19 @@ pub fn generate_parts(files: &[SourceFile], root: &Path) -> Vec<String> {
     sizecap::split_text(&header, &sections, None, None)
 }
 
-/// `<root>/.gen_files`, created if needed.
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// `<root>/.gen_files`, created if needed. A link there is refused, so nothing is written elsewhere.
 pub fn generated_files_dir(root: &Path) -> std::io::Result<PathBuf> {
     let output = root.join(GENERATED_FILES_DIR);
+    if is_link(&output) {
+        return Err(std::io::Error::other(format!(
+            "{} is a link. Remove it, or choose a folder with --output-dir.",
+            output.display()
+        )));
+    }
     std::fs::create_dir_all(&output)?;
     Ok(output)
 }
@@ -86,7 +96,8 @@ const LEGACY_PATTERNS: &[&str] = &[
 /// root has a `.gitignore`.
 pub fn update_gitignore(root: &Path) -> std::io::Result<()> {
     let path = root.join(".gitignore");
-    if !path.is_file() {
+    // Never write through a link: its target may be outside the project.
+    if is_link(&path) || !path.is_file() {
         return Ok(());
     }
     let raw = std::fs::read(&path)?;

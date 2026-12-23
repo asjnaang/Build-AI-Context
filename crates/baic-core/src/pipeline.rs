@@ -278,12 +278,19 @@ fn write_export_into(
                 .as_str()
                 .unwrap_or("exported_sources")
                 .to_string();
-            filetree::generated_files_dir(&root)
+            let export = filetree::generated_files_dir(&root)
                 .map_err(|e| e.to_string())?
                 .join(format!(
                     "{prefix}_{folder}_{}",
                     filetree::generate_timestamp()
-                ))
+                ));
+            if export.is_symlink() {
+                return Err(format!(
+                    "{} is a link. Remove it and try again.",
+                    export.display()
+                ));
+            }
+            export
         }
     };
     let dir_name = output_dir
