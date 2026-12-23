@@ -129,4 +129,36 @@ class GzipExportTest {
         val forced = scan(dir.toString(), ScanOptions(forceIgnoredPaths = listOf("secret.py")))
         assertTrue(forced.files.any { it.relPath == "secret.py" })
     }
+
+    @Test
+    fun forcingANormalFolderLeavesItsIgnoredFoldersOut(@TempDir root: Path) {
+        for ((index, pattern) in listOf("app/out/", "app/out/*", "app/out/**").withIndex()) {
+            val dir = root.resolve("case$index")
+            Files.createDirectories(dir.resolve("app/out"))
+            Files.writeString(dir.resolve(".gitignore"), "$pattern\n")
+            Files.writeString(dir.resolve("app/main.py"), "a = 1\n")
+            Files.writeString(dir.resolve("app/out/run.json"), "{}\n")
+            fun forced(vararg paths: String) =
+                scan(dir.toString(), ScanOptions(forceIgnoredPaths = paths.toList())).files.map { it.relPath }.sorted()
+            assertEquals(listOf("app/main.py"), forced("app", root.toString()))
+            assertEquals(listOf("app/main.py", "app/out/run.json"), forced("app", "app/out"))
+        }
+    }
+
+    @Test
+    fun paxHeaderNamesTheNextMember() {
+        val long = "app/${"nested/".repeat(20)}Größe.kt"
+        val body = " path=$long\n".toByteArray()
+        val header = "${body.size + 3}".toByteArray() + body
+        fun source(name: String, data: ByteArray) =
+            GzipSource(name, "java_kotlin", data.size.toLong(), sha256OfBytes(data), data, 420, "text")
+        val archive = packUstar(
+            listOf(source("a", header), source("b", "long".toByteArray()), source("c.kt", "short".toByteArray())),
+        )
+        archive[156] = 'x'.code.toByte()
+        assertEquals(
+            listOf(long to "long", "c.kt" to "short"),
+            unpackUstar(archive).map { (path, data) -> path to String(data) },
+        )
+    }
 }

@@ -11,6 +11,35 @@ internal object Json {
         return sb.toString()
     }
 
+    /** Readable JSON with each flat record of a list on one line, byte-identical to the CLI's. */
+    fun stringifyManifest(value: Any?): String {
+        val sb = StringBuilder()
+        writeManifest(value, sb, "", false)
+        return sb.toString()
+    }
+
+    private fun writeManifest(value: Any?, sb: StringBuilder, indent: String, inList: Boolean) {
+        val isList = value is Iterable<*>
+        val items: List<Pair<String, Any?>> = when (value) {
+            is Map<*, *> -> value.entries.map { (key, item) -> escape(key.toString()) to item }
+            is Iterable<*> -> value.map { "" to it }
+            else -> return write(value, sb, 0, 0)
+        }
+        val open = if (isList) '[' else '{'
+        val close = if (isList) ']' else '}'
+        val flat = !isList && inList && items.none { (_, item) -> item is Map<*, *> || item is Iterable<*> }
+        sb.append(open)
+        val inner = "$indent  "
+        items.forEachIndexed { index, (key, item) ->
+            if (index > 0) sb.append(',')
+            if (!flat) sb.append('\n').append(inner)
+            if (!isList) sb.append(key).append(if (flat) ":" else ": ")
+            writeManifest(item, sb, inner, isList)
+        }
+        if (!flat && items.isNotEmpty()) sb.append('\n').append(indent)
+        sb.append(close)
+    }
+
     private fun write(value: Any?, sb: StringBuilder, indent: Int, level: Int) {
         when (value) {
             null -> sb.append("null")
