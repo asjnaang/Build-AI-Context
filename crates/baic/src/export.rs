@@ -305,9 +305,7 @@ pub fn catalog(args: &ExportArgs) -> Result<Option<Value>, String> {
         json!(select::merge_excluded_paths(&pruned, &excluded_paths)),
     );
     meta.insert("excluded_formats".into(), json!(excluded_formats));
-    if kept.is_empty() {
-        return Ok(None);
-    }
+    // Like the Python CLI, the catalog is printed before the "no files remain" check.
     let mut sorted_meta: Vec<(String, Value)> = meta.into_iter().collect();
     sorted_meta.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(Some(json!({

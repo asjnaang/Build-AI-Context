@@ -63,6 +63,7 @@ EXTRA = {
         "category-alias": ["--categories", "py", "TS", "--transport", "text"],
         "stem-and-ext": ["--paths", "naïve", ".ts", "upper", "--transport", "text"],
         "absolute": ["--paths", "{root}/src", "--transport", "text"],
+        "backslash": ["--paths", "src\\gen", "docs\\a\\final.md", "--transport", "text"],
         "forced-gitignored": ["--all", "--force-ignored", "--paths", "src/sub", "logs", "--transport", "text"],
         "force-formats": ["--all", "--force-include-formats", "log", "lock"],
     },

@@ -145,3 +145,68 @@ fn version_matches_the_engine() {
         format!("build-ai-context {}", baic_core::ENGINE_VERSION)
     );
 }
+
+#[test]
+fn session_methods_hold_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join("modules/m")).unwrap();
+    std::fs::write(dir.path().join("src/a.py"), "a = 1\n").unwrap();
+    std::fs::write(dir.path().join("src/b.ts"), "b\n".repeat(30)).unwrap();
+    std::fs::write(dir.path().join("modules/m/c.py"), "c\n").unwrap();
+    let root = dir.path().to_string_lossy().into_owned();
+    let mut server = Server::start();
+    server.request(
+        1,
+        "initialize",
+        json!({"protocol": PROTOCOL_VERSION, "client": "test 0"}),
+    );
+    let missing = server.request(2, "session/page", json!({"root": root, "limit": 10}));
+    assert_eq!(missing["error"]["code"], json!(error_code::NO_SESSION));
+    let opened = server.request(
+        3,
+        "session/open",
+        json!({"root": root, "excludePaths": "modules", "transport": "text"}),
+    );
+    assert_eq!(opened["result"]["total"], json!(2), "{opened}");
+    let filtered = server.request(
+        4,
+        "session/setFilters",
+        json!({"root": root, "maxFileLines": 20}),
+    );
+    assert_eq!(filtered["result"]["checked"], json!(1));
+    assert_eq!(filtered["result"]["oversized"], json!(1));
+    server.request(
+        5,
+        "session/toggleFile",
+        json!({"root": root, "relPath": "src/b.ts", "checked": true}),
+    );
+    let searched = server.request(
+        6,
+        "session/setSearch",
+        json!({"root": root, "text": "a.py"}),
+    );
+    assert_eq!(searched["result"]["visible"], json!(1));
+    assert_eq!(searched["result"]["checked"], json!(2));
+    let page = server.request(
+        7,
+        "session/page",
+        json!({"root": root, "offset": 0, "limit": 100}),
+    );
+    assert_eq!(page["result"]["rows"][0]["relPath"], json!("src/a.py"));
+    let refused = server.request(
+        8,
+        "session/setFilters",
+        json!({"root": root, "categories": ["cobol"]}),
+    );
+    assert_eq!(refused["error"]["code"], json!(error_code::REQUEST_FAILED));
+    let bad = server.request(
+        9,
+        "session/toggleFile",
+        json!({"root": root, "checked": "yes"}),
+    );
+    assert_eq!(bad["error"]["code"], json!(error_code::INVALID_PARAMS));
+    server.request(10, "shutdown", Value::Null);
+    server.notify("exit");
+    assert_eq!(server.wait(), 0);
+}

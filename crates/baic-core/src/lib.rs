@@ -12,6 +12,7 @@ pub mod protocol;
 pub mod rpc;
 pub mod scan;
 pub mod select;
+pub mod session;
 pub mod text;
 
 /// Engine version, shared by the CLI and `baic serve`.

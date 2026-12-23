@@ -33,6 +33,7 @@ dependencies = [
  "baic-core",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

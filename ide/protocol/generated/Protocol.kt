@@ -7,6 +7,53 @@ package com.buildaicontext.protocol
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
+/// `session/addPaths`: the current file or an explorer selection, added to the path filter.
+@Serializable
+data class AddPathsParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val paths: List<String>
+)
+
+@Serializable
+data class CheckedParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val checked: Boolean
+)
+
+@Serializable
+data class FileRow (
+	val relPath: String,
+	val category: String,
+	val lineCount: UInt,
+	val checked: Boolean,
+	val oversized: Boolean
+)
+
+/// `session/setFilters`: every field as typed; an empty field is no filter.
+@Serializable
+data class FilterParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val categories: List<String>,
+	/// True when the categories list is a choice (an empty list then selects nothing).
+	val categoriesConstrained: Boolean,
+	val paths: String,
+	val filename: String,
+	val keywords: String,
+	/// Files with at least this many lines start unchecked; 0 checks every file.
+	val maxFileLines: UInt
+)
+
+@Serializable
+data class FormatParams (
+	/// The root given to `session/open`.
+	val root: String,
+	/// An extension such as `.py`, `(no extension)`, or empty for every format.
+	val format: String
+)
+
 /// `initialize` request: the first request a client sends.
 @Serializable
 data class InitializeParams (
@@ -25,10 +72,76 @@ data class InitializeResult (
 	val capabilities: List<String>
 )
 
+/// `session/open`: scan a workspace root. Any change to these options needs a new `session/open`.
+@Serializable
+data class OpenParams (
+	val root: String,
+	val includeSecretFiles: Boolean,
+	/// Paths to include even when git-ignored, as typed (the core splits them).
+	val forcedPaths: String,
+	val forceIncludeFormats: List<String>,
+	/// Extensions as typed, e.g. `md, json`.
+	val excludeFormats: String,
+	/// Paths as typed; existing folders are never walked.
+	val excludePaths: String,
+	/// `tar-gz` counts lines from newline bytes, `text` from decoded lines, as the CLI does.
+	val transport: String
+)
+
+@Serializable
+data class Page (
+	val offset: UInt,
+	val visible: UInt,
+	val rows: List<FileRow>
+)
+
+@Serializable
+data class PageParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val offset: UInt,
+	/// At most 100 rows a page.
+	val limit: UInt
+)
+
 /// `ping` result: lets a client tell a hung server from a slow request.
 @Serializable
 data class PingResult (
 	val engine: String
+)
+
+@Serializable
+data class SearchParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val text: String
+)
+
+/// What every session method returns: enough for the panel's header, badges and warnings.
+@Serializable
+data class SessionCounts (
+	/// Supported files in the catalog.
+	val total: UInt,
+	/// Files the filters select.
+	val selected: UInt,
+	/// Selected files that also match the search and format filter.
+	val visible: UInt,
+	val checked: UInt,
+	/// Checked files that will be exported, across all filters.
+	val checkedLines: UInt,
+	val oversized: UInt,
+	/// Path filter entries that matched no file, as typed.
+	val missingPaths: List<String>,
+	/// Extensions present in the catalog, for the format filter.
+	val formats: List<String>
+)
+
+@Serializable
+data class ToggleParams (
+	/// The root given to `session/open`.
+	val root: String,
+	val relPath: String,
+	val checked: Boolean
 )
 
 
