@@ -324,7 +324,7 @@ both marketplaces are the rollback.
 | 3 | R8 BOM, latin-1, CRLF, form feed, `\u2028` line counts and hashes | edge `bom.py`, `crlf.py`, `latin1.txt` and patterns `ff.py`, `empty.py`: line counts and SHA-256 equal in text (decoded lines) and tar-gz (newline bytes) modes |
 | 3 | R12 exclude-paths prune behaves as on `fix/exclude-paths-scan-prune` | `exclude-dir`, `forced-in-excluded` and `bare-exclude` (an existing folder, a bare name, a missing path) are zero diff, including `skipped.excluded_path` and `excluded_paths` |
 | 3 | D13 session: toggled file survives a search change; large files start unchecked; export uses the checked set | `crates/baic-core/src/session.rs` tests and `crates/baic/tests/serve.rs`: large files start unchecked, a toggle survives search and format changes, filters compose and report missing paths, a rejected filter keeps the previous state; `checked_files` is what item 5 exports. Speed (D12): the catalog of /tmp/mainapp (12,740 files) takes 0.46 s in Rust and 6.2 s in Python |
-| 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | TODO |
+| 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | `tests/parity/run.py --only tree graph-txt graph-json`: byte-identical filetree and graph (txt and JSON) on the fixtures, the generated `patterns` and `--large` workspaces (filetree and graph split into parts within 19.5 to 19.7 MB) and three real repositories; CI runs it against Python on Linux and Windows. Edge `pep695.py`, `syntax_error.py`, `bom.py` and `graph_cases.py` (nested classes, decorators, async, a `def` under `try:` in a class and under `if` at module level) match the oracle. Graph of /tmp/mainapp: 0.9 s in Rust, 9.9 s in Python |
 | 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | TODO |
 | 5 | R11 killed mid-export leaves no complete-looking output | TODO |
 | 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | TODO |
@@ -344,7 +344,7 @@ on the code before the item.
 - [x] 2b CI build of every target (`Build the Rust baic for every target in CI`)
 - [ ] 2c Plugin-layout smoke
 - [x] 3 Rust core: scan and selection (`Port scan and selection to the Rust core`, `Hold the panel selection in a Rust core session`)
-- [ ] 4 Rust core: filetree, graph, parts
+- [x] 4 Rust core: filetree, graph, parts (`Write the filetree from the Rust core`, `Build the code graph in the Rust core`)
 - [ ] 5 Rust core: export writers
 - [ ] 6 Rust CLI surface and PyPI packaging
 - [ ] 7 VS Code on `baic serve`
@@ -377,8 +377,8 @@ on the code before the item.
 - R13 lands in Python first on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer must match it in item 5.
 
 ## Handoff
-- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a, 2b and 3 are done. 2c waits only on the macOS
-  arm64 smoke job, which needs a GitHub macOS runner. Next is item 4.
+- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a, 2b, 3 and 4 are done. 2c waits only on the macOS
+  arm64 smoke job, which needs a GitHub macOS runner. Next is item 5 (export writers).
 - Add commits on top; don't rewrite the pushed history of this PR branch.
 - `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
 - Ask Evan about the Apple Developer and Windows signing accounts before item 9.
