@@ -448,3 +448,268 @@ pub fn write_project_overview(
     std::fs::write(&path, lines.join("\n"))?;
     Ok(path)
 }
+
+pub const SPLIT_PAYLOAD_MAX_BYTES: usize = 19_900_000;
+const GZIP_LEVEL: u32 = 1;
+const SPLIT_GZIP_LEVEL: u32 = 4;
+
+struct Physical {
+    path: String,
+    category: String,
+    encoding: String,
+    mode: u32,
+    data: Vec<u8>,
+    sha256: String,
+}
+
+/// tar-gz transport: payload text files (one, or several with `--split`), the prompt and the manifest.
+pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, String> {
+    use crate::targz;
+    let io = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(ctx.output_dir).map_err(io)?;
+    let folder = folder_name(ctx.root);
+    let mut manifest = base_manifest(ctx, 0);
+    std::fs::write(
+        ctx.output_dir.join(PROMPT_OUTPUT_NAME),
+        prompt_content(ctx.transport, ctx.task),
+    )
+    .map_err(io)?;
+    let mut logical: Vec<&SourceFile> = ctx.transported.iter().collect();
+    logical.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    let bytes_of = |f: &SourceFile| -> Result<Vec<u8>, String> {
+        match &f.bytes {
+            Some(b) => Ok(b.clone()),
+            None => {
+                let data = std::fs::read(&f.abs_path).map_err(io)?;
+                if data.len() as u64 != f.size_bytes || targz::sha256_hex(&data) != f.sha256 {
+                    return Err(format!("Source changed during export: {}", f.rel_path));
+                }
+                Ok(data)
+            }
+        }
+    };
+    let mut physical: Vec<Physical> = Vec::new();
+    let mut reassembly: Vec<Value> = Vec::new();
+    let mut owner: std::collections::HashMap<String, String> = Default::default();
+    let cap = SPLIT_PAYLOAD_MAX_BYTES;
+    for f in &logical {
+        let data = bytes_of(f)?;
+        let max_member = if split {
+            (cap * 3 / 8).saturating_sub((128 * 1024).min(cap / 8)).max(1)
+        } else {
+            usize::MAX
+        };
+        if data.len() <= max_member {
+            physical.push(Physical {
+                path: f.rel_path.clone(),
+                category: f.category.clone(),
+                encoding: f.encoding.clone(),
+                mode: f.mode,
+                sha256: f.sha256.clone(),
+                data,
+            });
+            continue;
+        }
+        let count = data.len().div_ceil(max_member);
+        let key = &targz::sha256_hex(f.rel_path.as_bytes())[..16];
+        let mut members = Vec::new();
+        for (index, part) in data.chunks(max_member).enumerate() {
+            let path = format!(".baic-file-parts/{key}/{:06}-of-{count:06}.part", index + 1);
+            owner.insert(path.clone(), f.rel_path.clone());
+            members.push(path.clone());
+            physical.push(Physical {
+                path,
+                category: f.category.clone(),
+                encoding: "base64".to_string(),
+                mode: f.mode,
+                sha256: targz::sha256_hex(part),
+                data: part.to_vec(),
+            });
+        }
+        let mut record = Map::new();
+        record.insert("path".into(), json!(f.rel_path));
+        record.insert("size_bytes".into(), json!(f.size_bytes));
+        record.insert("sha256".into(), json!(f.sha256));
+        record.insert("mode".into(), json!(f.mode));
+        record.insert("members".into(), json!(members));
+        reassembly.push(Value::Object(record));
+    }
+    // Groups of physical members (indexes) and their archives.
+    let (groups, archives): (Vec<Vec<usize>>, Vec<Vec<u8>>) = if split {
+        let probe = format!("{folder}_context_part_001_of_999_{}.tar.gz", ctx.timestamp);
+        let compressed: Vec<Vec<u8>> = physical
+            .iter()
+            .map(|p| targz::gzip(&targz::member_bytes(&p.path, p.mode, &p.data), SPLIT_GZIP_LEVEL))
+            .collect();
+        let end_blocks = targz::gzip(&[0u8; 1024], GZIP_LEVEL);
+        let payload_size = |archive: usize| -> usize {
+            let body = archive.div_ceil(3) * 4;
+            let wrapped = body as i64 + (body as i64 - 1).div_euclid(76) + 1;
+            let header = format!(
+                "BAIC-ENCODED-CONTEXT-V1\narchive-name: {probe}\ncontent-format: tar+gzip\ntransport-encoding: base64\narchive-size-bytes: {archive}\narchive-sha256: {z}\nbase64-body-size-bytes: {body}\nbase64-body-sha256: {z}\n\n",
+                z = "0".repeat(64)
+            );
+            header.len() + wrapped as usize
+        };
+        let (mut low, mut high) = (0usize, cap);
+        while low < high {
+            let middle = (low + high + 1) / 2;
+            if payload_size(middle) <= cap {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        let budget = low.saturating_sub(end_blocks.len()).max(1);
+        let items: Vec<crate::packing::Item> = physical
+            .iter()
+            .zip(&compressed)
+            .map(|(p, c)| crate::packing::Item {
+                path: p.path.clone(),
+                weight: c.len(),
+            })
+            .collect();
+        let index_of: std::collections::HashMap<&str, usize> = physical
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.path.as_str(), i))
+            .collect();
+        let mut parts: Vec<(Vec<usize>, Vec<u8>)> = Vec::new();
+        for group in crate::packing::pack(&items, budget) {
+            let mut members: Vec<usize> = group.iter().map(|i| index_of[i.path.as_str()]).collect();
+            members.sort_by(|a, b| physical[*a].path.cmp(&physical[*b].path));
+            let mut archive: Vec<u8> = Vec::new();
+            for &m in &members {
+                archive.extend_from_slice(&compressed[m]);
+            }
+            archive.extend_from_slice(&end_blocks);
+            if targz::payload_bytes(&probe, &archive).0.len() > cap {
+                let first = &physical[members[0]].path;
+                return Err(format!(
+                    "File cannot fit in one {cap}-byte payload: {}",
+                    owner.get(first).unwrap_or(first)
+                ));
+            }
+            parts.push((members, archive));
+        }
+        parts.sort_by(|a, b| physical[a.0[0]].path.cmp(&physical[b.0[0]].path));
+        parts.into_iter().unzip()
+    } else {
+        let members: Vec<(String, u32, &[u8])> = physical
+            .iter()
+            .map(|p| (p.path.clone(), p.mode, p.data.as_slice()))
+            .collect();
+        let tar = targz::archive_tar(&members);
+        (
+            vec![(0..physical.len()).collect()],
+            vec![targz::gzip(&tar, GZIP_LEVEL)],
+        )
+    };
+    let part_count = groups.len();
+    let mut records = Vec::new();
+    let mut part_of: std::collections::HashMap<usize, usize> = Default::default();
+    for (index, (members, archive)) in groups.iter().zip(&archives).enumerate() {
+        let part = index + 1;
+        let suffix = if split {
+            format!("_part_{part:03}_of_{part_count:03}")
+        } else {
+            String::new()
+        };
+        let archive_name = format!("{folder}_context{suffix}_{}.tar.gz", ctx.timestamp);
+        let payload_name = format!("{folder}_payload{suffix}_{}.txt", ctx.timestamp);
+        let (payload, body) = targz::payload_bytes(&archive_name, archive);
+        if split && payload.len() > cap {
+            return Err(format!("Generated payload exceeds split limit: {payload_name}"));
+        }
+        std::fs::write(ctx.output_dir.join(&payload_name), &payload).map_err(io)?;
+        for &m in members {
+            part_of.insert(m, part);
+        }
+        let mut record = Map::new();
+        record.insert("part".into(), json!(part));
+        record.insert("part_count".into(), json!(part_count));
+        record.insert("payload".into(), json!(payload_name));
+        record.insert("payload_size_bytes".into(), json!(payload.len()));
+        record.insert("payload_sha256".into(), json!(targz::sha256_hex(&payload)));
+        record.insert("base64_body_size_bytes".into(), json!(body.len()));
+        record.insert("base64_body_sha256".into(), json!(targz::sha256_hex(&body)));
+        record.insert("archive_name".into(), json!(archive_name));
+        record.insert("archive_size_bytes".into(), json!(archive.len()));
+        record.insert("archive_sha256".into(), json!(targz::sha256_hex(archive)));
+        record.insert(
+            "entries".into(),
+            json!(members.iter().map(|&m| physical[m].path.clone()).collect::<Vec<_>>()),
+        );
+        records.push(Value::Object(record));
+    }
+    let entries: Vec<Value> = physical
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut entry = Map::new();
+            entry.insert("path".into(), json!(p.path));
+            entry.insert("category".into(), json!(p.category));
+            entry.insert(
+                "content_kind".into(),
+                json!(if p.encoding != "text" { "binary" } else { "text" }),
+            );
+            let gz = crate::paths::suffix(crate::paths::name(&p.path)).to_lowercase() == ".gz";
+            entry.insert("source_format".into(), if gz { json!("gzip") } else { Value::Null });
+            entry.insert("transport_encoding".into(), json!("identity"));
+            entry.insert("size_bytes".into(), json!(p.data.len()));
+            entry.insert("sha256".into(), json!(p.sha256));
+            entry.insert("mode".into(), json!(p.mode));
+            entry.insert("payload_part".into(), json!(part_of[&i]));
+            Value::Object(entry)
+        })
+        .collect();
+    let mut transport = Map::new();
+    transport.insert("format".into(), json!("tar+gzip+base64"));
+    transport.insert("split".into(), json!(split));
+    transport.insert("payload_count".into(), json!(part_count));
+    transport.insert("payloads".into(), Value::Array(records.clone()));
+    transport.insert("deterministic".into(), json!(true));
+    transport.insert("reassembly".into(), Value::Array(reassembly.clone()));
+    if !split {
+        if let Value::Object(first) = &records[0] {
+            for (key, value) in first {
+                if !["part", "part_count", "entries"].contains(&key.as_str()) {
+                    transport.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    let schema = if !reassembly.is_empty() {
+        5
+    } else if split {
+        4
+    } else {
+        3
+    };
+    manifest.insert("schema_version".into(), json!(schema));
+    manifest.insert(
+        "transported_files".into(),
+        json!(logical.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>()),
+    );
+    if let Some(Value::Object(summary)) = manifest.get_mut("summary") {
+        summary.insert("transported_file_count".into(), json!(entries.len()));
+        summary.insert(
+            "transported_total_bytes".into(),
+            json!(physical.iter().map(|p| p.data.len()).sum::<usize>()),
+        );
+    }
+    manifest.insert("transport".into(), Value::Object(transport));
+    manifest.insert("archive_entries".into(), Value::Array(entries));
+    manifest.insert("payload_count".into(), json!(part_count));
+    manifest.insert("bundle_count".into(), json!(0));
+    manifest.insert("bundles".into(), json!([]));
+    let path = ctx
+        .output_dir
+        .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
+    std::fs::write(
+        &path,
+        pyjson::dumps_unicode(&Value::Object(manifest), Some(2)) + "\n",
+    )
+    .map_err(io)?;
+    Ok(path)
+}

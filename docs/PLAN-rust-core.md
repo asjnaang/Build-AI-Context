@@ -378,7 +378,15 @@ on the code before the item.
 
 ## Handoff
 - Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a, 2b, 3 and 4 are done. 2c waits only on the macOS
-  arm64 smoke job, which needs a GitHub macOS runner. Next is item 5 (export writers).
-- Add commits on top; don't rewrite the pushed history of this PR branch.
+  arm64 smoke job, which needs a GitHub macOS runner.
+- Item 5 (Dec 23, stopped at the daily limit): text exports, --redact, --force-bundle, --project-overview, --task,
+  tar-gz payloads (archives byte-identical to Python), --split packing and --restore are written in the Rust core
+  (`chunking.rs`, `redact.rs`, `writer.rs`, `targz.rs`, `packing.rs`, `restore.rs`). Text cases match Python on all
+  fixtures and real repos; all-gz, split, keywords-gz and force-formats match on the fixtures. Not yet run: tar-gz and
+  --split on the large workspace and real repos, CI for the new zlib build, fmt/clippy on the last commit.
+- Next: run `tests/parity/run.py --only all-gz split --large`, then fmt/clippy/tests, add tar-gz and split cases to the
+  CI harness steps, fill the item 5 rows and tick 5. Then port the automatic split from `fix/gzip-auto-split` once
+  it merges, then item 6.
+- Add commits on top; don't rewrite the pushed history of this PR branch. `docs/HANDOFF.md` stays uncommitted.
 - `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
 - Ask Evan about the Apple Developer and Windows signing accounts before item 9.

@@ -34,6 +34,9 @@ pub struct ExportArgs {
     pub split: bool,
     pub task: Option<String>,
     pub project_overview: bool,
+    pub restore: Option<String>,
+    pub restore_output: Option<String>,
+    pub restore_force: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -169,6 +172,9 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--force-ignored" => args.force_ignored = true,
             "--force-include-formats" => args.force_include_formats = values,
             "--include-secret-files" => args.include_secret_files = true,
+            "--restore" => args.restore = Some(one()),
+            "--restore-output" => args.restore_output = Some(one()),
+            "--restore-force" => args.restore_force = true,
             "--redact" => args.redact = true,
             "--force-bundle" => args.force_bundle = true,
             "--split" => args.split = true,
@@ -399,6 +405,27 @@ pub fn run(argv: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(source) = &args.restore {
+        let output = args.restore_output.as_ref().map(std::path::PathBuf::from);
+        return match baic_core::restore::restore_export(
+            std::path::Path::new(source),
+            output.as_deref(),
+            args.restore_force,
+        ) {
+            Ok((destination, count)) => {
+                println!("Restore complete: {count} file(s) written to {}", destination.display());
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("usage: baic [options] [project_root]\nbaic: error: {message}");
+                ExitCode::from(2)
+            }
+        };
+    }
+    if args.restore_output.is_some() || args.restore_force {
+        eprintln!("usage: baic [options] [project_root]\nbaic: error: --restore-output and --restore-force require --restore");
+        return ExitCode::from(2);
+    }
     if args.tree || args.graph {
         return quick_artifacts(&args);
     }
@@ -635,9 +662,7 @@ fn run_export(args: &ExportArgs) -> Result<ExitCode, String> {
         omitted: &omitted,
     };
     let manifest_path = if args.transport == "tar-gz" {
-        return Err(
-            "--transport tar-gz is not available in this build yet; use --transport text".into(),
-        );
+        writer::write_targz_export(&ctx, args.split)?
     } else {
         writer::write_text_export(&ctx, &bundles, args.redact).map_err(|e| e.to_string())?
     };
