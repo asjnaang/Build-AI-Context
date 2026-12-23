@@ -317,7 +317,7 @@ both marketplaces are the rollback.
 | 1 | CLI process tests fail on the old behaviour | `BAIC_BIN=<1.2.3>`: `test_exclude_paths_win_over_forced_paths_and_are_not_missing` fails, 9 pass; 1.3.0: 10 pass on Python 3.9 and 3.13 |
 | 1 | invariants: files ≤ 19.7 MB, non-last tree/graph parts ≥ 19.5 MB, split payloads ≤ 19_900_000 | `--large`: tree/graph parts and 3 split payloads within limits; R13 found and reported as a known oracle issue |
 | 2a | R10 handshake with wrong protocol version is refused; pre-release not published | `crates/baic/tests/serve.rs`: handshake, ping, clean exit, mismatch refused and still uninitialized, calls before initialize, unknown method, exit without shutdown and closed stdin exit 1; framing round trip with a newline and Unicode in a path; `tests/test_release_state.py`: 2.0.0a1 and rc skipped, 1.4.0 and post releases publish |
-| 2b | every triple builds; artifacts checksummed | In progress. `rust-build.yml` run 51017739421: x86_64/aarch64 musl and gnu wheels and both Windows targets built, installed and checksummed; both darwin jobs were cancelled because GitHub could not acquire a macOS runner |
+| 2b | every triple builds; artifacts checksummed | `rust-build.yml` run 51021590533: all 8 jobs green. Linux musl and gnu (x86_64, aarch64): wheel installed, `baic --version` run on Ubuntu and in Alpine. Windows x86_64 and arm64 and aarch64-apple-darwin: wheel installed and run. x86_64-apple-darwin is cross-built on the arm64 runner and checksummed, not started. 8 binary artifacts with SHA256SUMS. Public repo, so standard runners cost nothing. Run 51017739421 had both macOS jobs cancelled for runner capacity; the rerun picked them up |
 | 2c | R4 binary missing, wrong platform, exec bit lost, locked exe on update | TODO |
 | 3 | R2 nested `.gitignore`, forced inside ignored, forced inside excluded, folder pattern without slash | TODO |
 | 3 | R3 Windows separators and drive letters in `--paths` and `--exclude-paths` | TODO |
@@ -341,15 +341,7 @@ on the code before the item.
 ## Status
 - [x] 1 Parity harness and CLI-level tests (`Add a Python-only parity harness and CLI process tests`)
 - [x] 2a Rust workspace and handshake (`Add the Rust engine workspace with the serve handshake`)
-- [ ] 2b CI build of every target (in progress, see handoff below)
-
-## Handoff (Dec 22, stopped at the usage limit)
-- Branch `refactor/rust-core-engine`, draft PR #22. Last commit is the item 2b work in progress.
-- Next: get the two darwin jobs in `.github/workflows/rust-build.yml` to run. Re-run the workflow, try another
-  macOS runner label, or cross-compile both darwin targets on a runner that is available.
-- Then squash the work-in-progress commit into one commit named `Build the Rust baic for every target in CI`,
-  fill the 2b row above with the run evidence, tick 2b and move on to 2c.
-- Separate: `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
+- [x] 2b CI build of every target (`Build the Rust baic for every target in CI`)
 - [ ] 2c Plugin-layout smoke
 - [ ] 3 Rust core: scan and selection
 - [ ] 4 Rust core: filetree, graph, parts
@@ -383,3 +375,9 @@ on the code before the item.
 - Optional tree-sitter graph engine for non-Python languages (D6).
 - Homebrew formula and a standalone install script.
 - R13 lands in Python first on `fix/gzip-auto-split` (CLI 1.4.0); the Rust writer must match it in item 5.
+
+## Handoff
+- Branch `refactor/rust-core-engine`, draft PR #22. Items 1, 2a and 2b are done; next is 2c, then 3 to 10 in order.
+- Add commits on top; don't rewrite the pushed history of this PR branch.
+- `fix/gzip-auto-split` (CLI 1.4.0) is pushed and waits for Evan to open its PR.
+- Ask Evan about the Apple Developer and Windows signing accounts before item 9.
