@@ -118,9 +118,26 @@ fun encodePayload(archiveName: String, archiveBytes: ByteArray): Pair<ByteArray,
     return header + wrapped.toByteArray() + "\n".toByteArray(Charsets.US_ASCII) to body
 }
 
+/** The path a PAX extended header gives the next member; the CLI writes one for long or non-ASCII names. */
+private fun paxPath(data: ByteArray): String? {
+    var path: String? = null
+    var offset = 0
+    while (offset < data.size) {
+        var space = offset
+        while (space < data.size && data[space] != ' '.code.toByte()) space++
+        val length = String(data, offset, space - offset, Charsets.US_ASCII).toIntOrNull() ?: 0
+        require(length > space - offset + 1 && offset + length <= data.size) { "Invalid PAX header" }
+        val record = String(data, space + 1, offset + length - space - 2, Charsets.UTF_8)
+        if (record.startsWith("path=")) path = record.removePrefix("path=")
+        offset += length
+    }
+    return path
+}
+
 fun unpackUstar(archive: ByteArray): List<Pair<String, ByteArray>> {
     val out = ArrayList<Pair<String, ByteArray>>()
     var offset = 0
+    var longPath: String? = null
     fun cString(start: Int, width: Int): String {
         val slice = archive.copyOfRange(start, start + width)
         val end = slice.indexOf(0)
@@ -136,13 +153,14 @@ fun unpackUstar(archive: ByteArray): List<Pair<String, ByteArray>> {
         if (zero) break
         val name = cString(offset, 100)
         val prefix = cString(offset + 345, 155)
-        val path = if (prefix.isEmpty()) name else "$prefix/$name"
+        val path = longPath ?: if (prefix.isEmpty()) name else "$prefix/$name"
         val size = octalAt(offset + 124, 12)
         val type = archive[offset + 156]
         offset += BLOCK
         val data = archive.copyOfRange(offset, offset + size)
         val pad = (BLOCK - (size % BLOCK)) % BLOCK
         offset += size + pad
+        longPath = if (type == 'x'.code.toByte()) paxPath(data) else null
         if (type == 0.toByte() || type == '0'.code.toByte()) out.add(path to data)
     }
     return out
