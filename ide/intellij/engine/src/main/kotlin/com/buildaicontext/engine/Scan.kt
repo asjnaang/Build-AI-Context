@@ -83,7 +83,17 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     val policy = loadPolicy()
     val root = Path.of(workspace).toAbsolutePath().normalize()
     val gitignore = loadGitignore(root)
-    val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString())
+    // Force only a listed path that is itself ignored, never ignored items inside a normal one.
+    // "out/*" ignores everything in out but not out itself, so probe a child too.
+    val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString()).filter { raw ->
+        val want = raw.replace('\\', '/').trimEnd('/')
+        want.isNotEmpty() && (
+            shouldSkipByDir(want, policy.defaultExcludedDirs) ||
+                shouldSkipByPrefix(want, policy.defaultExcludedPrefixes) ||
+                pathMatchesAnyPattern(want, policy.extraExcludedPatterns) ||
+                gitignore.ignores(want) || gitignore.ignores("$want/_")
+            )
+    }
     val excludedFormats = options.excludeFormats.flatMap { it.split(',', ';', ' ', '\n', '\r') }
         .mapNotNull { raw ->
             val value = raw.trim().lowercase()

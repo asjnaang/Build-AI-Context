@@ -129,4 +129,19 @@ class GzipExportTest {
         val forced = scan(dir.toString(), ScanOptions(forceIgnoredPaths = listOf("secret.py")))
         assertTrue(forced.files.any { it.relPath == "secret.py" })
     }
+
+    @Test
+    fun forcingANormalFolderLeavesItsIgnoredFoldersOut(@TempDir root: Path) {
+        for ((index, pattern) in listOf("app/out/", "app/out/*", "app/out/**").withIndex()) {
+            val dir = root.resolve("case$index")
+            Files.createDirectories(dir.resolve("app/out"))
+            Files.writeString(dir.resolve(".gitignore"), "$pattern\n")
+            Files.writeString(dir.resolve("app/main.py"), "a = 1\n")
+            Files.writeString(dir.resolve("app/out/run.json"), "{}\n")
+            fun forced(vararg paths: String) =
+                scan(dir.toString(), ScanOptions(forceIgnoredPaths = paths.toList())).files.map { it.relPath }.sorted()
+            assertEquals(listOf("app/main.py"), forced("app", root.toString()))
+            assertEquals(listOf("app/main.py", "app/out/run.json"), forced("app", "app/out"))
+        }
+    }
 }
