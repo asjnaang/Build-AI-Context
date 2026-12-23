@@ -3,6 +3,7 @@
 //! This is item 2a of `docs/PLAN-rust-core.md`: version, help and the serve handshake. The export
 //! commands arrive item by item; until item 6 the Python CLI remains the published `baic`.
 
+mod export;
 mod serve;
 
 use std::process::ExitCode;
@@ -27,9 +28,6 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["serve"] => serve::run(),
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        _ => export::run(&args),
     }
 }

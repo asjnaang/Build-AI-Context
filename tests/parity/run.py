@@ -55,6 +55,17 @@ MATRIX = {
 
 # Extra argument sets for one workspace, keyed by its folder name.
 EXTRA = {
+    "patterns": {
+        "space-paths": ["--paths", "src/my file.py ff.py", "--transport", "text"],
+        "bare-exclude": ["--all", "--transport", "text", "--exclude-paths", "ff.py", "missing/x", "src"],
+        "keywords-unicode": ["--keywords", "ömega", "ÜNÏ", "--transport", "text"],
+        "keywords-gz": ["--keywords", "kept", "Y"],
+        "category-alias": ["--categories", "py", "TS", "--transport", "text"],
+        "stem-and-ext": ["--paths", "naïve", ".ts", "upper", "--transport", "text"],
+        "absolute": ["--paths", "{root}/src", "--transport", "text"],
+        "forced-gitignored": ["--all", "--force-ignored", "--paths", "src/sub", "logs", "--transport", "text"],
+        "force-formats": ["--all", "--force-include-formats", "log", "lock"],
+    },
     "edge": {
         "forced": ["--all", "--transport", "text", "--force-ignored", "--paths", "ignored_dir/forced"],
         "forced-in-excluded": [
@@ -189,6 +200,83 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
     return diffs
 
 
+def read_catalog(binary: str, project: Path, args: list) -> tuple:
+    """Run one side with the hidden --debug-catalog json; the JSON starts at the first line that is "{"."""
+    cmd = [binary, str(project), "--non-interactive", *args, "--debug-catalog", "json"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+    lines = proc.stdout.splitlines()
+    start = next((i for i, line in enumerate(lines) if line == "{"), None)
+    return proc.returncode, (json.loads("\n".join(lines[start:])) if start is not None else None)
+
+
+def first_difference(a, b, where="") -> str:
+    if type(a) is not type(b):
+        return f"{where or '/'}: {a!r:.80} vs {b!r:.80}"
+    if isinstance(a, dict):
+        for key in sorted(set(a) | set(b)):
+            if key not in a or key not in b:
+                return f"{where}/{key}: only in {'oracle' if key in a else 'candidate'}"
+            found = first_difference(a[key], b[key], f"{where}/{key}")
+            if found:
+                return found
+        return ""
+    if isinstance(a, list):
+        for index, (x, y) in enumerate(zip(a, b)):
+            found = first_difference(x, y, f"{where}[{index}]")
+            if found:
+                return found
+        return f"{where}: {len(a)} vs {len(b)} items" if len(a) != len(b) else ""
+    return "" if a == b else f"{where or '/'}: {a!r:.80} vs {b!r:.80}"
+
+
+def compare_catalog(oracle: str, candidate: str, project: Path, args: list) -> list:
+    """Item 3 parity: the scan and selection result, before anything is written."""
+    (o_code, o_cat), (c_code, c_cat) = (read_catalog(b, project, args) for b in (oracle, candidate))
+    diffs = []
+    if o_code != c_code:
+        diffs.append(f"exit code {o_code} vs {c_code}")
+    if o_cat is None:
+        diffs.append("oracle wrote no catalog")
+    found = first_difference(o_cat, c_cat)
+    if found:
+        diffs.append(found)
+    return diffs
+
+
+def make_patterns(dest: Path) -> Path:
+    """A workspace of ignore and path-input corners: nested and negated patterns, spaces, Unicode, links."""
+    files = {
+        ".gitignore": "*.log\n!keep.log\n/root_only.txt\nlogs/\ndocs/**/draft*\n\\#hash.py\nspace\\ \n**/gen/*.py\n",
+        "a.log": "x\n", "keep.log": "kept\n", "root_only.txt": "r\n", "#hash.py": "h = 1\n",
+        "space ": "trailing space\n", "nested/root_only.txt": "kept\n", "logs/x.py": "x = 1\n",
+        "docs/a/b/draft1.md": "d\n", "docs/a/final.md": "f\n", "src/gen/out.py": "o = 1\n",
+        "src/gen/keep.ts": "k\n", "src/my file.py": "print('ÄÖ ünïcode')\n", "src/naïve.py": "n = 'Ωmega'\n",
+        "src/.gitignore": "*.tmp.py\n!important.tmp.py\nsub/\n", "src/a.tmp.py": "t\n",
+        "src/important.tmp.py": "i\n", "src/sub/hidden.py": "s\n", "src/deep/sub/also.py": "a\n",
+        "crlf/.gitignore": "*.bak.py\r\n# c\r\n", "crlf/x.bak.py": "b\n", "crlf/y.py": "y\r\nz\r\n",
+        "Makefile": "all:\n\techo\n", "Podfile": "pod\n", "dir.with.dots/file.TS": "t\n",
+        "upper/README.MD": "# R\n", "ff.py": "a\x0cb\u2028c\n", "empty.py": "",
+        "node_modules/m.js": "m\n", "exported_sources_x/e.py": "e\n", "pkg/yarn.lock": "y\n",
+        "pkg/.env.local": "SECRET=1\n", "pkg/id_rsa": "k\n",
+    }
+    for rel, text in files.items():
+        path = dest / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+    (dest / "latin").mkdir()
+    (dest / "latin" / ".gitignore").write_bytes("caf\xe9.py\n".encode("latin-1"))
+    (dest / "latin" / "café.py").write_text("c\n", encoding="utf-8")
+    (dest / "latin" / "other.py").write_bytes(b"x = '\xe9'\n")
+    if hasattr(os, "symlink"):
+        try:
+            os.symlink("src", dest / "src_link", target_is_directory=True)
+            os.symlink("ff.py", dest / "ff_link.py")
+            os.symlink("missing.py", dest / "broken.py")
+        except OSError:
+            pass
+    return dest
+
+
 def make_large(dest: Path) -> Path:
     """A workspace whose filetree and graph exceed 19.7 MB and whose payload needs --split."""
     project = dest / "large"
@@ -222,6 +310,7 @@ def main() -> int:
     parser.add_argument("--candidate", required=True, help="baic binary under test")
     parser.add_argument("--only", nargs="*", default=[], help="matrix case names to run")
     parser.add_argument("--large", action="store_true", help="also run a generated workspace over 19.7 MB")
+    parser.add_argument("--catalog", action="store_true", help="compare only scan and selection (item 3)")
     parser.add_argument("--local", type=Path, default=Path(__file__).with_name("corpus.local.txt"))
     args = parser.parse_args()
 
@@ -230,8 +319,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="baic-parity-") as tmp:
         tmp_path = Path(tmp)
         sources = sorted(p for p in CORPUS.iterdir() if p.is_dir()) + load_local(args.local)
+        sources.append(make_patterns(tmp_path / "generated" / "patterns"))
         if args.large:
-            sources.append(make_large(tmp_path / "generated"))
+            sources.append(make_large(tmp_path / "generated" / "large"))
         for source in sources:
             project = tmp_path / "ws" / source.name
             shutil.copytree(source, project, symlinks=True, ignore=shutil.ignore_patterns(".git"))
@@ -241,9 +331,17 @@ def main() -> int:
             for name, case in {**cases, **extra}.items():
                 if "{first_dir}" in " ".join(case) and not dirs:
                     continue
-                argv = [a.replace("{first_dir}", dirs[0] if dirs else "") for a in case]
+                argv = [
+                    a.replace("{first_dir}", dirs[0] if dirs else "").replace("{root}", str(project))
+                    for a in case
+                ]
                 scratch = tmp_path / "runs" / source.name / name
-                diffs = compare_case(args.oracle, args.candidate, project, argv, scratch)
+                if args.catalog:
+                    if "--tree" in argv or "--graph" in argv:
+                        continue
+                    diffs = compare_catalog(args.oracle, args.candidate, project, argv)
+                else:
+                    diffs = compare_case(args.oracle, args.candidate, project, argv, scratch)
                 failures += bool(diffs)
                 print(f"{'FAIL' if diffs else 'ok  '} {source.name:<20} {name}")
                 for diff in diffs[:10]:

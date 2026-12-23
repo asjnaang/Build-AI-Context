@@ -3,10 +3,16 @@
 //! Behaviour is defined by the Python CLI 1.x until the parity harness (`tests/parity/run.py`)
 //! shows no differences; see `docs/PLAN-rust-core.md`.
 
+pub mod gitignore;
+pub mod glob;
+pub mod paths;
 pub mod policy;
 pub mod prompts;
 pub mod protocol;
 pub mod rpc;
+pub mod scan;
+pub mod select;
+pub mod text;
 
 /// Engine version, shared by the CLI and `baic serve`.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");

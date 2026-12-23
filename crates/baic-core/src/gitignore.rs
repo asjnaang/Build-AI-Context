@@ -1,0 +1,356 @@
+//! `.gitignore` matching as the Python CLI does it: pathspec 1.1.1 `gitwildmatch` patterns
+//! (`GitIgnoreSpecPattern`), nested files rebased onto the scan root, last matching pattern wins.
+
+use crate::text::py_rstrip;
+use regex::Regex;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+
+const DIR_MARK_CG: &str = "(?P<ps_d>/)";
+const DIR_MARK_OPT: &str = "(?:(?P<ps_d>/)|$)";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatternError(pub String);
+
+impl std::fmt::Display for PatternError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Invalid git pattern: {:?}", self.0)
+    }
+}
+
+enum Segment {
+    Translated(String),
+    RangeError,
+}
+
+/// `re.escape` for one character, written for the Rust regex syntax.
+fn escape_char(c: char, out: &mut String) {
+    out.push_str(&regex::escape(&c.to_string()));
+}
+
+/// `_translate_segment_glob(pattern, "raise")`.
+fn translate_segment_glob(pattern: &str) -> Result<Segment, ()> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let end = chars.len();
+    let mut regex = String::new();
+    let mut escape = false;
+    let mut i = 0;
+    while i < end {
+        let c = chars[i];
+        i += 1;
+        if escape {
+            escape = false;
+            escape_char(c, &mut regex);
+        } else if c == '\\' {
+            escape = true;
+        } else if c == '*' {
+            regex.push_str("[^/]*");
+        } else if c == '?' {
+            regex.push_str("[^/]");
+        } else if c == '[' {
+            let mut j = i;
+            if j < end && (chars[j] == '!' || chars[j] == '^') {
+                j += 1;
+            }
+            if j < end && chars[j] == ']' {
+                j += 1;
+            }
+            while j < end && chars[j] != ']' {
+                j += 1;
+            }
+            if j < end {
+                j += 1;
+                let mut expr = String::from("[");
+                if chars[i] == '!' || chars[i] == '^' {
+                    expr.push('^');
+                    i += 1;
+                }
+                // Python copies the body as is (doubling backslashes); escape what the Rust syntax
+                // would read as nested classes or set operations, which Python treats literally.
+                for &b in &chars[i..j - 1] {
+                    match b {
+                        '\\' => expr.push_str("\\\\"),
+                        '[' | '&' | '~' => {
+                            expr.push('\\');
+                            expr.push(b);
+                        }
+                        _ => expr.push(b),
+                    }
+                }
+                expr.push(']');
+                regex.push_str(&expr);
+                i = j;
+            } else {
+                return Ok(Segment::RangeError);
+            }
+        } else {
+            escape_char(c, &mut regex);
+        }
+    }
+    if escape {
+        return Err(());
+    }
+    Ok(Segment::Translated(regex))
+}
+
+/// `GitIgnoreSpecPattern.pattern_to_regex`: `None` for a line that is not a pattern.
+pub fn pattern_to_regex(line: &str) -> Result<Option<(String, bool)>, PatternError> {
+    let mut pattern = if line.ends_with("\\ ") {
+        line
+    } else {
+        py_rstrip(line)
+    };
+    if pattern.is_empty() || pattern.starts_with('#') || pattern == "/" {
+        return Ok(None);
+    }
+    let include = if let Some(rest) = pattern.strip_prefix('!') {
+        pattern = rest;
+        false
+    } else {
+        true
+    };
+    let error = || PatternError(line.to_string());
+    let mut segs: Vec<&str> = pattern.split('/').collect();
+    let is_dir_pattern = segs.last().is_some_and(|s| s.is_empty());
+    // __normalize_segments
+    if segs[0].is_empty() {
+        segs.remove(0);
+    } else if (segs.len() == 1 || (segs.len() == 2 && segs[1].is_empty())) && segs[0] != "**" {
+        segs.insert(0, "**");
+    }
+    if segs.is_empty() {
+        return Err(error());
+    }
+    if segs.last().is_some_and(|s| s.is_empty()) {
+        *segs.last_mut().unwrap() = "**";
+    }
+    let mut i = segs.len() - 1;
+    while i > 0 {
+        if segs[i - 1] == "**" && segs[i] == "**" {
+            segs.remove(i);
+        }
+        i -= 1;
+    }
+    let count = segs.len();
+    let override_regex = if count == 1 && segs[0] == "**" {
+        Some(if is_dir_pattern { DIR_MARK_CG } else { "." })
+    } else if count == 2 && segs[0] == "**" && segs[1] == "*" {
+        Some(".")
+    } else if count == 3 && segs[0] == "**" && segs[1] == "*" && segs[2] == "**" {
+        Some(if is_dir_pattern { DIR_MARK_CG } else { "/" })
+    } else {
+        None
+    };
+    if let Some(regex) = override_regex {
+        return Ok(Some((regex.to_string(), include)));
+    }
+    // __translate_segments
+    let mut out = String::new();
+    let mut need_slash = false;
+    let end = count - 1;
+    for (i, seg) in segs.iter().enumerate() {
+        if *seg == "**" {
+            if i == 0 {
+                out.push_str("^(?:.+/)?");
+            } else if i < end {
+                out.push_str("(?:/.+)?");
+                need_slash = true;
+            } else {
+                out.push_str(if is_dir_pattern { DIR_MARK_CG } else { "/" });
+            }
+        } else {
+            if i == 0 {
+                out.push('^');
+            }
+            if need_slash {
+                out.push('/');
+            }
+            if *seg == "*" {
+                out.push_str("[^/]+");
+            } else {
+                match translate_segment_glob(seg) {
+                    Ok(Segment::Translated(regex)) => out.push_str(&regex),
+                    Ok(Segment::RangeError) => return Ok(None),
+                    Err(()) => return Err(error()),
+                }
+            }
+            if i == end {
+                out.push_str(DIR_MARK_OPT);
+            }
+            need_slash = true;
+        }
+    }
+    Ok(Some((out, include)))
+}
+
+type Compiled = Result<Option<(Arc<Regex>, bool)>, PatternError>;
+
+/// Compile each distinct line once per process; nested `.gitignore` files repeat their parents' lines.
+fn compile(line: &str) -> Compiled {
+    static CACHE: OnceLock<Mutex<HashMap<String, Compiled>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().unwrap().get(line) {
+        return hit.clone();
+    }
+    let compiled = pattern_to_regex(line).map(|found| {
+        found.map(|(regex, include)| {
+            let regex = Regex::new(&regex)
+                .map_err(|_| PatternError(line.to_string()))
+                .expect("translated gitignore patterns are valid regexes");
+            (Arc::new(regex), include)
+        })
+    });
+    cache
+        .lock()
+        .unwrap()
+        .insert(line.to_string(), compiled.clone());
+    compiled
+}
+
+/// A `PathSpec.from_lines("gitwildmatch", lines)`.
+pub struct Spec {
+    patterns: Vec<(Arc<Regex>, bool)>,
+}
+
+impl Spec {
+    pub fn from_lines<S: AsRef<str>>(lines: &[S]) -> Result<Spec, PatternError> {
+        let mut patterns = Vec::new();
+        for line in lines {
+            if let Some(found) = compile(line.as_ref())? {
+                patterns.push(found);
+            }
+        }
+        Ok(Spec { patterns })
+    }
+
+    /// `match_file` on a root-relative POSIX path.
+    pub fn matches(&self, path: &str) -> bool {
+        let path = path
+            .strip_prefix('/')
+            .or_else(|| path.strip_prefix("./"))
+            .unwrap_or(path);
+        self.patterns
+            .iter()
+            .rev()
+            .find(|(regex, _)| regex.is_match(path))
+            .is_some_and(|(_, include)| *include)
+    }
+}
+
+/// `_read_gitignore_lines`: UTF-8 lines, or the bytes that decode when the file is not UTF-8.
+pub fn read_lines(path: &Path) -> Vec<String> {
+    let Ok(data) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let text = match String::from_utf8(data) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).replace('\u{fffd}', ""),
+    };
+    // read_text uses universal newlines before splitlines.
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    crate::text::splitlines(&text)
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+/// `_rebase_gitignore_lines`: patterns of `<base>/.gitignore` made relative to the scan root.
+pub fn rebase(lines: &[String], base: &str) -> Vec<String> {
+    if base.is_empty() {
+        return lines.to_vec();
+    }
+    let prefix = base.trim_end_matches('/');
+    let mut rebased = Vec::new();
+    for line in lines {
+        let stripped = line.trim_matches(crate::text::is_py_space);
+        if stripped.is_empty() || stripped.starts_with('#') {
+            rebased.push(line.clone());
+            continue;
+        }
+        let negated = line.starts_with('!');
+        let pattern = if negated { &line[1..] } else { line.as_str() };
+        let mark = if negated { "!" } else { "" };
+        if pattern.starts_with('/') {
+            rebased.push(format!(
+                "{mark}{prefix}/{}",
+                pattern.trim_start_matches('/')
+            ));
+        } else if pattern.trim_end_matches('/').contains('/') {
+            rebased.push(format!("{mark}{prefix}/{pattern}"));
+        } else {
+            rebased.push(format!("{mark}{prefix}/{pattern}"));
+            rebased.push(format!("{mark}{prefix}/**/{pattern}"));
+        }
+    }
+    rebased
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(lines: &[&str]) -> Spec {
+        Spec::from_lines(lines).unwrap()
+    }
+
+    #[test]
+    fn translations_match_pathspec() {
+        // Expected strings from pathspec 1.1.1 GitIgnoreSpecPattern.pattern_to_regex.
+        let cases = [
+            ("*.log", "^(?:.+/)?[^/]*\\.log(?:(?P<ps_d>/)|$)"),
+            ("/build", "^build(?:(?P<ps_d>/)|$)"),
+            ("build/", "^(?:.+/)?build(?P<ps_d>/)"),
+            ("a/**/b", "^a(?:/.+)?/b(?:(?P<ps_d>/)|$)"),
+            ("**", "."),
+            ("*", "."),
+            ("docs/*", "^docs/[^/]+(?:(?P<ps_d>/)|$)"),
+            ("x[!a-c]?", "^(?:.+/)?x[^a-c][^/](?:(?P<ps_d>/)|$)"),
+        ];
+        for (pattern, expected) in cases {
+            let (regex, include) = pattern_to_regex(pattern).unwrap().unwrap();
+            assert_eq!(regex, expected, "{pattern}");
+            assert!(include);
+        }
+        assert_eq!(pattern_to_regex("# c").unwrap(), None);
+        assert_eq!(pattern_to_regex("   ").unwrap(), None);
+        assert_eq!(pattern_to_regex("[abc").unwrap(), None);
+        assert!(pattern_to_regex("bad\\").is_err());
+        assert!(!pattern_to_regex("!keep").unwrap().unwrap().1);
+    }
+
+    #[test]
+    fn last_matching_pattern_wins() {
+        let s = spec(&["*.log", "!keep.log", "logs/"]);
+        assert!(s.matches("a/b.log"));
+        assert!(!s.matches("keep.log"));
+        // Like pathspec, a folder pattern does not match the bare folder path, only paths inside it.
+        assert!(!s.matches("logs"));
+        assert!(s.matches("x/logs/y.txt"));
+        assert!(!s.matches("logsx"));
+        let folder = spec(&["build/"]);
+        assert!(!folder.matches("build"));
+        assert!(folder.matches("build/x"));
+    }
+
+    #[test]
+    fn nested_lines_are_rebased() {
+        let lines: Vec<String> = ["/a", "b/c", "d", "!e", "# x", ""]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            rebase(&lines, "sub"),
+            [
+                "sub/a",
+                "sub/b/c",
+                "sub/d",
+                "sub/**/d",
+                "!sub/e",
+                "!sub/**/e",
+                "# x",
+                ""
+            ]
+        );
+    }
+}

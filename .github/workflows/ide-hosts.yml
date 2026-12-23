@@ -37,6 +37,11 @@ jobs:
           cargo test --workspace --locked
       - name: Plugin engine layout
         run: BAIC_ENGINE=target/debug/baic python3 -m unittest tests.test_engine_layout -v
+      - name: Scan and selection match the Python CLI (parity harness, catalog only)
+        run: |
+          python3 -m venv /tmp/oracle
+          /tmp/oracle/bin/python -m pip install -q . -r tests/parity/requirements-oracle.txt
+          python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --catalog
       - name: Generated protocol types are current
         run: |
           cargo install typeshare-cli --version 1.13.4 --locked

@@ -15,6 +15,64 @@ pub fn policy() -> &'static Value {
     })
 }
 
+/// The scanner's view of the policy, typed.
+pub struct ScanPolicy {
+    /// Categories in file order; the first one listing a suffix wins.
+    pub category_extensions: Vec<(String, Vec<String>)>,
+    pub category_aliases: Vec<(String, String)>,
+    pub category_names: Vec<String>,
+    pub special_filenames: Vec<String>,
+    pub excluded_dirs: Vec<String>,
+    pub excluded_prefixes: Vec<String>,
+    pub extra_excluded_patterns: Vec<String>,
+    pub secret_patterns: Vec<String>,
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Typed policy, parsed once.
+pub fn scan_policy() -> &'static ScanPolicy {
+    static SCAN: OnceLock<ScanPolicy> = OnceLock::new();
+    SCAN.get_or_init(|| {
+        let p = policy();
+        let pairs = |key: &str| -> Vec<(String, Value)> {
+            p[key]
+                .as_object()
+                .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default()
+        };
+        ScanPolicy {
+            category_extensions: pairs("categoryExtensions")
+                .into_iter()
+                .map(|(k, v)| (k, strings(&v)))
+                .collect(),
+            category_aliases: pairs("categoryAliases")
+                .into_iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k, v.to_string())))
+                .collect(),
+            category_names: pairs("categoryDescriptions")
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect(),
+            special_filenames: strings(&p["specialFilenames"]),
+            excluded_dirs: strings(&p["defaultExcludedDirs"]),
+            excluded_prefixes: strings(&p["defaultExcludedPrefixes"]),
+            extra_excluded_patterns: strings(&p["extraExcludedPatterns"]),
+            secret_patterns: strings(&p["defaultSecretPatterns"]),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

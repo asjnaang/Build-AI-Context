@@ -1,0 +1,429 @@
+//! The workspace scan: walk with `.gitignore`, skip lists and pruned folders, classify, read in parallel.
+//! Mirrors `scan_supported_files` in the Python CLI.
+
+use crate::gitignore::{self, PatternError, Spec};
+use crate::glob::matches_any;
+use crate::paths::{self, as_posix};
+use crate::policy::scan_policy;
+use crate::text;
+use rayon::prelude::*;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// One supported file in the catalog: metadata and bytes, never per-line arrays (D12).
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    pub abs_path: PathBuf,
+    /// Root-relative POSIX path.
+    pub rel_path: String,
+    pub category: String,
+    pub line_count: u64,
+    pub size_bytes: u64,
+    pub sha256: String,
+    /// `text` or `base64`.
+    pub encoding: String,
+    pub bytes: Option<Vec<u8>>,
+    pub mode: u32,
+}
+
+impl SourceFile {
+    pub fn name(&self) -> &str {
+        paths::name(&self.rel_path)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadMode {
+    /// Read every file; line counts as decoded lines.
+    Full,
+    /// Read every file; line counts from newline bytes.
+    Metadata,
+    /// Stat and classify only.
+    Paths,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScanOptions {
+    pub skip_secret_files: bool,
+    pub force_ignored_paths: Vec<String>,
+    pub force_include_formats: Vec<String>,
+    pub exclude_formats: Vec<String>,
+    /// Root-relative POSIX paths the walk never enters or opens.
+    pub prune_paths: Vec<String>,
+}
+
+pub type Skipped = BTreeMap<String, u64>;
+
+/// Binary formats with a registered policy (`formats.py`).
+fn is_binary_format(suffix_lower: &str) -> bool {
+    matches!(suffix_lower, ".gz" | ".pdf")
+}
+
+/// `detect_category`.
+pub fn detect_category(name: &str) -> Option<&'static str> {
+    let policy = scan_policy();
+    if policy
+        .special_filenames
+        .iter()
+        .any(|special| special == name)
+    {
+        return Some(match name {
+            "Podfile" | ".swiftlint.yml" => "ios_apple",
+            "AndroidManifest.xml"
+            | "gradle.properties"
+            | "settings.gradle"
+            | "settings.gradle.kts"
+            | "build.gradle"
+            | "build.gradle.kts" => "java_kotlin",
+            _ => "config_docs",
+        });
+    }
+    let suffix = paths::suffix(name).to_lowercase();
+    policy
+        .category_extensions
+        .iter()
+        .find(|(_, extensions)| extensions.contains(&suffix))
+        .map(|(category, _)| category.as_str())
+}
+
+/// `is_ignored`: the first reason a root-relative path is skipped.
+fn ignore_reason(rel: &str, spec: &Spec, skip_secret_files: bool) -> Option<&'static str> {
+    let policy = scan_policy();
+    if rel
+        .split('/')
+        .any(|part| policy.excluded_dirs.iter().any(|dir| dir == part))
+    {
+        return Some("default_excluded_dir");
+    }
+    if policy
+        .excluded_prefixes
+        .iter()
+        .any(|prefix| rel.starts_with(prefix.as_str()))
+    {
+        return Some("default_excluded_prefix");
+    }
+    if spec.matches(rel) {
+        return Some(".gitignore");
+    }
+    if matches_any(rel, &policy.extra_excluded_patterns) {
+        return Some("extra_excluded_pattern");
+    }
+    if skip_secret_files && matches_any(rel, &policy.secret_patterns) {
+        return Some("secret_like_file");
+    }
+    None
+}
+
+/// `_normalize_include_formats`.
+pub fn normalize_include_formats(values: &[String]) -> HashSet<String> {
+    let mut normalized = HashSet::new();
+    for value in values {
+        let mut ext = value.trim_matches(text::is_py_space).to_lowercase();
+        if let Some(rest) = ext.strip_prefix('*') {
+            ext = rest.to_string();
+        }
+        if !ext.is_empty() && !ext.starts_with('.') {
+            ext = format!(".{ext}");
+        }
+        if !ext.is_empty() && ext != "." {
+            normalized.insert(ext);
+        }
+    }
+    normalized
+}
+
+/// `_normalize_exclude_formats`: repeated, comma, semicolon or whitespace separated values.
+pub fn normalize_exclude_formats(raw: &[String]) -> Vec<String> {
+    let mut normalized: Vec<String> = Vec::new();
+    for value in raw {
+        for token in value.split(|c: char| c == ',' || c == ';' || text::is_py_space(c)) {
+            let mut ext = token.to_lowercase();
+            if ext.is_empty() {
+                continue;
+            }
+            if let Some(rest) = ext.strip_prefix("*.") {
+                ext = format!(".{rest}");
+            } else if !ext.starts_with('.') {
+                ext = format!(".{ext}");
+            }
+            if !normalized.contains(&ext) {
+                normalized.push(ext);
+            }
+        }
+    }
+    normalized
+}
+
+#[cfg(unix)]
+fn mode_of(meta: &std::fs::Metadata, _path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o777
+}
+
+/// Python's `st_mode & 0o777` on Windows: read-only or not, plus execute bits for programs.
+#[cfg(not(unix))]
+fn mode_of(meta: &std::fs::Metadata, path: &Path) -> u32 {
+    let mut mode = if meta.permissions().readonly() {
+        0o444
+    } else {
+        0o666
+    };
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if matches!(ext.as_str(), "exe" | "bat" | "cmd" | "com") {
+        mode |= 0o111;
+    }
+    mode
+}
+
+struct Pending {
+    path: PathBuf,
+    rel: String,
+    category: &'static str,
+    encoding: &'static str,
+    force_format: bool,
+}
+
+struct Walker<'a> {
+    root: &'a Path,
+    options: &'a ScanOptions,
+    forced: Vec<String>,
+    forced_formats: HashSet<String>,
+    excluded_formats: Vec<String>,
+    pruned: HashSet<String>,
+    skipped: Skipped,
+    pending: Vec<Pending>,
+}
+
+impl Walker<'_> {
+    fn skip(&mut self, reason: &str) {
+        *self.skipped.entry(reason.to_string()).or_default() += 1;
+    }
+
+    fn can_force_include(&self, rel: &str) -> bool {
+        let rel = rel.trim_end_matches('/');
+        let requested = self.forced.iter().any(|req| {
+            rel == req || rel.starts_with(&format!("{req}/")) || req.starts_with(&format!("{rel}/"))
+        });
+        if !requested || rel.split('/').any(|part| part == ".git") {
+            return false;
+        }
+        !(self.options.skip_secret_files && matches_any(rel, &scan_policy().secret_patterns))
+    }
+
+    fn walk(
+        &mut self,
+        dir: &Path,
+        rel_dir: &str,
+        inherited: &[String],
+    ) -> Result<(), PatternError> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Ok(());
+        };
+        let mut dirs = Vec::new();
+        let mut files = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // os.walk classifies with is_dir(), which follows symlinks.
+            let is_dir = std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir());
+            if is_dir {
+                let is_link = entry.file_type().is_ok_and(|t| t.is_symlink());
+                dirs.push((name, is_link));
+            } else {
+                files.push(name);
+            }
+        }
+        let mut lines = inherited.to_vec();
+        if !rel_dir.is_empty() {
+            lines.extend(gitignore::rebase(
+                &gitignore::read_lines(&dir.join(".gitignore")),
+                rel_dir,
+            ));
+        }
+        let spec = Spec::from_lines(&lines)?;
+        let join = |name: &str| {
+            if rel_dir.is_empty() {
+                name.to_string()
+            } else {
+                format!("{rel_dir}/{name}")
+            }
+        };
+        let mut kept = Vec::new();
+        for (name, is_link) in dirs {
+            let rel = join(&name);
+            if self.pruned.contains(&rel) {
+                self.skip("excluded_path");
+                continue;
+            }
+            match ignore_reason(&rel, &spec, self.options.skip_secret_files) {
+                Some(reason) if !self.can_force_include(&rel) => self.skip(reason),
+                // os.walk lists a symlinked folder but does not enter it.
+                _ if is_link => {}
+                _ => kept.push((name, rel)),
+            }
+        }
+        for name in files {
+            let rel = join(&name);
+            if self.pruned.contains(&rel) {
+                self.skip("excluded_path");
+                continue;
+            }
+            let suffix = paths::suffix(&name).to_lowercase();
+            if self.excluded_formats.contains(&suffix) {
+                self.skip("excluded_format");
+                continue;
+            }
+            if let Some(reason) = ignore_reason(&rel, &spec, self.options.skip_secret_files) {
+                if !self.can_force_include(&rel) {
+                    self.skip(reason);
+                    continue;
+                }
+            }
+            let force_format = self.forced_formats.contains(&suffix);
+            let category = match detect_category(&name) {
+                Some(category) => category,
+                None if force_format => "config_docs",
+                None => {
+                    self.skip("unsupported_type");
+                    continue;
+                }
+            };
+            let encoding = if is_binary_format(&suffix) {
+                "base64"
+            } else {
+                "text"
+            };
+            self.pending.push(Pending {
+                path: dir.join(&name),
+                rel,
+                category,
+                encoding,
+                force_format,
+            });
+        }
+        for (name, rel) in kept {
+            self.walk(&dir.join(&name), &rel, &lines)?;
+        }
+        Ok(())
+    }
+}
+
+fn read_snapshot(path: &Path) -> Option<(u32, Vec<u8>)> {
+    let bytes = std::fs::read(path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((mode_of(&meta, path), bytes))
+}
+
+fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'static str> {
+    let suffix = paths::suffix(paths::name(&pending.rel)).to_lowercase();
+    let mut encoding = pending.encoding;
+    let abs_path = paths::resolve(&pending.path);
+    if read_mode == ReadMode::Paths {
+        let meta = std::fs::metadata(&pending.path).map_err(|_| "read_error")?;
+        let mut binary = false;
+        if !is_binary_format(&suffix) {
+            use std::io::Read;
+            let mut sample = Vec::with_capacity(4096);
+            std::fs::File::open(&pending.path)
+                .and_then(|file| file.take(4096).read_to_end(&mut sample))
+                .map_err(|_| "read_error")?;
+            binary = sample.contains(&0);
+        }
+        if binary && !pending.force_format {
+            return Err("binary");
+        }
+        if pending.force_format && binary {
+            encoding = "base64";
+        }
+        let line_count = if encoding == "base64" {
+            text::base64_line_count(meta.len())
+        } else {
+            0
+        };
+        return Ok(SourceFile {
+            abs_path,
+            rel_path: pending.rel.clone(),
+            category: pending.category.to_string(),
+            line_count,
+            size_bytes: meta.len(),
+            sha256: String::new(),
+            encoding: encoding.to_string(),
+            bytes: None,
+            mode: mode_of(&meta, &pending.path),
+        });
+    }
+    let (mode, bytes) = read_snapshot(&pending.path).ok_or("read_error")?;
+    let binary = bytes[..bytes.len().min(4096)].contains(&0);
+    if binary && !is_binary_format(&suffix) && !pending.force_format {
+        return Err("binary");
+    }
+    if pending.force_format && binary {
+        encoding = "base64";
+    }
+    let size = bytes.len() as u64;
+    let line_count = if encoding == "base64" {
+        text::base64_line_count(size)
+    } else if read_mode == ReadMode::Full {
+        text::line_count_decoded(&bytes) as u64
+    } else {
+        text::line_count_raw(&bytes) as u64
+    };
+    Ok(SourceFile {
+        abs_path,
+        rel_path: pending.rel.clone(),
+        category: pending.category.to_string(),
+        line_count,
+        size_bytes: size,
+        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        encoding: encoding.to_string(),
+        bytes: Some(bytes),
+        mode,
+    })
+}
+
+/// `scan_supported_files`: the sorted catalog and the count of each skip reason.
+pub fn scan(
+    root: &Path,
+    options: &ScanOptions,
+    read_mode: ReadMode,
+) -> Result<(Vec<SourceFile>, Skipped), PatternError> {
+    let mut walker = Walker {
+        root,
+        options,
+        forced: crate::select::normalize_selection_paths(&options.force_ignored_paths, root),
+        forced_formats: normalize_include_formats(&options.force_include_formats),
+        excluded_formats: normalize_exclude_formats(&options.exclude_formats),
+        pruned: options
+            .prune_paths
+            .iter()
+            .filter(|p| !p.trim_matches('/').is_empty())
+            .map(|p| p.trim_end_matches('/').to_string())
+            .collect(),
+        skipped: Skipped::new(),
+        pending: Vec::new(),
+    };
+    let root_lines = gitignore::read_lines(&root.join(".gitignore"));
+    walker.walk(walker.root, "", &root_lines)?;
+    let results: Vec<Result<SourceFile, &'static str>> = walker
+        .pending
+        .par_iter()
+        .map(|pending| classify(pending, read_mode))
+        .collect();
+    let mut files = Vec::with_capacity(results.len());
+    for result in results {
+        match result {
+            Ok(file) => files.push(file),
+            Err(reason) => walker.skip(reason),
+        }
+    }
+    files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    Ok((files, walker.skipped))
+}
+
+/// Root-relative POSIX text of a path under `root`.
+pub fn rel_text(path: &Path, root: &Path) -> Option<String> {
+    path.strip_prefix(root).ok().map(as_posix)
+}

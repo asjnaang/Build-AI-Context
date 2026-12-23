@@ -295,6 +295,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Redact secrets and tokens from the output (default: disabled).",
     )
     parser.add_argument(
+        "--debug-catalog",
+        choices=["json"],
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
         "--update-headers",
         action="store_true",
         help="Run the update-source-file-headers script to tag all project files with metadata headers.",
@@ -468,6 +474,31 @@ def run_quick_artifacts(args) -> int:
         return 1
 
 
+def debug_catalog_json(all_files, skipped_reasons, selected_files, selection_metadata) -> str:
+    """The scan and selection result as JSON, for comparing engines (hidden --debug-catalog json)."""
+    return json.dumps(
+        {
+            "files": [
+                {
+                    "path": source.rel_path.as_posix(),
+                    "category": source.category,
+                    "encoding": source.encoding,
+                    "size_bytes": source.size_bytes,
+                    "line_count": source.line_count,
+                    "sha256": source.sha256,
+                    "mode": source.mode,
+                }
+                for source in all_files
+            ],
+            "skipped": dict(sorted(skipped_reasons.items())),
+            "selected": [source.rel_path.as_posix() for source in selected_files],
+            "selection": selection_metadata,
+        },
+        indent=1,
+        sort_keys=True,
+    )
+
+
 def run_exporter(args, exporter, pre_scanned=None) -> int:
     """Run the exporter with given arguments."""
     if exporter is None:
@@ -611,6 +642,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             stage.complete(f"{len(selected_files):,} files kept")
         selection_metadata["excluded_paths"] = merge_excluded_paths(pruned_paths, excluded_paths)
         selection_metadata["excluded_formats"] = excluded_formats
+        if getattr(args, "debug_catalog", None) == "json":
+            print(debug_catalog_json(all_files, skipped_reasons, selected_files, selection_metadata))
+            return 0, None, None
         if not selected_files:
             exporter.print_warning(
                 "No files remain after applying exclusions. Nothing was exported."
