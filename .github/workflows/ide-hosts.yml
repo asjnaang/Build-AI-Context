@@ -35,6 +35,8 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+      - name: Plugin engine layout
+        run: BAIC_ENGINE=target/debug/baic python3 -m unittest tests.test_engine_layout -v
       - name: Generated protocol types are current
         run: |
           cargo install typeshare-cli --version 1.13.4 --locked

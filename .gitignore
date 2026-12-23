@@ -77,3 +77,7 @@ tests/parity/corpus.local.txt
 
 # maturin build output
 /dist-wheels/
+
+# Rust engine binaries staged into the plugins (ide/scripts/engine_layout.py)
+/ide/vscode/bin/
+/ide/intellij/plugin/bin/

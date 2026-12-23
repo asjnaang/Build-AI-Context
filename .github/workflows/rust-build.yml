@@ -12,6 +12,9 @@ on:
       - "ide/policy/policy.json"
       - "prompts/**"
       - ".github/workflows/rust-build.yml"
+      - "ide/scripts/engine_layout.py"
+      - "ide/scripts/check-package.py"
+      - "ide/intellij/plugin/build.gradle.kts"
   workflow_dispatch:
 
 permissions:
@@ -53,11 +56,19 @@ jobs:
           rustup toolchain install 1.97.0 --profile minimal --target ${{ matrix.target }}
           rustup default 1.97.0
           python -m pip install "maturin==1.16.0" ${{ matrix.zig && '"ziglang==0.13.0"' || '' }}
+      - name: Keep build paths out of the binary
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then home=$(cygpath -w "$HOME"); work=$(cygpath -w "$GITHUB_WORKSPACE")
+          else home=$HOME; work=$GITHUB_WORKSPACE; fi
+          echo "RUSTFLAGS=--remap-path-prefix=$home=~ --remap-path-prefix=$work=/src" >> "$GITHUB_ENV"
       - name: Binary
         run: |
           cargo build --release --locked -p baic --target ${{ matrix.target }}
           mkdir -p out
           cp target/${{ matrix.target }}/release/baic${{ matrix.exe }} out/
+          if grep -a -q -E "/home/runner|/Users/runner|runneradmin" out/baic${{ matrix.exe }}; then
+            echo "::error::the binary contains a runner path"; exit 1
+          fi
       - name: Binary runs here
         if: matrix.run
         run: |
@@ -94,3 +105,91 @@ jobs:
           name: baic-${{ matrix.target }}
           path: out/
           if-no-files-found: error
+
+  # Item 2c: the binaries inside a platform VSIX and the JetBrains zip, as the stores would ship them.
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: baic-*
+          path: artifacts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Platform VSIXs
+        working-directory: ide/vscode
+        run: |
+          npm ci
+          npm run compile
+          version=$(node -p 'require("./package.json").version')
+          mkdir -p ../../packages
+          for key in linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64 windows-arm64; do
+            python3 ../scripts/engine_layout.py stage ../../artifacts bin "$key"
+            npx vsce package --target "$(python3 ../scripts/engine_layout.py vscode-target "$key")" -o "../../packages/baic-$key.vsix"
+            python3 ../scripts/check-package.py "../../packages/baic-$key.vsix" "$version"
+          done
+      - name: JetBrains zip with every binary
+        working-directory: ide/intellij
+        run: |
+          python3 ../scripts/engine_layout.py stage ../../artifacts plugin/bin \
+            linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64 windows-arm64
+          ./gradlew :plugin:buildPlugin --no-daemon
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          cp "plugin/build/distributions/plugin-$version.zip" ../../packages/baic-jetbrains.zip
+          python3 ../scripts/check-package.py ../../packages/baic-jetbrains.zip "$version"
+      - name: Sizes
+        run: |
+          ls -l packages | awk 'NR>1 {print "- " $9 ": " $5 " bytes"}' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-packages
+          path: packages/
+          if-no-files-found: error
+
+  smoke:
+    name: smoke ${{ matrix.key }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, key: linux-x64, foreign: windows-x64 }
+          - { os: windows-latest, key: windows-x64, foreign: linux-x64 }
+          - { os: macos-latest, key: darwin-arm64, foreign: darwin-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-packages
+          path: packages
+      - name: Start the engine from the packaged layout
+        run: |
+          [ "$(python ide/scripts/engine_layout.py host-key)" = "${{ matrix.key }}" ]
+          python ide/scripts/engine_layout.py smoke packages/baic-${{ matrix.key }}.vsix
+          python ide/scripts/engine_layout.py smoke packages/baic-jetbrains.zip
+          python ide/scripts/engine_layout.py smoke packages/baic-${{ matrix.foreign }}.vsix --expect-missing
+      - name: macOS signature
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p x && cd x && unzip -q ../packages/baic-darwin-arm64.vsix
+          codesign --verify --verbose extension/bin/darwin-arm64/baic
+          codesign -dv extension/bin/darwin-arm64/baic 2>&1 | grep -E "Signature|flags"

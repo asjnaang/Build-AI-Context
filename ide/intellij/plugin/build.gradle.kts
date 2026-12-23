@@ -74,3 +74,10 @@ intellijPlatform {
     instrumentCode = false
     buildSearchableOptions = false
 }
+
+// The Rust engine binaries, staged by ide/scripts/engine_layout.py into plugin/bin (not committed).
+tasks.prepareSandbox {
+    from(layout.projectDirectory.dir("bin")) {
+        into(pluginName.map { "$it/bin" })
+    }
+}
