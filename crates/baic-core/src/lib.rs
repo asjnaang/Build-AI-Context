@@ -10,6 +10,7 @@ pub mod glob;
 pub mod graph;
 pub mod packing;
 pub mod paths;
+pub mod pipeline;
 pub mod policy;
 pub mod prompts;
 pub mod protocol;

@@ -7,7 +7,7 @@ build-backend = "maturin"
 
 [project]
 name = "build-ai-context"
-version = "2.0.0a0"
+version = "2.0.0a1"
 description = "Bundle a codebase into AI-ready context: the baic CLI (Rust engine)"
 readme = "../README.md"
 requires-python = ">=3.9"

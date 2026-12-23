@@ -106,6 +106,7 @@ python -m build && python -m twine check --strict dist/*
 | Paths and task | `baic . --non-interactive --paths app core/data --task "smoke test" --output-dir OUT/paths` | only those paths exported |
 | Tree and graph | `baic . --tree --graph --output-dir OUT/tg` | both files in `OUT/tg`, no `.gen_files/` in the project |
 | Restore | `baic --restore OUT/gz --restore-output OUT/restored` | every restored file is byte-identical to the project (`cmp`) |
+| Wizard | `baic . --transport text --output-dir OUT/wizard`, then `2`, pick a category with Space and Enter, Enter again, `n` | only that category exported, "Goodbye!" printed |
 
 ### IDE flows (Android Studio, IntelliJ IDEA, VS Code)
 

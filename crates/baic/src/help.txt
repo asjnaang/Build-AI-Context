@@ -1,0 +1,118 @@
+usage: build-ai-context [-h] [--restore [EXPORT_PATH]] [--restore-output DIR]
+                        [--restore-force] [--max-file-lines N]
+                        [--force-ignored]
+                        [--force-include-formats EXT [EXT ...]]
+                        [--force-bundle] [--transport {tar-gz,text}] [--split]
+                        [--binary-policy {include,skip,compressed-only}]
+                        [--output-dir OUTPUT_DIR] [--non-interactive] [--all]
+                        [--categories [CATEGORIES ...]] [--paths [PATHS ...]]
+                        [--keywords [KEYWORDS ...]]
+                        [--exclude-paths [EXCLUDE_PATHS ...]]
+                        [--exclude-formats [EXCLUDE_FORMATS ...]]
+                        [--task TASK | --task-clipboard]
+                        [--include-secret-files] [--fancy-ui]
+                        [--project-overview] [--tree] [--graph]
+                        [--format {txt,json}] [--redact] [--update-headers]
+                        [--version]
+                        [project_root]
+
+Export supported source files into AI-friendly text bundles with a manifest.
+Use 'baic' as a short alias for 'build-ai-context'.
+
+positional arguments:
+  project_root          Project root to scan. Defaults to the current working
+                        directory.
+
+options:
+  -h, --help            show this help message and exit
+  --restore [EXPORT_PATH]
+                        Restore exact files from a tar-gz BAIC export
+                        directory or manifest. When EXPORT_PATH is omitted,
+                        read the export from the current directory. By
+                        default, create PROJECT_NAME in the current directory.
+  --restore-output DIR  Destination directory for --restore. Defaults to
+                        PROJECT_NAME under the current working directory.
+  --restore-force       Replace an existing restore destination. Requires
+                        --restore and never modifies the export source
+                        directory.
+  --max-file-lines N    Skip individual repo source files with >= N lines when
+                        bundling (default: 3000). Use 0 to include any size
+                        (large files are still split across fixed 8000-line
+                        bundles).
+  --force-ignored       Include supported files under explicit --paths even
+                        when those paths are excluded by .gitignore or
+                        generated-file/default exclusion rules. Secret-like
+                        files still require --include-secret-files.
+  --force-include-formats EXT [EXT ...]
+                        Include otherwise unsupported file extensions with
+                        --transport tar-gz. Values may be written as rs, .rs,
+                        or *.rs. Binary files are preserved byte-for-byte in
+                        the compressed payload.
+  --force-bundle        Bundle selected files regardless of --max-file-lines.
+                        Oversized JSON is sampled in memory when possible;
+                        source files are never modified.
+  --transport {tar-gz,text}
+                        Context transport (default: tar-gz). text creates
+                        readable framed bundles; tar-gz creates one Base64
+                        text payload containing a deterministic tar.gz
+                        archive.
+  --split               Split tar-gz transport into deterministic Base64
+                        payload parts, each no larger than 19.9 MB. Files are
+                        encoded as independently compressed TAR members,
+                        packed by exact compressed size, and reconstructed as
+                        one standard concatenated gzip stream per payload.
+                        Without --split, tar-gz writes one payload unless it
+                        would pass 19.7 MB; then it is split the same way
+                        automatically. --tree and --graph outputs over 19.7 MB
+                        are always written as parts of 19.5-19.7 MB, with or
+                        without --split.
+  --binary-policy {include,skip,compressed-only}
+                        Binary-source policy (default: include). include
+                        Base64-wraps binary formats in text transport; skip
+                        excludes them; compressed-only includes them only with
+                        --transport tar-gz.
+  --output-dir OUTPUT_DIR
+                        Optional output directory. Defaults to
+                        .gen_files/exported_sources_{project}_{timestamp}.
+  --non-interactive     Run without prompts. Optionally combine with
+                        --categories and/or --paths.
+  --all                 Export all normally discoverable supported files
+                        without prompts. Explicit --paths are additive; with
+                        --force-ignored, only ignored files under those paths
+                        are additionally included.
+  --categories [CATEGORIES ...]
+                        Categories to include in non-interactive mode.
+                        Example: --categories python typescript web_ui
+  --paths [PATHS ...]   Relative paths, absolute paths, or filenames to
+                        include in non-interactive mode.
+  --keywords [KEYWORDS ...]
+                        Keywords to search in file content (non-interactive
+                        mode).
+  --exclude-paths [EXCLUDE_PATHS ...]
+                        Files or folders to skip: existing ones are never
+                        scanned or read.
+  --exclude-formats [EXCLUDE_FORMATS ...]
+                        File extensions to remove from the final selected set,
+                        such as .json py or *.md.
+  --task TASK           Replace the Task placeholder in the generated
+                        transport-specific prompt.
+  --task-clipboard, --tc
+                        Read the Task Contract from the macOS clipboard using
+                        pbpaste.
+  --include-secret-files
+                        Include files that look like secrets (.env, *.pem,
+                        *.key, keystores, etc.).
+  --fancy-ui            Use checkbox-style interactive selection with
+                        questionary.
+  --project-overview    Generate PROJECT_OVERVIEW.txt alongside the manifest
+                        and bundles.
+  --tree                Generate only a filetree in the current directory and
+                        exit.
+  --graph               Generate only a code graph (catalog + imports) and
+                        exit. Combine with --tree to write both artifacts.
+  --format {txt,json}   Graph output format (default: txt). Used with --graph.
+  --redact              Redact secrets and tokens from the output (default:
+                        disabled).
+  --update-headers      Run the update-source-file-headers script to tag all
+                        project files with metadata headers.
+  --version             show program's version number and exit

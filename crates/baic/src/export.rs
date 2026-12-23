@@ -1,6 +1,8 @@
 //! The export command line, parsed like the Python CLI's argparse setup. Item 3 implements scan and
 //! selection behind the hidden `--debug-catalog json`; writing exports arrives in item 5.
 
+use crate::console;
+use crate::wizard;
 use baic_core::paths::{expanduser, resolve};
 use baic_core::scan::{self, ReadMode, ScanOptions, SourceFile};
 use baic_core::select;
@@ -37,18 +39,25 @@ pub struct ExportArgs {
     pub restore: Option<String>,
     pub restore_output: Option<String>,
     pub restore_force: bool,
+    pub help: bool,
+    pub version: bool,
+    pub task_clipboard: bool,
+    pub update_headers: bool,
+    pub fancy_ui: bool,
 }
 
 #[derive(Clone, Copy)]
 enum Kind {
     Flag,
     Value,
+    /// `nargs="?"`: the value is optional (`--restore`, const ".").
+    OptValue,
     List,
 }
 
 /// Every long option of the Python CLI, so abbreviations resolve exactly as argparse resolves them.
 const OPTIONS: &[(&str, Kind)] = &[
-    ("--restore", Kind::Value),
+    ("--restore", Kind::OptValue),
     ("--restore-output", Kind::Value),
     ("--restore-force", Kind::Flag),
     ("--max-file-lines", Kind::Value),
@@ -83,6 +92,12 @@ const OPTIONS: &[(&str, Kind)] = &[
 ];
 
 fn lookup(option: &str) -> Result<(&'static str, Kind), String> {
+    if option == "-h" {
+        return Ok(("--help", Kind::Flag));
+    }
+    if !option.starts_with("--") {
+        return Err(format!("unrecognized arguments: {option}"));
+    }
     if let Some(&(name, kind)) = OPTIONS.iter().find(|(name, _)| *name == option) {
         return Ok((name, kind));
     }
@@ -146,6 +161,14 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 }
                 None => return Err(format!("argument {name}: expected one argument")),
             },
+            Kind::OptValue => match inline {
+                Some(v) => values.push(v),
+                None if i < argv.len() && !is_option(&argv[i]) => {
+                    values.push(argv[i].clone());
+                    i += 1;
+                }
+                None => values.push(".".to_string()),
+            },
             Kind::List => {
                 if let Some(v) = inline {
                     values.push(v);
@@ -179,7 +202,32 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--force-bundle" => args.force_bundle = true,
             "--split" => args.split = true,
             "--project-overview" => args.project_overview = true,
-            "--task" => args.task = Some(one()),
+            "--task" => {
+                if args.task_clipboard {
+                    return Err(
+                        "argument --task: not allowed with argument --task-clipboard/--tc".into(),
+                    );
+                }
+                args.task = Some(one());
+            }
+            "--task-clipboard" | "--tc" => {
+                if args.task.is_some() {
+                    return Err(
+                        "argument --task-clipboard/--tc: not allowed with argument --task".into(),
+                    );
+                }
+                args.task_clipboard = true;
+            }
+            "--help" => {
+                args.help = true;
+                return Ok(args);
+            }
+            "--version" => {
+                args.version = true;
+                return Ok(args);
+            }
+            "--update-headers" => args.update_headers = true,
+            "--fancy-ui" => args.fancy_ui = true,
             "--max-file-lines" => {
                 let value = one();
                 args.max_file_lines = value.trim().parse().map_err(|_| {
@@ -259,40 +307,158 @@ pub struct Selected {
     pub meta: Map<String, Value>,
 }
 
-/// Scan and select as `run_exporter` does, up to the point where an export would be written.
-pub fn catalog(args: &ExportArgs) -> Result<Option<Value>, String> {
-    let Some(selected) = select_for_export(args)? else {
-        return Ok(None);
-    };
-    let mut sorted_meta: Vec<(String, Value)> = selected.meta.into_iter().collect();
-    sorted_meta.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(Some(json!({
-        "files": selected.all_files.iter().map(file_json).collect::<Vec<_>>(),
-        "selected": selected.kept.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>(),
-        "selection": Value::Object(sorted_meta.into_iter().collect()),
-        "skipped": selected.skipped,
-    })))
+/// Why `run_exporter` stopped: an `Error: ...` line on stderr (exit 1), or Python's catch-all
+/// `Unexpected error: ...` on stdout (exit 1).
+pub enum Fail {
+    Stderr(String),
+    Unexpected(String),
 }
 
-pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> {
+impl From<String> for Fail {
+    fn from(message: String) -> Fail {
+        Fail::Unexpected(message)
+    }
+}
+
+impl From<console::MarkupError> for Fail {
+    fn from(error: console::MarkupError) -> Fail {
+        Fail::Unexpected(error.0)
+    }
+}
+
+fn sort_keys(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut items: Vec<(String, Value)> = map.into_iter().collect();
+            items.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(items.into_iter().map(|(k, v)| (k, sort_keys(v))).collect())
+        }
+        Value::Array(list) => Value::Array(list.into_iter().map(sort_keys).collect()),
+        other => other,
+    }
+}
+
+/// `debug_catalog_json`: `json.dumps(..., indent=1, sort_keys=True)`.
+pub fn catalog_json(selected: &Selected) -> String {
+    let value = json!({
+        "files": selected.all_files.iter().map(file_json).collect::<Vec<_>>(),
+        "selected": selected.kept.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>(),
+        "selection": Value::Object(selected.meta.clone()),
+        "skipped": selected.skipped,
+    });
+    baic_core::pyjson::dumps(&sort_keys(value), Some(1))
+}
+
+/// `report_unmatched_paths`: warn about `--paths` entries that matched no file, unless they sit inside an
+/// `--exclude-paths` folder, and add them to `missing_paths`.
+fn report_unmatched(
+    args: &ExportArgs,
+    all_files: &[SourceFile],
+    root: &std::path::Path,
+    pruned: &[String],
+    missing: &mut Vec<String>,
+) -> Result<(), Fail> {
+    if args.paths.is_empty() {
+        return Ok(());
+    }
+    let expanded = select::expand_explicit_path_inputs(&args.paths, root);
+    let (_, _, unmatched) = select::filter_files_by_paths(all_files, root, &expanded);
+    let unmatched: Vec<String> = unmatched
+        .into_iter()
+        .filter(|item| {
+            let rel = select::normalize_selection_paths(std::slice::from_ref(item), root);
+            !rel.first().is_some_and(|rel| {
+                pruned
+                    .iter()
+                    .any(|p| rel == p || rel.starts_with(&format!("{p}/")))
+            })
+        })
+        .collect();
+    if unmatched.is_empty() {
+        return Ok(());
+    }
+    for item in &unmatched {
+        if !missing.contains(item) {
+            missing.push(item.clone());
+        }
+    }
+    let hint = if args.force_ignored {
+        ""
+    } else {
+        " Git-ignored folders need --force-ignored."
+    };
+    console::warning(&format!(
+        "{} {} matched no files: {}.{hint}",
+        unmatched.len(),
+        console::plural(unmatched.len(), "path", "paths"),
+        unmatched.join(", ")
+    ))?;
+    Ok(())
+}
+
+/// `resolve_task_content`: `--task`, or the macOS clipboard with `--task-clipboard`.
+fn resolve_task(args: &ExportArgs) -> Result<Option<String>, Fail> {
+    if !args.task_clipboard {
+        return Ok(args.task.clone());
+    }
+    let output = std::process::Command::new("pbpaste")
+        .output()
+        .map_err(|_| {
+            Fail::Unexpected("--task-clipboard/--tc requires the macOS pbpaste command".into())
+        })?;
+    if !output.status.success() {
+        return Err(Fail::Unexpected(
+            "Unable to read task content from the macOS clipboard".into(),
+        ));
+    }
+    if output.stdout.is_empty() {
+        return Err(Fail::Unexpected(
+            "The macOS clipboard does not contain task text".into(),
+        ));
+    }
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// Selected files and `selection_metadata`.
+type Picked = (Vec<SourceFile>, Map<String, Value>);
+
+/// The scan `run_exporter` hands back for the next round of the interactive loop.
+pub type Scanned = (Vec<SourceFile>, baic_core::scan::Skipped);
+
+/// Scan (or reuse `pre_scanned`) and select as `run_exporter` does, printing what it prints, up to the point
+/// where an export would be written. `None`: it stopped with exit status 0 (nothing found or nothing
+/// left); the second value is the scan Python returns with that early stop, if any.
+pub fn select_for_export(
+    args: &ExportArgs,
+    pre_scanned: Option<Scanned>,
+) -> Result<(Option<Selected>, Option<Scanned>), Fail> {
     if args.transport == "tar-gz" && args.redact {
-        return Err("--redact requires --transport text".to_string());
+        return Err(Fail::Unexpected(
+            "--redact requires --transport text".into(),
+        ));
     }
     let root: PathBuf = resolve(&expanduser(&args.project_root));
     if !root.exists() {
-        return Err(format!("Project root does not exist: {}", root.display()));
+        return Err(Fail::Stderr(format!(
+            "Project root does not exist: {}",
+            root.display()
+        )));
     }
     if !root.is_dir() {
-        return Err(format!(
+        return Err(Fail::Stderr(format!(
             "Project root is not a directory: {}",
             root.display()
-        ));
+        )));
     }
     if args.max_file_lines < 0 {
-        return Err("--max-file-lines must be >= 0 (0 = unlimited)".to_string());
+        return Err(Fail::Stderr(
+            "--max-file-lines must be >= 0 (0 = unlimited)".into(),
+        ));
     }
     if !args.force_include_formats.is_empty() && args.transport != "tar-gz" {
-        return Err("--force-include-formats requires --transport tar-gz".to_string());
+        return Err(Fail::Stderr(
+            "--force-include-formats requires --transport tar-gz".into(),
+        ));
     }
     let root = root.as_path();
     let (pruned, leftover) = select::split_walk_exclusions(&args.exclude_paths, root);
@@ -312,13 +478,81 @@ pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> 
     } else {
         ReadMode::Full
     };
-    let (all_files, skipped) = scan::scan(root, &options, read_mode).map_err(|e| e.to_string())?;
-    if all_files.is_empty() || !args.non_interactive {
-        return Ok(None);
+    let (all_files, skipped) = match pre_scanned {
+        Some(scanned) => scanned,
+        None => {
+            let stage = console::Stage::begin("Scanning workspace");
+            let (all_files, skipped) =
+                scan::scan(root, &options, read_mode).map_err(|e| e.to_string())?;
+            let total_bytes: u64 = all_files.iter().map(|f| f.size_bytes).sum();
+            stage.complete(&format!(
+                "{} supported {} · {} bytes",
+                console::thousands(all_files.len() as u128),
+                console::plural(all_files.len(), "file", "files"),
+                console::thousands(total_bytes as u128)
+            ));
+            (all_files, skipped)
+        }
+    };
+    if all_files.is_empty() {
+        console::warning(
+            "No supported files were found after applying .gitignore and default exclusions.",
+        )?;
+        return Ok((None, None));
     }
+    console::info(&format!(
+        "Detected {} supported {}.",
+        console::thousands(all_files.len() as u128),
+        console::plural(all_files.len(), "file", "files")
+    ))?;
+    let (selected, mut meta) = if args.non_interactive {
+        match select_non_interactive(args, &all_files, root, &pruned, read_mode)? {
+            Some(picked) => picked,
+            None => return Ok((None, Some((all_files, skipped)))),
+        }
+    } else {
+        wizard::render_tables(&all_files);
+        wizard::select_files(&all_files, root)?
+    };
+    let stage = console::Stage::begin("Applying selection and exclusions");
+    let (kept, excluded_paths, excluded_formats) =
+        select::exclude_files(&selected, root, &leftover, &args.exclude_formats);
+    stage.complete(&format!(
+        "{} files kept",
+        console::thousands(kept.len() as u128)
+    ));
+    meta.insert(
+        "excluded_paths".into(),
+        json!(select::merge_excluded_paths(&pruned, &excluded_paths)),
+    );
+    meta.insert("excluded_formats".into(), json!(excluded_formats));
+    Ok((
+        Some(Selected {
+            root: root.to_path_buf(),
+            all_files,
+            skipped,
+            kept,
+            meta,
+        }),
+        None,
+    ))
+}
+
+/// The `--non-interactive` branch of `run_exporter`: `--all`, `--keywords`, or categories and paths.
+/// `None`: no file matched the keywords.
+fn select_non_interactive(
+    args: &ExportArgs,
+    all_files: &[SourceFile],
+    root: &std::path::Path,
+    pruned: &[String],
+    read_mode: ReadMode,
+) -> Result<Option<Picked>, Fail> {
+    let all_files = all_files.to_vec();
+    let pruned = pruned.to_vec();
     let expanded_paths = select::expand_explicit_path_inputs(&args.paths, root);
     let mut meta = Map::new();
-    let (selected, mut missing) = if args.select_all {
+    let mut missing: Vec<String> = Vec::new();
+    let selected = if args.select_all {
         meta.insert("selection_mode".into(), json!("all"));
         meta.insert("selected_categories".into(), json!([]));
         meta.insert(
@@ -326,7 +560,9 @@ pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> 
             json!(select::normalize_selection_paths(&expanded_paths, root)),
         );
         meta.insert("name_filters".into(), json!([]));
-        (all_files.clone(), Vec::new())
+        // Python reports unmatched paths here and again below, so the warning prints twice.
+        report_unmatched(args, &all_files, root, &pruned, &mut missing)?;
+        all_files.clone()
     } else if !args.keywords.is_empty() {
         let (matched, keywords) = select::filter_files_by_keywords(
             &all_files,
@@ -334,8 +570,15 @@ pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> 
             read_mode == ReadMode::Full,
         );
         if matched.is_empty() {
+            console::warning("No files found matching the keywords.")?;
             return Ok(None);
         }
+        console::info(&format!(
+            "Found {} {} containing keywords: {}",
+            console::thousands(matched.len() as u128),
+            console::plural(matched.len(), "file", "files"),
+            keywords.join(", ")
+        ))?;
         meta.insert("selection_mode".into(), json!("keyword"));
         meta.insert("selected_categories".into(), json!([]));
         meta.insert(
@@ -346,7 +589,7 @@ pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> 
                 .collect::<Vec<_>>()),
         );
         meta.insert("name_filters".into(), json!(keywords));
-        (matched, Vec::new())
+        matched
     } else {
         let mut inputs = args.paths.clone();
         if !args.paths.is_empty() {
@@ -356,55 +599,46 @@ pub fn select_for_export(args: &ExportArgs) -> Result<Option<Selected>, String> 
                 inputs = parsed;
             }
         }
-        let (selected, categories, normalized, missing) =
+        let (selected, categories, normalized, found_missing) =
             select::select_non_interactive(&all_files, &args.categories, &inputs, root)?;
         meta.insert("selection_mode".into(), json!("non_interactive"));
         meta.insert("selected_categories".into(), json!(categories));
         meta.insert("selected_paths".into(), json!(normalized));
         meta.insert("name_filters".into(), json!([]));
-        (selected, missing)
+        missing = found_missing;
+        selected
     };
-    // report_unmatched_paths: --paths entries that matched nothing, unless inside a pruned folder.
-    if !args.paths.is_empty() {
-        let (_, _, unmatched) = select::filter_files_by_paths(&all_files, root, &expanded_paths);
-        for item in unmatched {
-            let rel = select::normalize_selection_paths(std::slice::from_ref(&item), root);
-            let inside_pruned = rel.first().is_some_and(|rel| {
-                pruned
-                    .iter()
-                    .any(|p| rel == p || rel.starts_with(&format!("{p}/")))
-            });
-            if !inside_pruned && !missing.contains(&item) {
-                missing.push(item);
-            }
-        }
-    }
+    report_unmatched(args, &all_files, root, &pruned, &mut missing)?;
     meta.insert("missing_paths".into(), json!(missing));
-    let (kept, excluded_paths, excluded_formats) =
-        select::exclude_files(&selected, root, &leftover, &args.exclude_formats);
-    meta.insert(
-        "excluded_paths".into(),
-        json!(select::merge_excluded_paths(&pruned, &excluded_paths)),
-    );
-    meta.insert("excluded_formats".into(), json!(excluded_formats));
-    // Like the Python CLI, the catalog is printed before the "no files remain" check.
-    Ok(Some(Selected {
-        root: root.to_path_buf(),
-        all_files,
-        skipped,
-        kept,
-        meta,
-    }))
+    Ok(Some((selected, meta)))
+}
+
+pub const HELP: &str = include_str!("help.txt");
+
+/// The usage block argparse prints above an error (the help text up to the blank line).
+fn usage() -> &'static str {
+    HELP.split("\n\n").next().unwrap_or_default()
+}
+
+/// `parser.error`: usage and the message on stderr, exit status 2.
+pub fn usage_error(message: &str) -> ExitCode {
+    eprintln!("{}\nbuild-ai-context: error: {message}", usage());
+    ExitCode::from(2)
 }
 
 pub fn run(argv: &[String]) -> ExitCode {
     let args = match parse(argv) {
         Ok(args) => args,
-        Err(message) => {
-            eprintln!("usage: baic [options] [project_root]\nbaic: error: {message}");
-            return ExitCode::from(2);
-        }
+        Err(message) => return usage_error(&message),
     };
+    if args.help {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    if args.version {
+        println!("build-ai-context {}", baic_core::ENGINE_VERSION);
+        return ExitCode::SUCCESS;
+    }
     if let Some(source) = &args.restore {
         let output = args.restore_output.as_ref().map(std::path::PathBuf::from);
         return match baic_core::restore::restore_export(
@@ -419,37 +653,54 @@ pub fn run(argv: &[String]) -> ExitCode {
                 );
                 ExitCode::SUCCESS
             }
-            Err(message) => {
-                eprintln!("usage: baic [options] [project_root]\nbaic: error: {message}");
-                ExitCode::from(2)
-            }
+            Err(message) => usage_error(&message),
         };
     }
     if args.restore_output.is_some() || args.restore_force {
-        eprintln!("usage: baic [options] [project_root]\nbaic: error: --restore-output and --restore-force require --restore");
-        return ExitCode::from(2);
+        return usage_error("--restore-output and --restore-force require --restore");
     }
     if args.tree || args.graph {
         return quick_artifacts(&args);
     }
-    if args.debug_catalog.is_none() {
-        return match run_export(&args) {
-            Ok(code) => code,
-            Err(message) => {
+    if args.update_headers {
+        eprintln!("Error: --update-headers is not available in this build yet");
+        return ExitCode::from(1);
+    }
+    // `interactive_main`: export, then offer another round on the cached scan.
+    let mut pre_scanned: Option<Scanned> = None;
+    loop {
+        let (code, scanned) = match run_export(&args, pre_scanned.clone()) {
+            Ok(result) => result,
+            Err(Fail::Stderr(message)) => {
                 eprintln!("Error: {message}");
-                ExitCode::from(1)
+                return ExitCode::from(1);
+            }
+            Err(Fail::Unexpected(message)) => {
+                console::error(&format!("Unexpected error: {message}"));
+                eprintln!("baic: {message}");
+                return ExitCode::from(1);
             }
         };
-    }
-    match catalog(&args) {
-        Ok(Some(value)) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
-            ExitCode::SUCCESS
+        if code != ExitCode::SUCCESS || args.non_interactive {
+            return code;
         }
-        Ok(None) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("Error: {message}");
-            ExitCode::from(1)
+        if scanned.is_some() {
+            pre_scanned = scanned;
+        }
+        let answer = match wizard::input("Do you want to export more files? [Y/n]: ") {
+            Ok(answer) => answer,
+            Err(_) => {
+                eprintln!("EOFError: EOF when reading a line");
+                return ExitCode::from(1);
+            }
+        };
+        if ["", "y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
+            println!("\n{}", "=".repeat(50));
+            println!("Starting new export (using cached scan)...");
+            println!("{}\n", "=".repeat(50));
+        } else {
+            println!("\nGoodbye!");
+            return ExitCode::SUCCESS;
         }
     }
 }
@@ -466,7 +717,38 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
         eprintln!("Error: Project root is not a directory: {}", root.display());
         return ExitCode::from(1);
     }
-    let result = (|| -> Result<bool, String> {
+    let parts_summary = |paths: &[PathBuf]| -> String {
+        let total: u64 = paths
+            .iter()
+            .map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+            .sum();
+        if paths.len() == 1 {
+            format!("{} bytes", console::thousands(total as u128))
+        } else {
+            format!(
+                "{} parts of at most 19.7 MB · {} bytes",
+                paths.len(),
+                console::thousands(total as u128)
+            )
+        }
+    };
+    let print_written = |label: &str, paths: &[PathBuf]| -> Result<(), Fail> {
+        if paths.len() == 1 {
+            console::success(&format!("{label}: {}", paths[0].display()))?;
+        } else {
+            console::success(&format!(
+                "{label} in {} parts (each at most 19.7 MB):",
+                paths.len()
+            ))?;
+            for path in paths {
+                console::success(&format!("  {}", path.display()))?;
+            }
+        }
+        Ok(())
+    };
+    let result = (|| -> Result<bool, Fail> {
+        console::text(&format!("Scanning project: {}", root.display()));
+        let stage = console::Stage::begin("Scanning workspace");
         let (pruned, _) = select::split_walk_exclusions(&args.exclude_paths, &root);
         let options = ScanOptions {
             skip_secret_files: true,
@@ -479,15 +761,19 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             ReadMode::Paths
         };
         let (files, _) = scan::scan(&root, &options, read_mode).map_err(|e| e.to_string())?;
+        stage.complete(&format!(
+            "{} supported files",
+            console::thousands(files.len() as u128)
+        ));
         if files.is_empty() {
-            println!("No supported files found.");
+            console::warning("No supported files found.")?;
             return Ok(false);
         }
-        println!(
+        console::info(&format!(
             "Detected {} supported {}.",
-            files.len(),
-            if files.len() == 1 { "file" } else { "files" }
-        );
+            console::thousands(files.len() as u128),
+            console::plural(files.len(), "file", "files")
+        ))?;
         let timestamp = filetree::generate_timestamp();
         let folder = filetree::folder_name(&root);
         let output_root = match &args.output_dir {
@@ -500,215 +786,258 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
         };
         if args.tree {
             let name = format!("{folder}_file_tree_{timestamp}.txt");
+            let stage = console::Stage::begin("Writing filetree");
             let parts = filetree::generate_parts(&files, &root);
             let written =
                 sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+            stage.complete(&format!(
+                "{} paths · {}",
+                console::thousands(files.len() as u128),
+                parts_summary(&written)
+            ));
             filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
-            for path in written {
-                println!("Filetree created: {}", path.display());
-            }
+            print_written("Filetree created", &written)?;
         }
         if args.graph {
             let json_format = args.output_format == "json";
             let ext = if json_format { "json" } else { "txt" };
             let name = format!("{folder}_code_graph_{timestamp}.{ext}");
+            let stage = console::Stage::begin("Building code graph");
             let parts = baic_core::graph::generate_parts(&files, &root, json_format);
             let written =
                 sizecap::write_parts(&output_root.join(name), &parts).map_err(|e| e.to_string())?;
+            stage.complete(&parts_summary(&written));
             filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
-            for path in written {
-                println!("Code graph created: {}", path.display());
-            }
+            print_written("Code graph created", &written)?;
         }
         Ok(true)
     })();
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
-        Err(message) => {
-            eprintln!("Unexpected error: {message}");
+        Err(Fail::Stderr(message) | Fail::Unexpected(message)) => {
+            console::error(&format!("Unexpected error: {message}"));
             ExitCode::from(1)
         }
     }
 }
 
-fn is_timestamp(text: &str) -> bool {
-    let b = text.as_bytes();
-    if b.len() < 15 || !b[..8].iter().all(u8::is_ascii_digit) || b[8] != b'T' {
-        return false;
-    }
-    if !b[9..15].iter().all(u8::is_ascii_digit) {
-        return false;
-    }
-    match &b[15..] {
-        [] | [b'Z'] => true,
-        [sign, rest @ ..] if (*sign == b'+' || *sign == b'-') && rest.len() == 4 => {
-            rest.iter().all(u8::is_ascii_digit)
-        }
-        _ => false,
-    }
-}
-
 /// `run_exporter` after selection: plan, chunk, pack and write the export.
-fn run_export(args: &ExportArgs) -> Result<ExitCode, String> {
-    use baic_core::{chunking, filetree, writer};
-    if !args.non_interactive {
-        return Err(
-            "the interactive wizard is not available in this build yet; pass --all or --paths"
-                .into(),
-        );
-    }
-    let Some(selected) = select_for_export(args)? else {
-        return Ok(ExitCode::SUCCESS);
+/// `run_exporter`: the exit status and, for the interactive loop, the scan to reuse.
+fn run_export(
+    args: &ExportArgs,
+    pre_scanned: Option<Scanned>,
+) -> Result<(ExitCode, Option<Scanned>), Fail> {
+    let task = resolve_task(args)?;
+    let (selected, early_scan) = select_for_export(args, pre_scanned)?;
+    let Some(selected) = selected else {
+        return Ok((ExitCode::SUCCESS, early_scan));
     };
+    if args.debug_catalog.is_some() {
+        println!("{}", catalog_json(&selected));
+        return Ok((ExitCode::SUCCESS, None));
+    }
     let Selected {
         root,
         all_files,
         skipped,
         kept,
         meta,
-        ..
     } = selected;
     if kept.is_empty() {
-        println!("No files remain after applying exclusions. Nothing was exported.");
-        return Ok(ExitCode::SUCCESS);
+        console::warning("No files remain after applying exclusions. Nothing was exported.")?;
+        return Ok((ExitCode::SUCCESS, None));
     }
-    let max_file_lines = args.max_file_lines as usize;
-    let mut force_events = Vec::new();
-    let mut selected_files = kept;
-    if args.force_bundle && args.transport == "text" {
-        let (files, events) = chunking::force_bundle_json_files(selected_files, max_file_lines);
-        selected_files = files;
-        force_events = events;
-    }
-    let (transport_files, omitted) =
-        writer::build_export_plan(&selected_files, &args.transport, &args.binary_policy);
-    let to_values = |items: Vec<Map<String, Value>>| -> Vec<Value> {
-        items.into_iter().map(Value::Object).collect()
-    };
-    let (bundles, warnings, skipped_during) = if args.transport == "tar-gz" {
-        let warnings: Vec<Value> = transport_files
-            .iter()
-            .filter(|f| max_file_lines > 0 && f.line_count as usize >= max_file_lines)
-            .map(|f| {
-                json!({"path": f.rel_path, "reason": "large_file_warning", "line_count": f.line_count, "threshold": max_file_lines})
-            })
-            .collect();
-        (Vec::new(), warnings, Vec::new())
-    } else {
-        let effective = if args.force_bundle { 0 } else { max_file_lines };
-        let (chunks, items) = chunking::split_into_chunks(
-            &transport_files,
-            chunking::BUNDLE_MAX_LINES,
-            args.redact,
-            effective,
-        );
-        let (warn, other): (Vec<_>, Vec<_>) = items
-            .into_iter()
-            .partition(|i| i.get("reason") == Some(&json!("large_file_warning")));
-        let mut warnings = to_values(warn);
-        warnings.extend(to_values(force_events));
-        let (bundles, pack_skipped) =
-            chunking::pack_chunks(chunks, chunking::BUNDLE_MAX_LINES, args.redact);
-        let mut skipped_during = to_values(other);
-        skipped_during.extend(to_values(pack_skipped));
-        (bundles, warnings, skipped_during)
-    };
-    let folder = filetree::folder_name(&root);
-    let output_dir = match &args.output_dir {
-        Some(dir) => resolve(&expanduser(dir)),
-        None => {
-            let prefix = baic_core::policy::policy()["defaultOutputDir"]
-                .as_str()
-                .unwrap_or("exported_sources")
-                .to_string();
-            filetree::generated_files_dir(&root)
-                .map_err(|e| e.to_string())?
-                .join(format!(
-                    "{prefix}_{folder}_{}",
-                    filetree::generate_timestamp()
-                ))
-        }
-    };
-    let dir_name = output_dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let last = dir_name.rsplit('_').next().unwrap_or_default().to_string();
-    let timestamp = if is_timestamp(&last) {
-        last
-    } else {
-        filetree::generate_timestamp()
-    };
-    std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
-    let filetree_content = filetree::generate_parts_unsplit(&all_files, &root);
-    let filetree_name = format!("{folder}_file_tree_{timestamp}.txt");
-    filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
-    let ctx = writer::ExportContext {
-        root: &root,
-        selected: &selected_files,
-        transported: &transport_files,
-        output_dir: &output_dir,
-        max_lines: chunking::BUNDLE_MAX_LINES,
-        max_file_lines: args.max_file_lines,
-        skipped_counts: &skipped,
-        selection: &meta,
-        skip_secret_files: !args.include_secret_files,
-        skipped_during_pack: &skipped_during,
-        warnings: &warnings,
-        filetree_name: &filetree_name,
-        filetree_content: &filetree_content,
-        timestamp: &timestamp,
-        task: args.task.as_deref(),
-        transport: &args.transport,
-        binary_policy: &args.binary_policy,
-        omitted: &omitted,
-    };
-    let manifest_path = if args.transport == "tar-gz" {
-        let (path, auto_parts) = writer::write_targz_export_inner(&ctx, args.split)?;
-        if let Some(parts) = auto_parts {
-            println!(
-                "The payload was over {} bytes, so it was written as {parts} parts, as with --split.",
-                group_thousands(baic_core::sizecap::MAX_OUTPUT_BYTES)
-            );
-        }
-        path
-    } else {
-        writer::write_text_export(&ctx, &bundles, args.redact).map_err(|e| e.to_string())?
-    };
-    if args.project_overview {
-        let mode = meta
-            .get("selection_mode")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        let manifest_name = manifest_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        writer::write_project_overview(
-            &root,
-            &all_files,
-            &selected_files,
-            &output_dir,
-            mode,
-            &manifest_name,
+    let count = |n: usize, one: &str, many: &str| {
+        format!(
+            "{} {}",
+            console::thousands(n as u128),
+            console::plural(n, one, many)
         )
-        .map_err(|e| e.to_string())?;
+    };
+    console::info(&format!(
+        "Selected {} out of {} supported {}.",
+        count(kept.len(), "file", "files"),
+        console::thousands(all_files.len() as u128),
+        console::plural(all_files.len(), "file", "files")
+    ))?;
+    let opts = baic_core::pipeline::ExportOptions {
+        transport: args.transport.clone(),
+        split: args.split,
+        redact: args.redact,
+        max_file_lines: args.max_file_lines,
+        force_bundle: args.force_bundle,
+        binary_policy: args.binary_policy.clone(),
+        task,
+        output_dir: args.output_dir.clone(),
+        project_overview: args.project_overview,
+        include_secret_files: args.include_secret_files,
+        ask_oversized: !args.non_interactive,
+    };
+    let mut reporter = CliReporter::default();
+    let outcome = baic_core::pipeline::write_export(
+        root.clone(),
+        &all_files,
+        &skipped,
+        kept,
+        &meta,
+        &opts,
+        &mut reporter,
+    );
+    if let Some(error) = reporter.error.take() {
+        return Err(error);
     }
-    println!("Export complete.");
-    println!("Output directory : {}", output_dir.display());
-    println!("Manifest         : {}", manifest_path.display());
-    Ok(ExitCode::SUCCESS)
+    let outcome = outcome?;
+    console::success("\nExport complete.")?;
+    console::text(&format!(
+        "Output directory : {}",
+        outcome.output_dir.display()
+    ));
+    console::text(&format!(
+        "Manifest         : {}",
+        outcome.manifest_path.display()
+    ));
+    if let Some(path) = &outcome.overview_path {
+        console::text(&format!("Project overview : {}", path.display()));
+    }
+    console::success(&format!("Packages created : {}", outcome.packages))?;
+    console::success(&format!("Files exported   : {}", outcome.files_exported))?;
+    if !outcome.warnings.is_empty() {
+        console::warning("\nFiles included with warnings:")?;
+        for entry in &outcome.warnings {
+            warning_entry(entry, &root)?;
+        }
+    }
+    if !outcome.skipped_during.is_empty() {
+        console::warning("\nFiles/chunks excluded during processing:")?;
+        for entry in &outcome.skipped_during {
+            warning_entry(entry, &root)?;
+        }
+    }
+    if !args.non_interactive {
+        let package = if args.transport == "tar-gz" {
+            "Base64 payload text file"
+        } else {
+            "text bundle file(s)"
+        };
+        println!(
+            "\n📝 Open 'baic_prompt.md' in the output directory and replace the description under ## Task if --task was not supplied.\nUpload the generated {package}, manifest JSON, and baic_prompt.md to your AI assistant.\n\n"
+        );
+    }
+    Ok((ExitCode::SUCCESS, Some((all_files, skipped))))
 }
 
-fn group_thousands(value: usize) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
+/// `print_warning_entry`: the entry as a Python dict repr with the absolute path in place of the relative one.
+fn warning_entry(entry: &Value, root: &std::path::Path) -> Result<(), Fail> {
+    let Some(path) = entry.get("path").and_then(Value::as_str) else {
+        return Ok(console::warning(&format!("  - {}", py_repr(entry)))?);
+    };
+    let candidate = expanduser(path);
+    let absolute = if candidate.is_absolute() {
+        candidate
+    } else {
+        root.join(candidate)
+    };
+    let absolute = resolve(&absolute);
+    let rest: Map<String, Value> = entry
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter(|(k, _)| *k != "path")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let suffix = if rest.is_empty() {
+        "'}".to_string()
+    } else {
+        let repr = py_repr(&Value::Object(rest));
+        format!("', {}", &repr[1..])
+    };
+    console::text(&format!("  - {{'path': '{}{suffix}", absolute.display()));
+    Ok(())
+}
+
+/// Python's `repr` for JSON-like values (dict, list, str, int, float, bool, None).
+fn py_repr(value: &Value) -> String {
+    match value {
+        Value::Null => "None".into(),
+        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
+        Value::Number(n) => match n.as_f64() {
+            Some(f) if n.is_f64() => baic_core::pyjson::float_repr(f),
+            _ => n.to_string(),
+        },
+        Value::String(text) => py_str_repr(text),
+        Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(py_repr).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(map) => format!(
+            "{{{}}}",
+            map.iter()
+                .map(|(k, v)| format!("{}: {}", py_str_repr(k), py_repr(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
+}
+
+fn py_str_repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::new();
+    out.push(quote);
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 || (0x7f..0xa1).contains(&(c as u32)) => {
+                out.push_str(&format!("\\x{:02x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
     out
+}
+
+/// Prints the pipeline's stages as the Python CLI does and asks about oversized files in the wizard.
+#[derive(Default)]
+struct CliReporter {
+    stage: Option<console::Stage>,
+    error: Option<Fail>,
+}
+
+impl baic_core::pipeline::Reporter for CliReporter {
+    fn begin(&mut self, label: &str) {
+        self.stage = Some(console::Stage::begin(label));
+    }
+    fn complete(&mut self, summary: &str) {
+        if let Some(stage) = self.stage.take() {
+            stage.complete(summary);
+        }
+    }
+    fn info(&mut self, message: &str) {
+        if let Err(error) = console::info(message) {
+            self.error.get_or_insert(error.into());
+        }
+    }
+    fn oversized(
+        &mut self,
+        files: &[SourceFile],
+        skipped: &[Value],
+    ) -> Result<Vec<SourceFile>, String> {
+        wizard::select_oversized(files, skipped).map_err(|error| match error {
+            Fail::Stderr(m) | Fail::Unexpected(m) => m,
+        })
+    }
 }

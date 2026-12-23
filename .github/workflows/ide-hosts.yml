@@ -37,12 +37,17 @@ jobs:
           cargo test --workspace --locked
       - name: Plugin engine layout
         run: BAIC_ENGINE=target/debug/baic python3 -m unittest tests.test_engine_layout -v
-      - name: Scan, selection, filetree and graph match the Python CLI (parity harness)
+      - name: The Rust CLI matches the Python CLI (parity harness)
         run: |
           python3 -m venv /tmp/oracle
           /tmp/oracle/bin/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic --catalog
           python3 tests/parity/run.py --oracle /tmp/oracle/bin/baic --candidate target/debug/baic
+      - name: CLI tests and wizard keystrokes on a pty, against both CLIs
+        run: |
+          /tmp/oracle/bin/python -m pip install -q pytest
+          BAIC_BIN=/tmp/oracle/bin/baic /tmp/oracle/bin/python -m pytest -q tests/cli
+          BAIC_BIN="$PWD/target/debug/baic" /tmp/oracle/bin/python -m pytest -q tests/cli
       - name: Generated protocol types are current
         run: |
           cargo install typeshare-cli --version 1.13.4 --locked
@@ -66,13 +71,15 @@ jobs:
         run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
       - name: Rust tests
         run: cargo test --workspace --locked
-      - name: Scan, selection, filetree and graph match the Python CLI (parity harness)
+      - name: The Rust CLI matches the Python CLI (parity harness)
         run: |
           python -m venv oracle
           oracle/Scripts/python -m pip install -q . -r tests/parity/requirements-oracle.txt
           cargo build -q -p baic --locked
           python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe --catalog
           python tests/parity/run.py --oracle oracle/Scripts/baic.exe --candidate target/debug/baic.exe
+          oracle/Scripts/python -m pip install -q pytest
+          BAIC_BIN="$PWD/target/debug/baic.exe" oracle/Scripts/python -m pytest -q tests/cli
 
   policy-and-engine:
     runs-on: ubuntu-latest

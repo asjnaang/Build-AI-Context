@@ -274,7 +274,7 @@ Review 3 (independent read-only review of `f0cbff2`, 2026-12-22). Findings and d
    level (both omitted by the oracle).
 5. **Export writers.** chunking, redact, binary policies, force-bundle, text bundles, manifest, prompt, overview,
    tar-gz payload, `--split`, `--restore`. Check: harness zero diff (tar-gz by restored content and invariants).
-6. **Full CLI surface.** clap with every option and identical help text where practical, progress to stderr,
+6. **Full CLI surface.** An argparse-compatible parser with every option and identical help text where practical, progress to stderr,
    wizard on a terminal, exit codes. maturin packaging in `python/` beside the root hatchling `pyproject.toml`
    (Python 1.3.x): `pip install -e .` keeps installing the Python oracle for the harness, `maturin develop -m
    python/pyproject.toml` installs the Rust `baic` into a separate venv, and `tests/parity/run.py --oracle
@@ -327,7 +327,7 @@ both marketplaces are the rollback.
 | 4 | R1 filetree and graph bytes; parts at 19.7 MB; PEP 695 and syntax errors | `tests/parity/run.py --only tree graph-txt graph-json`: byte-identical filetree and graph (txt and JSON) on the fixtures, the generated `patterns` and `--large` workspaces (filetree and graph split into parts within 19.5 to 19.7 MB) and three real repositories; CI runs it against Python on Linux and Windows. Edge `pep695.py`, `syntax_error.py`, `bom.py` and `graph_cases.py` (nested classes, decorators, async, a `def` under `try:` in a class and under `if` at module level) match the oracle. Graph of /tmp/mainapp: 0.9 s in Rust, 9.9 s in Python |
 | 5 | R1 bundles, manifest, prompt, overview bytes; R9 tar-gz restore and caps; `--split` at 19_900_000 | `tests/parity/run.py` (all 126 cases, `--large` and three real repositories) against Python 1.4.0: text bundles, manifest, prompt and overview byte-identical; tar-gz archives byte-identical to Python's (same `archive_sha256`), so `--split` parts fall at the same points under the 19_900_000 cap; each CLI restores its own payload with `--restore` to the same files. A single payload over 19.7 MB splits automatically as in 1.4.0 (55.9 MB on the large workspace). CI runs the full harness against Python on Linux and Windows |
 | 5 | R11 killed mid-export leaves no complete-looking output | Every output file is written to a `.partial` name and renamed into place, and the manifest is written last, so an unfinished export has no manifest and `--restore` refuses it. Killing a `--split` export of the large workspace at 0.3 to 7 s left either a folder with no manifest or a complete export |
-| 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | TODO |
+| 6 | R6 wizard keystrokes on a pty; non-terminal output identical; empty selection; missing paths | The harness now compares stdout too (stage timings and output folder masked): all 126 cases, `--catalog`, `--large` and three real repositories match Python 1.4.0 line for line, including Rich's word wrap at 80 columns, its markup (`[x]` in a path is dropped as Rich drops it) and the warning lists. Help, `--version`, usage errors (exit 2) and the `Error:` and `Unexpected error:` paths match. `tests/cli` passes against both CLIs, and `tests/cli/test_wizard_pty.py` drives the category and keyword checkboxes with the same keys on a pty and gets the same export from both. Scripted wizard runs on a pipe (all five modes, the oversized-file question, the export-more loop, end of input) print the same as Python without questionary. Known differences: help is laid out for 80 columns at any width; on a pipe Python's questionary checkboxes crash with EOFError while Rust falls back to the numbered lists; `missing_paths` of the path mode is sorted (Python's comes from a set, so its order changes between runs); Rich emoji codes such as `:smile:` are not replaced; on Windows a pipe gets UTF-8, not cp1252. Owner's layout command on /tmp/mainapp: 0.16 to 0.21 s for the Rust CLI (binary or wheel) against 0.34 to 0.67 s for Python, same selection. The wheel (`maturin build` in `python/`, 2.0.0a1, 1.7 MB) installs a `baic` that passes the harness |
 | 7 | R7 every VS Code output change versus the old TS port is listed | TODO |
 | 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | TODO |
 | 7 | D12 search on 12,740 files within 100 ms after debounce | TODO |
@@ -346,7 +346,7 @@ on the code before the item.
 - [x] 3 Rust core: scan and selection (`Port scan and selection to the Rust core`, `Hold the panel selection in a Rust core session`)
 - [x] 4 Rust core: filetree, graph, parts (`Write the filetree from the Rust core`, `Build the code graph in the Rust core`)
 - [x] 5 Rust core: export writers (`Write text exports from the Rust core`, `Write tar-gz, split and restore from the Rust core`, `Finish the Rust export writers`)
-- [ ] 6 Rust CLI surface and PyPI packaging
+- [x] 6 Rust CLI surface and PyPI packaging (`Give the Rust CLI the Python CLI's output, help and wizard`)
 - [ ] 7 VS Code on `baic serve`
 - [ ] 8 JetBrains on `baic serve`
 - [ ] 9 Release, removals, ADR 0007, docs

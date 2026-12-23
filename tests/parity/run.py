@@ -89,6 +89,12 @@ def prepare(project: Path) -> None:
         (project / "chunked.py").write_text("".join(f"N{i} = {i}\n" for i in range(12_000)), encoding="utf-8")
 
 
+# Stage timings ("· 0.3s", "stopped after 1.2s") differ from run to run.
+# A file-name timestamp (20261223T073553) that a wrapped output line may break.
+WRAPPED_STAMP = re.compile(r"\d(?:\n?\d){7}\n?T(?:\n?\d){6}")
+ELAPSED = re.compile(r"(· |after )\d+\.\ds")
+
+
 def normalize(text: str, project: Path) -> str:
     text = text.replace(str(project), "PROJECT_ROOT")
     text = ISO.sub("TIMESTAMP", text)
@@ -127,9 +133,11 @@ def run_cli(binary: str, project: Path, args: list, out: Path) -> tuple[int, str
     if "--tree" in args or "--graph" in args:
         cmd.remove("--non-interactive")
     proc = subprocess.run(
-        cmd, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "NO_COLOR": "1"}
+        # Python writes a pipe in the locale encoding (cp1252 on Windows); the Rust CLI always writes UTF-8.
+        cmd, capture_output=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": "80"},
     )
-    return proc.returncode, proc.stdout + proc.stderr
+    return proc.returncode, proc.stdout
 
 
 def collect(out: Path, project: Path, binary: str, scratch: Path) -> tuple[dict, list]:
@@ -178,10 +186,14 @@ def collect(out: Path, project: Path, binary: str, scratch: Path) -> tuple[dict,
 def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch: Path) -> list:
     results = {}
     for side, binary in (("oracle", oracle), ("candidate", candidate)):
-        out = scratch / side / "out"
+        # Both sides write to the same path, so a long temporary folder wraps the same way in both outputs.
+        side_dir = scratch / "side"
+        out = side_dir / "out"
         code, log = run_cli(binary, project, args, out)
-        texts, problems = collect(out, project, binary, scratch / side)
+        texts, problems = collect(out, project, binary, side_dir)
+        log = ELAPSED.sub(r"\1Ns", WRAPPED_STAMP.sub("TIMESTAMP", log.replace(str(out), "OUTPUT_DIR")))
         results[side] = (code, normalize(log, project), texts, problems)
+        shutil.rmtree(side_dir)
     (o_code, o_log, o_texts, o_probs), (c_code, c_log, c_texts, c_probs) = results["oracle"], results["candidate"]
     # An invariant broken by both sides is a known oracle issue: report it, but only a candidate-only
     # break fails the case, because parity is the contract.
@@ -192,6 +204,12 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
     diffs = [f"candidate: {p}" for p in c_probs if stable(p) not in shared]
     if o_code != c_code:
         diffs.append(f"exit code {o_code} vs {c_code}")
+    # Non-terminal output (stdout) is part of the contract (plan R6); stderr may differ (tracebacks).
+    if o_log != c_log:
+        o_lines, c_lines = o_log.splitlines(), c_log.splitlines()
+        line = next((i for i, (a, b) in enumerate(zip(o_lines, c_lines)) if a != b), min(len(o_lines), len(c_lines)))
+        show = lambda lines: (lines[line][:120] if line < len(lines) else "<end>")
+        diffs.append(f"stdout line {line + 1}: {show(o_lines)!r} vs {show(c_lines)!r}")
     for name in sorted(set(o_texts) | set(c_texts)):
         if name not in o_texts or name not in c_texts:
             diffs.append(f"{name}: only in {'oracle' if name in o_texts else 'candidate'}")
