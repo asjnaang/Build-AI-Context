@@ -800,9 +800,10 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         if args.transport == "tar-gz" and not args.split:
             transport_info = json.loads(manifest_path.read_text(encoding="utf-8")).get("transport", {})
             if transport_info.get("auto_split"):
+                part_total = transport_info.get("payload_count")
                 exporter.print_info(
                     f"The payload was over {sizecap.MAX_OUTPUT_BYTES:,} bytes, so it was written as "
-                    f"{transport_info.get('payload_count')} parts, as with --split."
+                    f"{part_total} {'part' if part_total == 1 else 'parts'}, as with --split."
                 )
 
         overview_path = None

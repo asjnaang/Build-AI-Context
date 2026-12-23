@@ -547,6 +547,7 @@ def write_bundles_and_manifest(
             if len(single_payload) > MAX_OUTPUT_BYTES:
                 split = auto_split = True
                 single_archive = None
+            del single_payload
         if split:
             framing_reserve = min(128 * 1024, split_payload_max_bytes // 8)
             # Keep physical members below half of one archive's usable capacity. This

@@ -1,0 +1,60 @@
+{
+  "about": "Without split, a tar-gz payload over max_output_bytes is written as split parts of at most split_payload_max_bytes. File content: byte i of file n is byte (i % 32) of SHA-256(\"n:\" + (i / 32)). at_payload_size sets max_output_bytes to the size of that case's own single payload plus the given offset.",
+  "split_payload_max_bytes": 20000,
+  "cases": [
+    {
+      "name": "small stays single",
+      "files": [
+        1000,
+        2000
+      ],
+      "max_output_bytes": 19700,
+      "split": false
+    },
+    {
+      "name": "over the cap",
+      "files": [
+        9000,
+        9000,
+        9000,
+        10
+      ],
+      "max_output_bytes": 19700,
+      "split": true
+    },
+    {
+      "name": "one large file is cut into pieces",
+      "files": [
+        60000
+      ],
+      "max_output_bytes": 19700,
+      "split": true
+    },
+    {
+      "name": "exactly at the cap stays single",
+      "files": [
+        5000,
+        5000
+      ],
+      "at_payload_size": 0,
+      "split": false
+    },
+    {
+      "name": "one byte over the cap",
+      "files": [
+        5000,
+        5000
+      ],
+      "at_payload_size": -1,
+      "split": true
+    },
+    {
+      "name": "over the cap but within one part",
+      "files": [
+        14500
+      ],
+      "max_output_bytes": 19000,
+      "split": true
+    }
+  ]
+}

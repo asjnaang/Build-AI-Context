@@ -11,7 +11,7 @@ import {
 } from "./filetree.ts";
 import { generateGraph } from "./graph.ts";
 import { updateGitignore } from "./gitignore.ts";
-import { writeGzipExport, type GzipSource } from "./gzip.ts";
+import { MAX_OUTPUT_BYTES, writeGzipExport, type GzipSource } from "./gzip.ts";
 import { writeProjectOverview } from "./overview.ts";
 import { loadPolicy } from "./policy.ts";
 import { assertTransport, promptContentForTransport, promptOutputName, setPromptDir } from "./prompt.ts";
@@ -149,12 +149,13 @@ export async function exportCatalog(
       archive_entries: gzip.archiveEntries,
       transport: {
         format: "tar+gzip+base64",
-        split: options.split === true,
+        split: options.split === true || gzip.autoSplit,
         payload_count: gzip.payloadRecords.length,
         payloads: gzip.payloadRecords,
         deterministic: true,
         reassembly: gzip.reassembly,
-        ...(options.split ? {} : Object.fromEntries(Object.entries(gzip.payloadRecords[0] ?? {}).filter(([key]) => !["part", "part_count"].includes(key)))),
+        ...(gzip.autoSplit ? { auto_split: { reason: "single payload over the output cap", max_output_bytes: MAX_OUTPUT_BYTES } } : {}),
+        ...(options.split || gzip.autoSplit ? {} : Object.fromEntries(Object.entries(gzip.payloadRecords[0] ?? {}).filter(([key]) => !["part", "part_count"].includes(key)))),
       },
     };
     const manifestName = `${folderName}_manifest_${timestamp}.json`;
