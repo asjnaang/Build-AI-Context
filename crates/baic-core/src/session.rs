@@ -69,6 +69,7 @@ impl Session {
             force_include_formats: params.force_include_formats.clone(),
             exclude_formats: vec![params.exclude_formats.clone()],
             prune_paths: pruned.clone(),
+            only_paths: None,
         };
         let read_mode = if params.transport == "text" {
             ReadMode::Full

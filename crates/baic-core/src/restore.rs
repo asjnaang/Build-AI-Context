@@ -175,16 +175,12 @@ pub fn restore_export(
             }
             files.insert(member, data);
         }
-        let listed: HashSet<String> = record["entries"]
-            .as_array()
-            .map(|l| {
-                l.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if files.keys().cloned().collect::<HashSet<_>>() != listed {
-            return Err(format!("Payload path-set mismatch: {name}"));
+        // Manifests before schema 6 also list each payload's paths.
+        if let Some(entries) = record.get("entries").and_then(Value::as_array) {
+            let listed: HashSet<&str> = entries.iter().filter_map(Value::as_str).collect();
+            if files.keys().map(String::as_str).collect::<HashSet<_>>() != listed {
+                return Err(format!("Payload path-set mismatch: {name}"));
+            }
         }
         let overlap: Vec<&String> = files.keys().filter(|k| physical.contains_key(*k)).collect();
         if !overlap.is_empty() {

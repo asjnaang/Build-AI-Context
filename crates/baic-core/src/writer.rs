@@ -113,13 +113,13 @@ fn folder_name(root: &Path) -> String {
         .unwrap_or_default()
 }
 
+const MANIFEST_SCHEMA_VERSION: u32 = 6;
+
 /// The manifest fields every transport shares, in the Python key order.
 pub fn base_manifest(ctx: &ExportContext, bundle_count: usize) -> Map<String, Value> {
-    let paths = |files: &[SourceFile]| -> Vec<String> {
-        files.iter().map(|f| f.rel_path.clone()).collect()
-    };
     let mut m = Map::new();
     m.insert("tool".into(), json!("build-ai-context"));
+    m.insert("schema_version".into(), json!(MANIFEST_SCHEMA_VERSION));
     m.insert("created_at_utc".into(), json!(utc_isoformat()));
     m.insert(
         "project_root".into(),
@@ -137,8 +137,6 @@ pub fn base_manifest(ctx: &ExportContext, bundle_count: usize) -> Map<String, Va
         json!(ctx.skip_secret_files),
     );
     m.insert("selection".into(), Value::Object(ctx.selection.clone()));
-    m.insert("selected_files".into(), json!(paths(ctx.selected)));
-    m.insert("transported_files".into(), json!(paths(ctx.transported)));
     let mut policy = Map::new();
     policy.insert("transport".into(), json!(ctx.transport));
     policy.insert("binary_policy".into(), json!(ctx.binary_policy));
@@ -264,10 +262,7 @@ pub fn write_text_export(
     let manifest_path = ctx
         .output_dir
         .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
-    write_atomic(
-        &manifest_path,
-        pyjson::dumps_unicode(&Value::Object(manifest), Some(2)),
-    )?;
+    write_atomic(&manifest_path, pyjson::manifest(&Value::Object(manifest)))?;
     Ok(manifest_path)
 }
 
@@ -674,13 +669,6 @@ pub fn write_targz_export_inner(
         record.insert("archive_name".into(), json!(archive_name));
         record.insert("archive_size_bytes".into(), json!(archive.len()));
         record.insert("archive_sha256".into(), json!(targz::sha256_hex(archive)));
-        record.insert(
-            "entries".into(),
-            json!(members
-                .iter()
-                .map(|&m| physical[m].path.clone())
-                .collect::<Vec<_>>()),
-        );
         records.push(Value::Object(record));
     }
     let entries: Vec<Value> = physical
@@ -690,24 +678,18 @@ pub fn write_targz_export_inner(
             let mut entry = Map::new();
             entry.insert("path".into(), json!(p.path));
             entry.insert("category".into(), json!(p.category));
-            entry.insert(
-                "content_kind".into(),
-                json!(if p.encoding != "text" {
-                    "binary"
-                } else {
-                    "text"
-                }),
-            );
-            let gz = crate::paths::suffix(crate::paths::name(&p.path)).to_lowercase() == ".gz";
-            entry.insert(
-                "source_format".into(),
-                if gz { json!("gzip") } else { Value::Null },
-            );
-            entry.insert("transport_encoding".into(), json!("identity"));
             entry.insert("size_bytes".into(), json!(p.data.len()));
             entry.insert("sha256".into(), json!(p.sha256));
-            entry.insert("mode".into(), json!(p.mode));
-            entry.insert("payload_part".into(), json!(part_of[&i]));
+            // Fields at their default (text content, mode 0644, the only payload) are left out.
+            if p.encoding != "text" {
+                entry.insert("content_kind".into(), json!("binary"));
+            }
+            if p.mode != 0o644 {
+                entry.insert("mode".into(), json!(p.mode));
+            }
+            if split {
+                entry.insert("payload_part".into(), json!(part_of[&i]));
+            }
             Value::Object(entry)
         })
         .collect();
@@ -727,27 +709,12 @@ pub fn write_targz_export_inner(
     if !split {
         if let Value::Object(first) = &records[0] {
             for (key, value) in first {
-                if !["part", "part_count", "entries"].contains(&key.as_str()) {
+                if !["part", "part_count"].contains(&key.as_str()) {
                     transport.insert(key.clone(), value.clone());
                 }
             }
         }
     }
-    let schema = if !reassembly.is_empty() {
-        5
-    } else if split {
-        4
-    } else {
-        3
-    };
-    manifest.insert("schema_version".into(), json!(schema));
-    manifest.insert(
-        "transported_files".into(),
-        json!(logical
-            .iter()
-            .map(|f| f.rel_path.clone())
-            .collect::<Vec<_>>()),
-    );
     if let Some(Value::Object(summary)) = manifest.get_mut("summary") {
         summary.insert("transported_file_count".into(), json!(entries.len()));
         summary.insert(
@@ -763,11 +730,7 @@ pub fn write_targz_export_inner(
     let path = ctx
         .output_dir
         .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
-    write_atomic(
-        &path,
-        pyjson::dumps_unicode(&Value::Object(manifest), Some(2)) + "\n",
-    )
-    .map_err(io)?;
+    write_atomic(&path, pyjson::manifest(&Value::Object(manifest)) + "\n").map_err(io)?;
     Ok((path, auto_split.then_some(part_count)))
 }
 

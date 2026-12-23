@@ -76,7 +76,7 @@ pub fn normalize_selection_paths(raw_paths: &[String], root: &Path) -> Vec<Strin
             let resolved = resolve(&candidate);
             relative_posix(&resolved, root).unwrap_or_else(|| as_posix(&resolved))
         } else {
-            value.trim_end_matches('/').to_string()
+            paths::normpath_posix(value)
         };
         if !normalized.contains(&value) {
             normalized.push(value);
@@ -116,6 +116,29 @@ pub fn split_walk_exclusions(raw_paths: &[String], root: &Path) -> (Vec<String>,
         }
     }
     (pruned, leftover)
+}
+
+/// `resolve_scan_scope`: the root-relative paths a `--paths` scan may enter. Inputs that are missing or
+/// outside the root add nothing, so they never widen the scan.
+pub fn resolve_scan_scope(raw_paths: &[String], root: &Path) -> Vec<String> {
+    let mut scope: Vec<String> = Vec::new();
+    for raw in expand_explicit_path_inputs(raw_paths, root) {
+        let candidate = expanduser(&raw);
+        let targets = if candidate.is_absolute() {
+            // A symlink is found at its own place as well as at its target.
+            vec![paths::normalize_absolute(&candidate), resolve(&candidate)]
+        } else {
+            vec![paths::normalize_absolute(&root.join(&candidate))]
+        };
+        for target in targets {
+            if let Some(rel) = relative_posix(&target, root) {
+                if target.exists() && !scope.contains(&rel) {
+                    scope.push(rel);
+                }
+            }
+        }
+    }
+    scope
 }
 
 /// `merge_excluded_paths`.
@@ -288,7 +311,9 @@ pub fn filter_files_by_paths(
         let mut exact: Vec<usize> = files
             .iter()
             .enumerate()
-            .filter(|(_, f)| f.rel_path == *normalized || f.rel_path.starts_with(&prefix))
+            .filter(|(_, f)| {
+                normalized == "." || f.rel_path == *normalized || f.rel_path.starts_with(&prefix)
+            })
             .map(|(i, _)| i)
             .collect();
         if absolute.contains(normalized.as_str()) {

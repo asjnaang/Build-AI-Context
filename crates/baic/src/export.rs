@@ -188,7 +188,11 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 args.non_interactive = true;
             }
             "--categories" => args.categories = values,
-            "--paths" => args.paths = values,
+            // Naming paths is already the selection, so nothing is asked.
+            "--paths" => {
+                args.non_interactive |= !values.is_empty();
+                args.paths = values;
+            }
             "--keywords" => args.keywords = values,
             "--exclude-paths" => args.exclude_paths = values,
             "--exclude-formats" => args.exclude_formats = values,
@@ -461,6 +465,7 @@ pub fn select_for_export(
         ));
     }
     let root = root.as_path();
+    let scoped = !args.paths.is_empty() && !args.select_all;
     let (pruned, leftover) = select::split_walk_exclusions(&args.exclude_paths, root);
     let options = ScanOptions {
         skip_secret_files: !args.include_secret_files,
@@ -472,6 +477,8 @@ pub fn select_for_export(
         force_include_formats: args.force_include_formats.clone(),
         exclude_formats: args.exclude_formats.clone(),
         prune_paths: pruned.clone(),
+        // Naming paths limits the scan to them; only --all adds the rest of the project.
+        only_paths: scoped.then(|| select::resolve_scan_scope(&args.paths, root)),
     };
     let read_mode = if args.transport == "tar-gz" {
         ReadMode::Metadata
@@ -495,6 +502,7 @@ pub fn select_for_export(
         }
     };
     if all_files.is_empty() {
+        report_unmatched(args, &all_files, root, &pruned, &mut Vec::new())?;
         console::warning(
             "No supported files were found after applying .gitignore and default exclusions.",
         )?;
@@ -581,26 +589,12 @@ fn select_non_interactive(
         ))?;
         meta.insert("selection_mode".into(), json!("keyword"));
         meta.insert("selected_categories".into(), json!([]));
-        meta.insert(
-            "selected_paths".into(),
-            json!(matched
-                .iter()
-                .map(|f| f.rel_path.clone())
-                .collect::<Vec<_>>()),
-        );
+        meta.insert("selected_paths".into(), json!([]));
         meta.insert("name_filters".into(), json!(keywords));
         matched
     } else {
-        let mut inputs = args.paths.clone();
-        if !args.paths.is_empty() {
-            let parsed =
-                select::parse_intelligent_input(&expanded_paths.join("\n"), &all_files, root);
-            if !parsed.is_empty() {
-                inputs = parsed;
-            }
-        }
         let (selected, categories, normalized, found_missing) =
-            select::select_non_interactive(&all_files, &args.categories, &inputs, root)?;
+            select::select_non_interactive(&all_files, &args.categories, &expanded_paths, root)?;
         meta.insert("selection_mode".into(), json!("non_interactive"));
         meta.insert("selected_categories".into(), json!(categories));
         meta.insert("selected_paths".into(), json!(normalized));
@@ -752,7 +746,14 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
         let (pruned, _) = select::split_walk_exclusions(&args.exclude_paths, &root);
         let options = ScanOptions {
             skip_secret_files: true,
+            force_ignored_paths: if args.force_ignored {
+                select::expand_explicit_path_inputs(&args.paths, &root)
+            } else {
+                Vec::new()
+            },
             prune_paths: pruned,
+            only_paths: (!args.paths.is_empty() && !args.select_all)
+                .then(|| select::resolve_scan_scope(&args.paths, &root)),
             ..Default::default()
         };
         let read_mode = if args.graph {

@@ -53,6 +53,9 @@ pub struct ScanOptions {
     pub exclude_formats: Vec<String>,
     /// Root-relative POSIX paths the walk never enters or opens.
     pub prune_paths: Vec<String>,
+    /// Root-relative POSIX paths (from `select::resolve_scan_scope`) the walk is limited to, with the
+    /// folders leading to them. `None` walks the whole root.
+    pub only_paths: Option<Vec<String>>,
 }
 
 pub type Skipped = BTreeMap<String, u64>;
@@ -192,7 +195,12 @@ struct Pending {
 struct Walker<'a> {
     root: &'a Path,
     options: &'a ScanOptions,
-    forced: Vec<String>,
+    forced: HashSet<String>,
+    forced_parents: HashSet<String>,
+    /// Forced paths that are themselves ignored: everything inside them is included.
+    forced_roots: HashSet<String>,
+    scope: Option<HashSet<String>>,
+    scope_parents: HashSet<String>,
     forced_formats: HashSet<String>,
     excluded_formats: Vec<String>,
     pruned: HashSet<String>,
@@ -205,15 +213,31 @@ impl Walker<'_> {
         *self.skipped.entry(reason.to_string()).or_default() += 1;
     }
 
-    fn can_force_include(&self, rel: &str) -> bool {
-        let rel = rel.trim_end_matches('/');
-        let requested = self.forced.iter().any(|req| {
-            rel == req || rel.starts_with(&format!("{req}/")) || req.starts_with(&format!("{rel}/"))
-        });
-        if !requested || rel.split('/').any(|part| part == ".git") {
+    fn in_scope(&self, rel: &str) -> bool {
+        match &self.scope {
+            None => true,
+            Some(scope) => scope.contains(rel) || parents(rel).any(|p| scope.contains(p)),
+        }
+    }
+
+    /// Force only a listed path that is itself ignored, never ignored items inside a normal one.
+    fn can_force_include(&mut self, rel: &str, spec: &Spec) -> bool {
+        if self.forced.is_empty() || rel.split('/').any(|part| part == ".git") {
             return false;
         }
-        !(self.options.skip_secret_files && matches_any(rel, &scan_policy().secret_patterns))
+        if self.options.skip_secret_files && matches_any(rel, &scan_policy().secret_patterns) {
+            return false;
+        }
+        let listed = self.forced.contains(rel);
+        // "out/*" ignores everything in out but not out itself, so probe a child too.
+        if listed
+            && (ignore_reason(rel, spec, false).is_some() || spec.matches(&format!("{rel}/_")))
+        {
+            self.forced_roots.insert(rel.to_string());
+        }
+        listed
+            || self.forced_parents.contains(rel)
+            || parents(rel).any(|p| self.forced_roots.contains(p))
     }
 
     fn walk(
@@ -256,12 +280,16 @@ impl Walker<'_> {
         let mut kept = Vec::new();
         for (name, is_link) in dirs {
             let rel = join(&name);
+            if !self.in_scope(&rel) && !self.scope_parents.contains(&rel) {
+                continue;
+            }
             if self.pruned.contains(&rel) {
                 self.skip("excluded_path");
                 continue;
             }
+            let forced = self.can_force_include(&rel, &spec);
             match ignore_reason(&rel, &spec, self.options.skip_secret_files) {
-                Some(reason) if !self.can_force_include(&rel) => self.skip(reason),
+                Some(reason) if !forced => self.skip(reason),
                 // os.walk lists a symlinked folder but does not enter it.
                 _ if is_link => {}
                 _ => kept.push((name, rel)),
@@ -269,6 +297,9 @@ impl Walker<'_> {
         }
         for name in files {
             let rel = join(&name);
+            if !self.in_scope(&rel) {
+                continue;
+            }
             if self.pruned.contains(&rel) {
                 self.skip("excluded_path");
                 continue;
@@ -279,7 +310,7 @@ impl Walker<'_> {
                 continue;
             }
             if let Some(reason) = ignore_reason(&rel, &spec, self.options.skip_secret_files) {
-                if !self.can_force_include(&rel) {
+                if !self.can_force_include(&rel, &spec) {
                     self.skip(reason);
                     continue;
                 }
@@ -391,16 +422,42 @@ fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'stat
     })
 }
 
+/// The folders above a root-relative path, nearest first, ending with `"."`.
+fn parents(rel: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(rel), |path| {
+        (*path != ".").then(|| path.rsplit_once('/').map_or(".", |(parent, _)| parent))
+    })
+    .skip(1)
+}
+
+fn all_parents<'a>(paths: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+    paths
+        .into_iter()
+        .flat_map(|path| parents(path).map(str::to_string))
+        .collect()
+}
+
 /// `scan_supported_files`: the sorted catalog and the count of each skip reason.
 pub fn scan(
     root: &Path,
     options: &ScanOptions,
     read_mode: ReadMode,
 ) -> Result<(Vec<SourceFile>, Skipped), PatternError> {
+    let forced: HashSet<String> =
+        crate::select::normalize_selection_paths(&options.force_ignored_paths, root)
+            .into_iter()
+            .collect();
     let mut walker = Walker {
         root,
         options,
-        forced: crate::select::normalize_selection_paths(&options.force_ignored_paths, root),
+        forced_parents: all_parents(&forced),
+        forced,
+        forced_roots: HashSet::new(),
+        scope: options
+            .only_paths
+            .as_ref()
+            .map(|paths| paths.iter().cloned().collect()),
+        scope_parents: all_parents(options.only_paths.iter().flatten()),
         forced_formats: normalize_include_formats(&options.force_include_formats),
         excluded_formats: normalize_exclude_formats(&options.exclude_formats),
         pruned: options

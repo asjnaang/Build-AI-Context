@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.manifest_paths import selected_paths
+
 from tests.cli.test_cli_process import BAIC, edge, manifest  # noqa: F401  (edge is a fixture)
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pty")
@@ -71,7 +73,7 @@ def test_category_mode_with_checkboxes(edge, tmp_path):
     data = manifest(out)
     assert data["selection"]["selection_mode"] == "category"
     assert data["selection"]["selected_categories"] == ["config_docs"]
-    assert data["selected_files"] and all(not p.endswith(".py") for p in data["selected_files"])
+    assert selected_paths(data) and all(not p.endswith(".py") for p in selected_paths(data))
 
 
 def test_keyword_mode_deselects_with_space(edge, tmp_path):
@@ -88,4 +90,4 @@ def test_keyword_mode_deselects_with_space(edge, tmp_path):
     data = manifest(out)
     assert data["selection"]["selection_mode"] == "keyword"
     assert data["selection"]["name_filters"] == ["def"]
-    assert data["selected_files"]
+    assert selected_paths(data)

@@ -147,6 +147,52 @@ pub fn dumps(value: &Value, indent: Option<usize>) -> String {
     out
 }
 
+fn write_manifest(value: &Value, level: usize, in_list: bool, out: &mut String) {
+    let nested = |v: &Value| v.is_array() || v.is_object();
+    let (open, close, items): (_, _, Vec<(Option<&String>, &Value)>) = match value {
+        Value::Object(map) if !map.is_empty() => {
+            if in_list && !map.values().any(nested) {
+                out.push('{');
+                for (i, (key, item)) in map.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_string(key, false, out);
+                    out.push(':');
+                    write_value(item, None, false, 0, out);
+                }
+                out.push('}');
+                return;
+            }
+            ('{', '}', map.iter().map(|(k, v)| (Some(k), v)).collect())
+        }
+        Value::Array(list) if !list.is_empty() => {
+            ('[', ']', list.iter().map(|v| (None, v)).collect())
+        }
+        _ => return write_value(value, None, false, 0, out),
+    };
+    out.push(open);
+    for (i, (key, item)) in items.into_iter().enumerate() {
+        out.push_str(if i > 0 { ",\n" } else { "\n" });
+        out.push_str(&"  ".repeat(level + 1));
+        if let Some(key) = key {
+            write_string(key, false, out);
+            out.push_str(": ");
+        }
+        write_manifest(item, level + 1, open == '[', out);
+    }
+    out.push('\n');
+    out.push_str(&"  ".repeat(level));
+    out.push(close);
+}
+
+/// `manifest_json`: a manifest with each flat record of a list on one line.
+pub fn manifest(value: &Value) -> String {
+    let mut out = String::new();
+    write_manifest(value, 0, false, &mut out);
+    out
+}
+
 /// `json.dumps(value, indent=indent, ensure_ascii=False)`.
 pub fn dumps_unicode(value: &Value, indent: Option<usize>) -> String {
     let mut out = String::new();

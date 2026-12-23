@@ -83,8 +83,9 @@ options:
   --categories [CATEGORIES ...]
                         Categories to include in non-interactive mode.
                         Example: --categories python typescript web_ui
-  --paths [PATHS ...]   Relative paths, absolute paths, or filenames to
-                        include in non-interactive mode.
+  --paths [PATHS ...]   Relative paths, absolute paths, or filenames to export
+                        without prompts. Only these paths are scanned, unless
+                        --all is also given.
   --keywords [KEYWORDS ...]
                         Keywords to search in file content (non-interactive
                         mode).

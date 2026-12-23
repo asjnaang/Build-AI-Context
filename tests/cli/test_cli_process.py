@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.manifest_paths import selected_paths
+
 EDGE = Path(__file__).resolve().parents[2] / "ide" / "testdata" / "workspaces" / "edge"
 
 
@@ -57,7 +59,7 @@ def test_version_runs():
 def test_all_applies_nested_gitignore_default_dirs_and_secrets(edge, tmp_path):
     out = tmp_path / "out"
     run(edge, "--non-interactive", "--all", "--transport", "text", "--output-dir", out)
-    selected = set(manifest(out)["selected_files"])
+    selected = set(selected_paths(manifest(out)))
     assert {"sub/kept.py", "sub/keep.log", "crlf.py", "bom.py", "docs/name with space.md"} <= selected
     assert not {"sub/local.txt", "ignored_dir/forced/data.py", "build/out.py", "server.pem"} & selected
     assert "===== BEGIN FILE: crlf.py =====" in bundles(out)
@@ -66,7 +68,7 @@ def test_all_applies_nested_gitignore_default_dirs_and_secrets(edge, tmp_path):
 def test_force_ignored_paths_add_only_the_requested_folder(edge, tmp_path):
     out = tmp_path / "out"
     run(edge, "--all", "--transport", "text", "--force-ignored", "--paths", "ignored_dir/forced", "--output-dir", out)
-    selected = set(manifest(out)["selected_files"])
+    selected = set(selected_paths(manifest(out)))
     assert "ignored_dir/forced/data.py" in selected
     assert "ignored_dir/other.py" not in selected
 
@@ -82,7 +84,7 @@ def test_exclude_paths_win_over_forced_paths_and_are_not_missing(edge, tmp_path)
     run(edge, "--all", "--transport", "text", "--force-ignored", "--paths", "excluded/forced.py",
         "--exclude-paths", "excluded", "--output-dir", out)
     data = manifest(out)
-    assert not [path for path in data["selected_files"] if path.startswith("excluded/")]
+    assert not [path for path in selected_paths(data) if path.startswith("excluded/")]
     assert data["selection"]["excluded_paths"] == ["excluded"]
     assert data["selection"]["missing_paths"] == []
     assert "excluded/" not in next(out.glob("*_bundle_001_*.txt")).read_text(encoding="utf-8").split("paths:", 1)[-1]
@@ -91,7 +93,7 @@ def test_exclude_paths_win_over_forced_paths_and_are_not_missing(edge, tmp_path)
 def test_exclude_formats_remove_extensions(edge, tmp_path):
     out = tmp_path / "out"
     run(edge, "--non-interactive", "--all", "--transport", "text", "--exclude-formats", "md", ".kt", "--output-dir", out)
-    selected = manifest(out)["selected_files"]
+    selected = selected_paths(manifest(out))
     assert not [path for path in selected if path.endswith((".md", ".kt"))]
     assert manifest(out)["selection"]["excluded_formats"] == [".md", ".kt"]
 

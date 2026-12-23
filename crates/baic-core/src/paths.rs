@@ -45,6 +45,49 @@ pub fn resolve(path: &Path) -> PathBuf {
     resolved
 }
 
+/// `os.path.normpath` of an absolute path: `.` and `..` removed without touching the disk.
+pub fn normalize_absolute(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// `posixpath.normpath`.
+pub fn normpath_posix(text: &str) -> String {
+    let lead = if text.starts_with("//") && !text.starts_with("///") {
+        "//"
+    } else if text.starts_with('/') {
+        "/"
+    } else {
+        ""
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            ".." if !lead.is_empty() => {}
+            _ => parts.push(part),
+        }
+    }
+    let joined = format!("{lead}{}", parts.join("/"));
+    if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
+}
+
 /// Drop Windows' `\\?\` prefix that `canonicalize` adds, as Python never shows it.
 fn strip_verbatim(path: PathBuf) -> PathBuf {
     if cfg!(windows) {
@@ -128,6 +171,23 @@ mod tests {
         assert_eq!(stem(".bashrc"), ".bashrc");
         assert_eq!(name("src/app/"), "app");
         assert_eq!(name("."), "");
+    }
+
+    #[test]
+    fn normpath_follows_posixpath() {
+        for (text, expected) in [
+            ("a/", "a"),
+            ("./a//b/.", "a/b"),
+            ("a/../b", "b"),
+            ("a/..", "."),
+            ("../a", "../a"),
+            ("a/../../b", "../b"),
+            ("/../a", "/a"),
+            ("//a", "//a"),
+            ("///a", "/a"),
+        ] {
+            assert_eq!(normpath_posix(text), expected, "{text}");
+        }
     }
 
     #[test]

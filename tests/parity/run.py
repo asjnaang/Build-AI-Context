@@ -76,6 +76,14 @@ EXTRA = {
             "--exclude-paths", "excluded",
         ],
         "paths-only": ["--paths", "sub", "docs", "--transport", "text"],
+        "paths-root": ["--paths", ".", "--transport", "text"],
+        "paths-dotted": ["--paths", "./sub/../docs", "sub/kept.py", "--transport", "text"],
+        "paths-missing": ["--paths", "missing/x", "../outside", "--transport", "text"],
+        "paths-and-all": ["--all", "--paths", "sub", "--transport", "text"],
+        "paths-ignored": ["--paths", "ignored_dir", "--transport", "text"],
+        "forced-normal-folder": ["--paths", "sub", "--force-ignored", "--transport", "text"],
+        "paths-tree": ["--tree", "--paths", "sub"],
+        "forced-paths-graph": ["--graph", "--paths", "ignored_dir", "sub", "--force-ignored"],
         "keywords": ["--keywords", "LINE_7", "--transport", "text"],
         "categories": ["--categories", "python", "--transport", "text"],
         "secrets-included": ["--all", "--transport", "text", "--include-secret-files"],
@@ -183,6 +191,12 @@ def collect(out: Path, project: Path, binary: str, scratch: Path) -> tuple[dict,
     return texts, problems
 
 
+def exported_nothing(log: str) -> bool:
+    """The CLI said it had nothing to write, however the message wrapped."""
+    text = " ".join(log.split())
+    return "Nothing was exported" in text or "No supported files were found" in text
+
+
 def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch: Path) -> list:
     results = {}
     for side, binary in (("oracle", oracle), ("candidate", candidate)):
@@ -218,8 +232,7 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
             line = next((i for i, (a, b) in enumerate(zip(o_lines, c_lines)) if a != b), min(len(o_lines), len(c_lines)))
             show = lambda lines: (lines[line][:120] if line < len(lines) else "<end>")
             diffs.append(f"{name}: line {line + 1}: {show(o_lines)!r} vs {show(c_lines)!r}")
-    last = lambda log: (log.strip().splitlines() or [""])[-1]
-    if not o_texts and not c_texts and last(o_log) == last(c_log) and "Nothing was exported" in last(o_log):
+    if not o_texts and not c_texts and o_log == c_log and exported_nothing(o_log):
         pass  # both found nothing to export, e.g. Windows-style separators on another platform
     elif not o_texts:
         diffs.append("oracle wrote nothing")
@@ -234,7 +247,9 @@ def read_catalog(binary: str, project: Path, args: list) -> tuple:
     )
     lines = proc.stdout.splitlines()
     start = next((i for i, line in enumerate(lines) if line == "{"), None)
-    return proc.returncode, (json.loads("\n".join(lines[start:])) if start is not None else None)
+    if start is not None:
+        return proc.returncode, json.loads("\n".join(lines[start:]))
+    return proc.returncode, ("nothing to export" if exported_nothing(proc.stdout) else None)
 
 
 def first_difference(a, b, where="") -> str:
