@@ -93,3 +93,134 @@ def test_cli_tree_and_graph_never_exceed_cap(tmp_path, monkeypatch, fmt):
     if fmt == "json":
         for p in graphs:
             json.loads(p.read_text())
+
+
+def test_tar_gz_payload_over_cap_is_split_automatically(tmp_path):
+    """Without --split, a payload that would pass 19.7 MB is written as --split parts instead."""
+    import base64
+    import json
+    import os
+
+    from build_ai_context.cli import build_parser, run_exporter
+    from build_ai_context.restore import restore_export
+    from build_ai_context.sizecap import MAX_OUTPUT_BYTES
+
+    project = tmp_path / "project"
+    project.mkdir()
+    for index in range(6):
+        raw = base64.b64encode(os.urandom(2_500_000)).decode()
+        body = "\n".join(raw[i : i + 76] for i in range(0, len(raw), 76))
+        (project / f"blob_{index}.txt").write_text(body + "\n", encoding="utf-8")
+    (project / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    output = tmp_path / "out"
+
+    result, _, _ = run_exporter(
+        build_parser().parse_args([str(project), "--all", "--output-dir", str(output)]), None
+    )
+
+    assert result == 0
+    payloads = sorted(output.glob("*_payload_part_*_of_*.txt"))
+    assert len(payloads) >= 2
+    assert all(path.stat().st_size <= 19_900_000 for path in payloads)
+    assert not list(output.glob("*_payload_[0-9]*.txt"))
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["transport"]["split"] is True
+    assert manifest["transport"]["auto_split"]["max_output_bytes"] == MAX_OUTPUT_BYTES
+    restored = tmp_path / "restored"
+    restore_export(output, restored)
+    for source in project.iterdir():
+        assert (restored / source.name).read_bytes() == source.read_bytes()
+
+
+def test_small_tar_gz_payload_stays_single(tmp_path):
+    import json
+
+    from build_ai_context.cli import build_parser, run_exporter
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    output = tmp_path / "out"
+    result, _, _ = run_exporter(
+        build_parser().parse_args([str(project), "--all", "--output-dir", str(output)]), None
+    )
+    assert result == 0
+    manifest = json.loads(next(output.glob("*_manifest_*.json")).read_text())
+    assert manifest["transport"]["split"] is False
+    assert "auto_split" not in manifest["transport"]
+    assert len(list(output.glob("*_payload_*.txt"))) == 1
+
+
+def _auto_split_cases():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "ide/testdata/auto-split-cases.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", _auto_split_cases()["cases"], ids=lambda case: case["name"])
+def test_auto_split_shared_cases(tmp_path, monkeypatch, case):
+    """The same cases run against both IDE engines."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    from build_ai_context import writing
+    from build_ai_context.models import SourceFile
+    from build_ai_context.restore import restore_export
+
+    limit = _auto_split_cases()["split_payload_max_bytes"]
+    sources = []
+    for index, size in enumerate(case["files"]):
+        blocks = (hashlib.sha256(f"{index}:{b}".encode()).digest() for b in range(size // 32 + 1))
+        data = b"".join(blocks)[:size]
+        name = Path(f"f{index:04d}.bin")
+        sources.append(
+            SourceFile(
+                abs_path=tmp_path / name, rel_path=name, category="config_docs", line_count=0,
+                size_bytes=size, sha256=hashlib.sha256(data).hexdigest(), lines=[], encoding="base64",
+                snapshot_bytes=data, mode=0o644,
+            )
+        )
+
+    def export(output, cap):
+        monkeypatch.setattr(writing, "MAX_OUTPUT_BYTES", cap)
+        output.mkdir()
+        path = writing.write_bundles_and_manifest(
+            root=tmp_path, selected_files=sources, transport_files=sources, bundles=[], output_dir=output,
+            max_lines=8000, max_file_lines=3000, skipped_reasons={}, selection_metadata={},
+            skip_secret_files=True, skipped_during_pack=[], timestamp="20260101T000000",
+            transport="tar-gz", split_payload_max_bytes=limit,
+        )
+        return json.loads(path.read_text(encoding="utf-8")), sorted(output.glob("*_payload_*.txt"))
+
+    cap = case.get("max_output_bytes")
+    if cap is None:
+        _, probe = export(tmp_path / "probe", 10**9)
+        cap = probe[0].stat().st_size + case["at_payload_size"]
+    manifest, payloads = export(tmp_path / "out", cap)
+
+    assert manifest["transport"]["split"] is case["split"]
+    assert ("auto_split" in manifest["transport"]) is case["split"]
+    if not case["split"]:
+        assert len(payloads) == 1
+    assert all(("_part_" in path.name) is case["split"] for path in payloads)
+    assert all(path.stat().st_size <= limit for path in payloads)
+    restore_export(tmp_path / "out", tmp_path / "restored")
+    for source in sources:
+        assert (tmp_path / "restored" / source.rel_path).read_bytes() == source.snapshot_bytes
+
+
+def test_auto_split_into_one_part_says_part(tmp_path, monkeypatch, capsys):
+    from build_ai_context import sizecap, writing
+    from build_ai_context.cli import build_parser, run_exporter
+
+    monkeypatch.setattr(writing, "MAX_OUTPUT_BYTES", 10)
+    monkeypatch.setattr(sizecap, "MAX_OUTPUT_BYTES", 10)
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "main.py").write_text("print('hi')\n", encoding="utf-8")
+    args = build_parser().parse_args([str(tmp_path / "project"), "--all", "--output-dir", str(tmp_path / "out")])
+    assert run_exporter(args, None)[0] == 0
+    captured = capsys.readouterr()
+    assert "written as 1 part, as with --split" in " ".join((captured.out + captured.err).split())

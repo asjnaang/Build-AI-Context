@@ -112,12 +112,19 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             "archive_entries" to gzip.archiveEntries,
             "transport" to linkedMapOf(
                 "format" to "tar+gzip+base64",
-                "split" to options.split,
+                "split" to (options.split || gzip.autoSplit),
                 "payload_count" to gzip.payloadRecords.size,
                 "payloads" to gzip.payloadRecords,
                 "deterministic" to true,
                 "reassembly" to gzip.reassembly,
-            ) + firstPayload.filterKeys { it !in setOf("part", "part_count") },
+            ) + firstPayload.filterKeys { it !in setOf("part", "part_count") } +
+                if (gzip.autoSplit) {
+                    mapOf("auto_split" to linkedMapOf(
+                        "reason" to "single payload over the output cap", "max_output_bytes" to MAX_OUTPUT_BYTES,
+                    ))
+                } else {
+                    emptyMap()
+                },
         )
         val manifestPath = outDirEarly.resolve("${folderNameEarly}_manifest_$timestampEarly.json")
         Files.writeString(manifestPath, Json.stringifyManifest(manifest) + "\n")

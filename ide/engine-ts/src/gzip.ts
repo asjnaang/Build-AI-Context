@@ -18,6 +18,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { packUstar, sha256, unpackUstar, type TarEntry } from "./tar.ts";
 
 export const SPLIT_PAYLOAD_MAX_BYTES = 19_900_000;
+/** A single payload over this size is written as split parts even when split is off (CLI sizecap.MAX_OUTPUT_BYTES). */
+export const MAX_OUTPUT_BYTES = 19_700_000;
 const GZIP_LEVEL = 1;
 
 export class RestoreError extends Error {
@@ -152,17 +154,28 @@ export function groupSourcesForSplit(sources: GzipSource[], limit = SPLIT_PAYLOA
   if (!sources.length) return [[]];
   const ordered = sources.slice().sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
   const groups: GzipSource[][] = [];
-  let current: GzipSource[] = [];
-  for (const source of ordered) {
-    const trial = [...current, source];
-    if (current.length && payloadSizeFor(trial) > limit) {
-      groups.push(current);
-      current = [source];
-    } else {
-      current = trial;
+  // Each size check compresses the whole group, so search for the end of a group instead of growing it file by file.
+  for (let start = 0; start < ordered.length; ) {
+    let fits = start + 1;
+    let step = 1;
+    let over = ordered.length + 1;
+    while (fits < ordered.length && over > ordered.length) {
+      const end = Math.min(fits + step, ordered.length);
+      if (payloadSizeFor(ordered.slice(start, end)) <= limit) {
+        fits = end;
+        step *= 2;
+      } else {
+        over = end;
+      }
     }
+    while (over - fits > 1 && over <= ordered.length) {
+      const middle = Math.floor((fits + over) / 2);
+      if (payloadSizeFor(ordered.slice(start, middle)) <= limit) fits = middle;
+      else over = middle;
+    }
+    groups.push(ordered.slice(start, fits));
+    start = fits;
   }
-  if (current.length) groups.push(current);
   return groups;
 }
 
@@ -172,7 +185,10 @@ export function writeGzipExport(options: {
   timestamp: string;
   sources: GzipSource[];
   split: boolean;
+  maxOutputBytes?: number;
+  splitPayloadMaxBytes?: number;
 }): {
+  autoSplit: boolean;
   payloadPaths: string[];
   payloadRecords: PayloadRecord[];
   archiveEntries: Record<string, unknown>[];
@@ -180,22 +196,30 @@ export function writeGzipExport(options: {
   logicalPaths: string[];
 } {
   const logicalPaths = options.sources.map((s) => s.relPath);
-  const splitPrep = options.split
-    ? splitOversizedFiles(options.sources)
+  const limit = options.splitPayloadMaxBytes ?? SPLIT_PAYLOAD_MAX_BYTES;
+  const singleName = `${options.folderName}_context_${options.timestamp}.tar.gz`;
+  let single = options.split ? undefined : packSources(options.sources);
+  const autoSplit =
+    single !== undefined &&
+    encodePayload(singleName, single).payload.length > (options.maxOutputBytes ?? MAX_OUTPUT_BYTES);
+  const split = options.split || autoSplit;
+  if (autoSplit) single = undefined; // free the probe before packing the parts
+  const splitPrep = split
+    ? splitOversizedFiles(options.sources, limit)
     : { physical: options.sources, reassembly: [] as ReassemblyRecord[] };
-  const groups = options.split ? groupSourcesForSplit(splitPrep.physical) : [splitPrep.physical];
+  const groups = split ? groupSourcesForSplit(splitPrep.physical, limit) : [splitPrep.physical];
   const partCount = Math.max(groups.length, 1);
   const payloadRecords: PayloadRecord[] = [];
   const payloadPaths: string[] = [];
   const entryPart = new Map<string, number>();
   groups.forEach((group, index0) => {
     const part = index0 + 1;
-    const suffix = options.split ? `_part_${String(part).padStart(3, "0")}_of_${String(partCount).padStart(3, "0")}` : "";
+    const suffix = split ? `_part_${String(part).padStart(3, "0")}_of_${String(partCount).padStart(3, "0")}` : "";
     const archiveName = `${options.folderName}_context${suffix}_${options.timestamp}.tar.gz`;
     const payloadName = `${options.folderName}_payload${suffix}_${options.timestamp}.txt`;
-    const archiveBytes = packSources(group);
+    const archiveBytes = single ?? packSources(group);
     const encoded = encodePayload(archiveName, archiveBytes);
-    if (options.split && encoded.payload.length > SPLIT_PAYLOAD_MAX_BYTES) {
+    if (split && encoded.payload.length > limit) {
       throw new Error(`Generated payload exceeds split limit: ${payloadName}`);
     }
     const payloadPath = join(options.outputDir, payloadName);
@@ -222,9 +246,10 @@ export function writeGzipExport(options: {
     sha256: source.sha256,
     ...(source.encoding === "text" ? {} : { content_kind: "binary" }),
     ...(source.mode === 0o644 ? {} : { mode: source.mode }),
-    ...(options.split ? { payload_part: entryPart.get(source.relPath) ?? 1 } : {}),
+    ...(split ? { payload_part: entryPart.get(source.relPath) ?? 1 } : {}),
   }));
   return {
+    autoSplit,
     payloadPaths,
     payloadRecords,
     archiveEntries,

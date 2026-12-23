@@ -27,6 +27,7 @@ from build_ai_context.constants import (
     local_now,
 )
 from build_ai_context.models import FileChunk, SourceFile
+from build_ai_context.sizecap import MAX_OUTPUT_BYTES
 
 GZIP_COMPRESSLEVEL = 1
 SPLIT_GZIP_COMPRESSLEVEL = 4
@@ -534,6 +535,19 @@ def write_bundles_and_manifest(
         logical_sources = sorted_sources
         reassembly_records: List[Dict[str, object]] = []
         part_owner: Dict[str, str] = {}
+        # No output file may pass MAX_OUTPUT_BYTES: a single payload that would is written as
+        # --split parts instead (each at most split_payload_max_bytes).
+        auto_split = False
+        single_archive: Optional[bytes] = None
+        if not split:
+            single_archive = archive_bytes_for(sorted_sources)
+            single_payload, _ = payload_bytes_for(
+                f"{folder_name}_context_{timestamp}.tar.gz", single_archive
+            )
+            if len(single_payload) > MAX_OUTPUT_BYTES:
+                split = auto_split = True
+                single_archive = None
+            del single_payload
         if split:
             framing_reserve = min(128 * 1024, split_payload_max_bytes // 8)
             # Keep physical members below half of one archive's usable capacity. This
@@ -770,7 +784,7 @@ def write_bundles_and_manifest(
             source_groups = [item[0] for item in ordered_parts]
             group_archives = [item[1] for item in ordered_parts]
         else:
-            group_archives = [archive_bytes_for(sorted_sources)]
+            group_archives = [single_archive if single_archive is not None else archive_bytes_for(sorted_sources)]
 
         payload_records: List[Dict[str, object]] = []
         entry_part_lookup: Dict[str, int] = {}
@@ -845,6 +859,11 @@ def write_bundles_and_manifest(
             "deterministic": True,
             "reassembly": reassembly_records,
         }
+        if auto_split:
+            transport_details["auto_split"] = {
+                "reason": "single payload over the output cap",
+                "max_output_bytes": MAX_OUTPUT_BYTES,
+            }
         if not split:
             transport_details.update({key: value for key, value in payload_records[0].items() if key not in {"part", "part_count"}})
         manifest.update(

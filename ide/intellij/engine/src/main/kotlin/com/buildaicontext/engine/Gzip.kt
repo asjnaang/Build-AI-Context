@@ -28,7 +28,11 @@ data class GzipWriteResult(
     val archiveEntries: List<Map<String, Any?>>,
     val logicalPaths: List<String>,
     val reassembly: List<Map<String, Any?>>,
+    val autoSplit: Boolean = false,
 )
+
+/** A single payload over this size is written as split parts even when split is off (CLI sizecap.MAX_OUTPUT_BYTES). */
+const val MAX_OUTPUT_BYTES = 19_700_000
 
 private const val BLOCK = 512
 
@@ -174,8 +178,16 @@ fun writeGzipExport(
     split: Boolean = false,
     payloadLimit: Int = 19_900_000,
     isCanceled: (() -> Boolean)? = null,
+    maxOutputBytes: Int = MAX_OUTPUT_BYTES,
 ): GzipWriteResult {
     val ordered = sources.sortedBy { it.relPath }
+    if (isCanceled?.invoke() == true) throw EngineCanceled()
+    var single = if (split) null else gzipBytes(packUstar(ordered))
+    val autoSplit = single?.let {
+        encodePayload("${folderName}_context_${timestamp}.tar.gz", it).first.size > maxOutputBytes
+    } ?: false
+    if (autoSplit) single = null // free the probe before packing the parts
+    val splitting = split || autoSplit
     val reassembly = mutableListOf<Map<String, Any?>>()
     val parts = mutableListOf<Pair<List<GzipSource>, ByteArray>>()
     val usedNames = ordered.mapTo(mutableSetOf()) { it.relPath }
@@ -184,7 +196,7 @@ fun writeGzipExport(
     fun collect(group: List<GzipSource>) {
         if (isCanceled?.invoke() == true) throw EngineCanceled()
         val archive = gzipBytes(packUstar(group))
-        if (!split || encodePayload(probe, archive).first.size <= payloadLimit) {
+        if (encodePayload(probe, archive).first.size <= payloadLimit) {
             parts.add(group to archive)
             return
         }
@@ -214,7 +226,10 @@ fun writeGzipExport(
     }
 
     // Limit the amount of raw data passed to an individual compression call.
-    if (split && ordered.size > 1 && ordered.sumOf { it.sizeBytes } > payloadLimit * 4L) {
+    val whole = single
+    if (whole != null) {
+        parts.add(ordered to whole)
+    } else if (ordered.size > 1 && ordered.sumOf { it.sizeBytes } > payloadLimit * 4L) {
         var start = 0
         var bytes = 0L
         for ((index, source) in ordered.withIndex()) {
@@ -236,12 +251,12 @@ fun writeGzipExport(
         if (isCanceled?.invoke() == true) throw EngineCanceled()
         val (files, archive) = part
         val number = index + 1
-        val suffix = if (parts.size == 1) "" else
+        val suffix = if (!splitting) "" else
             "_part_${number.toString().padStart(3, '0')}_of_${parts.size.toString().padStart(3, '0')}"
         val archiveName = "${folderName}_context${suffix}_${timestamp}.tar.gz"
         val path = outputDir.resolve("${folderName}_payload${suffix}_${timestamp}.txt")
         val (payload, body) = encodePayload(archiveName, archive)
-        check(!split || payload.size <= payloadLimit)
+        check(!splitting || payload.size <= payloadLimit)
         Files.write(path, payload)
         paths.add(path.toString())
         records.add(linkedMapOf(
@@ -258,11 +273,11 @@ fun writeGzipExport(
             ).apply {
                 if (source.encoding != "text") put("content_kind", "binary")
                 if (source.mode != 420) put("mode", source.mode)
-                if (split) put("payload_part", number)
+                if (splitting) put("payload_part", number)
             }
         })
     }
-    return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly)
+    return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly, autoSplit)
 }
 
 fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path, Int> {

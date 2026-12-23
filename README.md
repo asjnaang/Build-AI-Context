@@ -185,7 +185,7 @@ export, and you can run several exports in one session.
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
-| `--split` | Cut the compressed package into payload files of at most 19.9 MB each | `--split` |
+| `--split` | Cut the compressed package into payload files of at most 19.9 MB each (automatic over 19.7 MB) | `--split` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
@@ -244,6 +244,8 @@ The default package (`tar-gz`) writes three files: one payload text file and one
 `baic_prompt.md` to paste as your first message. The payload holds your selected files, unchanged, in a compressed archive written out as text,
 because many AI chats accept text files but not archives. The manifest lets the AI check the payload and every
 file in it.
+A payload that would pass 19.7 MB is written as parts of at most 19.9 MB instead, exactly as with `--split`,
+and baic says so.
 
 With `--transport text` you get a readable package instead: `*_bundle_*.txt` files of up to 8,000 lines each,
 with every file between a `BEGIN FILE` and an `END FILE` line, plus the manifest and `baic_prompt.md`.
