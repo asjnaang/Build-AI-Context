@@ -1,5 +1,6 @@
 {
   "tool": "build-ai-context",
+  "schema_version": 6,
   "created_at_utc": "TIMESTAMP",
   "project_root": "binary-formats",
   "max_lines_per_bundle": 8000,
@@ -15,16 +16,6 @@
     "excluded_paths": [],
     "excluded_formats": []
   },
-  "selected_files": [
-    "docs/notes.txt.gz",
-    "docs/tiny.pdf",
-    "main.py"
-  ],
-  "transported_files": [
-    "docs/notes.txt.gz",
-    "docs/tiny.pdf",
-    "main.py"
-  ],
   "transport_policy": {
     "transport": "text",
     "binary_policy": "include",
@@ -48,69 +39,10 @@
     {
       "bundle": "binary-formats_bundle_001_TIMESTAMP.txt",
       "files": [
-        {
-          "path": "binary-formats_file_tree_TIMESTAMP.txt",
-          "category": "filetree",
-          "size_bytes": 118,
-          "sha256": "",
-          "total_file_lines": 17,
-          "chunk_index": 1,
-          "chunk_count": 1,
-          "file_start_line": 1,
-          "file_end_line": 17,
-          "file_line_count": 17,
-          "bundle_start_line": 1,
-          "bundle_end_line": 17,
-          "bundle_line_count": 17
-        },
-        {
-          "path": "docs/notes.txt.gz",
-          "category": "config_docs",
-          "encoding": "base64",
-          "size_bytes": 36,
-          "sha256": "3593900a76430280b726f3e72c7c83e03e9566b78916388d6e07251fc1f2cf20",
-          "total_file_lines": 1,
-          "chunk_index": 1,
-          "chunk_count": 1,
-          "file_start_line": 1,
-          "file_end_line": 1,
-          "file_line_count": 1,
-          "bundle_start_line": 18,
-          "bundle_end_line": 29,
-          "bundle_line_count": 12
-        },
-        {
-          "path": "docs/tiny.pdf",
-          "category": "config_docs",
-          "encoding": "base64",
-          "size_bytes": 290,
-          "sha256": "64bb25455e3d222f42c4348f7ef39edf0304d9d574cf69ed427ab0996044df8f",
-          "total_file_lines": 6,
-          "chunk_index": 1,
-          "chunk_count": 1,
-          "file_start_line": 1,
-          "file_end_line": 6,
-          "file_line_count": 6,
-          "bundle_start_line": 30,
-          "bundle_end_line": 46,
-          "bundle_line_count": 17
-        },
-        {
-          "path": "main.py",
-          "category": "python",
-          "encoding": "text",
-          "size_bytes": 24,
-          "sha256": "e41b394eb6ab29a8165bc8a57002315f1026ead297980d62a8e439a8d67f9e57",
-          "total_file_lines": 1,
-          "chunk_index": 1,
-          "chunk_count": 1,
-          "file_start_line": 1,
-          "file_end_line": 1,
-          "file_line_count": 1,
-          "bundle_start_line": 47,
-          "bundle_end_line": 58,
-          "bundle_line_count": 12
-        }
+        {"path":"binary-formats_file_tree_TIMESTAMP.txt","category":"filetree","size_bytes":118,"sha256":"","total_file_lines":17,"chunk_index":1,"chunk_count":1,"file_start_line":1,"file_end_line":17,"file_line_count":17,"bundle_start_line":1,"bundle_end_line":17,"bundle_line_count":17},
+        {"path":"docs/notes.txt.gz","category":"config_docs","encoding":"base64","size_bytes":36,"sha256":"3593900a76430280b726f3e72c7c83e03e9566b78916388d6e07251fc1f2cf20","total_file_lines":1,"chunk_index":1,"chunk_count":1,"file_start_line":1,"file_end_line":1,"file_line_count":1,"bundle_start_line":18,"bundle_end_line":29,"bundle_line_count":12},
+        {"path":"docs/tiny.pdf","category":"config_docs","encoding":"base64","size_bytes":290,"sha256":"64bb25455e3d222f42c4348f7ef39edf0304d9d574cf69ed427ab0996044df8f","total_file_lines":6,"chunk_index":1,"chunk_count":1,"file_start_line":1,"file_end_line":6,"file_line_count":6,"bundle_start_line":30,"bundle_end_line":46,"bundle_line_count":17},
+        {"path":"main.py","category":"python","encoding":"text","size_bytes":24,"sha256":"e41b394eb6ab29a8165bc8a57002315f1026ead297980d62a8e439a8d67f9e57","total_file_lines":1,"chunk_index":1,"chunk_count":1,"file_start_line":1,"file_end_line":1,"file_line_count":1,"bundle_start_line":47,"bundle_end_line":58,"bundle_line_count":12}
       ]
     }
   ]

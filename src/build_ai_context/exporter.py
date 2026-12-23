@@ -357,6 +357,9 @@ class CodeExporter:
             exclude_formats=exclude_formats or [],
             metadata_only=transport == "tar-gz",
             prune_paths=pruned_paths,
+            only_paths=(
+                scanner.resolve_scan_scope(paths, root) if paths and not interactive else None
+            ),
         )
 
         if not all_files:
@@ -483,7 +486,7 @@ class CodeExporter:
         dir_name = out_dir.name
         timestamp = extract_timestamp_from_dir_name(dir_name)
 
-        # Always generate filetree from ALL files - AI needs full project view
+        # The filetree covers every scanned file: the whole project, or just the listed paths
         out_dir.mkdir(parents=True, exist_ok=True)
         filetree_content = self.generate_filetree(all_files, root)
         folder_name = root.name.replace(" ", "_")

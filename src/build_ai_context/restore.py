@@ -114,8 +114,8 @@ def _decode_payload(
                 files[name] = data
     except tarfile.TarError as error:
         raise RestoreError(f"Invalid tar+gzip archive: {payload_name}") from error
-    record_entries = {str(name) for name in record["entries"]}
-    if set(files) != record_entries:
+    # Manifests before schema 6 also list each payload's paths.
+    if "entries" in record and set(files) != {str(name) for name in record["entries"]}:
         raise RestoreError(f"Payload path-set mismatch: {payload_name}")
     return files
 

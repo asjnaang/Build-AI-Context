@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,5 +46,23 @@ test("latin-1 encoded file is readable", async () => {
     assert.equal(file.lines[0], "# café");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("forcing a normal folder leaves its ignored folders out until one is listed", async () => {
+  for (const pattern of ["app/out/", "app/out/*", "app/out/**"]) {
+    const dir = mkdtempSync(path.join(tmpdir(), "baic-force-"));
+    try {
+      mkdirSync(path.join(dir, "app/out"), { recursive: true });
+      writeFileSync(path.join(dir, ".gitignore"), `${pattern}\n`);
+      writeFileSync(path.join(dir, "app/main.py"), "a = 1\n");
+      writeFileSync(path.join(dir, "app/out/run.json"), "{}\n");
+      const forced = async (...paths: string[]) =>
+        (await scan(dir, { includeSecretFiles: false, forceIgnoredPaths: paths })).files.map((f) => f.relPath).sort();
+      assert.deepEqual(await forced("app", path.join(dir, "..")), ["app/main.py"]);
+      assert.deepEqual(await forced("app", "app/out"), ["app/main.py", "app/out/run.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });

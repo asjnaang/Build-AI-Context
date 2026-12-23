@@ -118,9 +118,26 @@ fun encodePayload(archiveName: String, archiveBytes: ByteArray): Pair<ByteArray,
     return header + wrapped.toByteArray() + "\n".toByteArray(Charsets.US_ASCII) to body
 }
 
+/** The path a PAX extended header gives the next member; the CLI writes one for long or non-ASCII names. */
+private fun paxPath(data: ByteArray): String? {
+    var path: String? = null
+    var offset = 0
+    while (offset < data.size) {
+        var space = offset
+        while (space < data.size && data[space] != ' '.code.toByte()) space++
+        val length = String(data, offset, space - offset, Charsets.US_ASCII).toIntOrNull() ?: 0
+        require(length > space - offset + 1 && offset + length <= data.size) { "Invalid PAX header" }
+        val record = String(data, space + 1, offset + length - space - 2, Charsets.UTF_8)
+        if (record.startsWith("path=")) path = record.removePrefix("path=")
+        offset += length
+    }
+    return path
+}
+
 fun unpackUstar(archive: ByteArray): List<Pair<String, ByteArray>> {
     val out = ArrayList<Pair<String, ByteArray>>()
     var offset = 0
+    var longPath: String? = null
     fun cString(start: Int, width: Int): String {
         val slice = archive.copyOfRange(start, start + width)
         val end = slice.indexOf(0)
@@ -136,13 +153,14 @@ fun unpackUstar(archive: ByteArray): List<Pair<String, ByteArray>> {
         if (zero) break
         val name = cString(offset, 100)
         val prefix = cString(offset + 345, 155)
-        val path = if (prefix.isEmpty()) name else "$prefix/$name"
+        val path = longPath ?: if (prefix.isEmpty()) name else "$prefix/$name"
         val size = octalAt(offset + 124, 12)
         val type = archive[offset + 156]
         offset += BLOCK
         val data = archive.copyOfRange(offset, offset + size)
         val pad = (BLOCK - (size % BLOCK)) % BLOCK
         offset += size + pad
+        longPath = if (type == 'x'.code.toByte()) paxPath(data) else null
         if (type == 0.toByte() || type == '0'.code.toByte()) out.add(path to data)
     }
     return out
@@ -231,16 +249,17 @@ fun writeGzipExport(
             "payload_size_bytes" to payload.size, "payload_sha256" to sha256(payload),
             "base64_body_size_bytes" to body.size, "base64_body_sha256" to sha256(body),
             "archive_name" to archiveName, "archive_size_bytes" to archive.size,
-            "archive_sha256" to sha256(archive), "entries" to files.map { it.relPath },
+            "archive_sha256" to sha256(archive),
         ))
         entries.addAll(files.map { source ->
-            linkedMapOf(
+            linkedMapOf<String, Any?>(
                 "path" to source.relPath, "category" to source.category,
-                "content_kind" to if (source.encoding == "text") "text" else "binary",
-                "source_format" to if (source.relPath.lowercase().endsWith(".gz")) "gzip" else null,
-                "transport_encoding" to "identity", "size_bytes" to source.sizeBytes,
-                "sha256" to source.sha256, "mode" to source.mode, "payload_part" to number,
-            )
+                "size_bytes" to source.sizeBytes, "sha256" to source.sha256,
+            ).apply {
+                if (source.encoding != "text") put("content_kind", "binary")
+                if (source.mode != 420) put("mode", source.mode)
+                if (split) put("payload_part", number)
+            }
         })
     }
     return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly)
@@ -299,8 +318,9 @@ fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path
             physical[name] = bytes
             part.add(name)
         }
-        val declared = record["entries"] as? List<*> ?: throw RestoreError("Missing payload entries")
-        if (declared.size != part.size || declared.map(::restorePath).toSet() != part) {
+        // Manifests before schema 6 also list each payload's paths.
+        val declared = record["entries"] as? List<*>
+        if (declared != null && (declared.size != part.size || declared.map(::restorePath).toSet() != part)) {
             throw RestoreError("Payload path-set mismatch")
         }
     }

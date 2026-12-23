@@ -76,21 +76,37 @@ function cString(buf: Buffer, start: number, width: number): string {
   return slice.subarray(0, end === -1 ? width : end).toString("utf8").replace(/\0+$/, "");
 }
 
+/** The path a PAX extended header gives the next member; the CLI writes one for long or non-ASCII names. */
+function paxPath(data: Buffer): string | undefined {
+  let path: string | undefined;
+  for (let offset = 0; offset < data.length; ) {
+    const space = data.indexOf(0x20, offset);
+    const length = Number(data.toString("ascii", offset, space));
+    if (space < 0 || !(length > 0)) throw new Error("Invalid PAX header");
+    const record = data.toString("utf8", space + 1, offset + length - 1);
+    if (record.startsWith("path=")) path = record.slice("path=".length);
+    offset += length;
+  }
+  return path;
+}
+
 export function unpackUstar(archive: Buffer): TarEntry[] {
   const entries: TarEntry[] = [];
   let offset = 0;
+  let longPath: string | undefined;
   while (offset + BLOCK <= archive.length) {
     const header = archive.subarray(offset, offset + BLOCK);
     if (header.every((b) => b === 0)) break;
     offset += BLOCK;
     const name = cString(header, 0, 100);
     const prefix = cString(header, 345, 155);
-    const path = prefix ? `${prefix}/${name}` : name;
+    const path = longPath ?? (prefix ? `${prefix}/${name}` : name);
     const size = readOctal(header, 124, 12);
     const mode = readOctal(header, 100, 8) || 0o644;
     const type = header[156] === 0 ? 0 : header[156];
     const data = Buffer.from(archive.subarray(offset, offset + size));
     offset += size + padToBlock(size);
+    longPath = type === 0x78 ? paxPath(data) : undefined;
     if (type === 0 || type === 48) {
       entries.push({ path, data, mode });
     }
