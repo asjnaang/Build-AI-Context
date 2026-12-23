@@ -245,6 +245,9 @@ pub fn read_lines(path: &Path) -> Vec<String> {
     };
     let text = match String::from_utf8(data) {
         Ok(text) => text,
+        // Python falls back to the locale encoding with errors="ignore": UTF-8 on macOS and Linux,
+        // the ANSI code page (cp1252 on most Western systems) on Windows.
+        Err(error) if cfg!(windows) => decode_cp1252(error.as_bytes()),
         Err(error) => String::from_utf8_lossy(error.as_bytes()).replace('\u{fffd}', ""),
     };
     // read_text uses universal newlines before splitlines.
@@ -252,6 +255,21 @@ pub fn read_lines(path: &Path) -> Vec<String> {
     crate::text::splitlines(&text)
         .into_iter()
         .map(str::to_string)
+        .collect()
+}
+
+/// cp1252 with Python's `errors="ignore"`: the five undefined bytes are dropped.
+pub fn decode_cp1252(data: &[u8]) -> String {
+    const HIGH: [u32; 32] = [
+        0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039,
+        0x0152, 0, 0x017d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc,
+        0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178,
+    ];
+    data.iter()
+        .filter_map(|&b| match b {
+            0x80..=0x9f => char::from_u32(HIGH[usize::from(b - 0x80)]).filter(|&c| c != '\0'),
+            _ => Some(char::from(b)),
+        })
         .collect()
 }
 
@@ -331,6 +349,11 @@ mod tests {
         let folder = spec(&["build/"]);
         assert!(!folder.matches("build"));
         assert!(folder.matches("build/x"));
+    }
+
+    #[test]
+    fn cp1252_fallback_matches_python() {
+        assert_eq!(decode_cp1252(b"caf\xe9 \x80\x81x"), "caf\u{e9} \u{20ac}x");
     }
 
     #[test]

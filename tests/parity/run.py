@@ -124,7 +124,9 @@ def run_cli(binary: str, project: Path, args: list, out: Path) -> tuple[int, str
     cmd = [binary, str(project), "--non-interactive", *args, "--output-dir", str(out)]
     if "--tree" in args or "--graph" in args:
         cmd.remove("--non-interactive")
-    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+    proc = subprocess.run(
+        cmd, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "NO_COLOR": "1"}
+    )
     return proc.returncode, proc.stdout + proc.stderr
 
 
@@ -204,7 +206,9 @@ def compare_case(oracle: str, candidate: str, project: Path, args: list, scratch
 def read_catalog(binary: str, project: Path, args: list) -> tuple:
     """Run one side with the hidden --debug-catalog json; the JSON starts at the first line that is "{"."""
     cmd = [binary, str(project), "--non-interactive", *args, "--debug-catalog", "json"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+    proc = subprocess.run(
+        cmd, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "NO_COLOR": "1"}
+    )
     lines = proc.stdout.splitlines()
     start = next((i for i, line in enumerate(lines) if line == "{"), None)
     return proc.returncode, (json.loads("\n".join(lines[start:])) if start is not None else None)
