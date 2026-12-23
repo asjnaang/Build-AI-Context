@@ -129,6 +129,7 @@ jobs:
       - name: Platform VSIXs
         working-directory: ide/vscode
         run: |
+          (cd ../engine-ts && npm ci)
           npm ci
           npm run compile
           version=$(node -p 'require("./package.json").version')
