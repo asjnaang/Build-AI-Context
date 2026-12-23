@@ -12,6 +12,7 @@ use crate::scan::{self, ReadMode, ScanOptions, SourceFile};
 use crate::select;
 use crate::text::is_py_space;
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
@@ -502,9 +503,17 @@ impl Session {
             update_gitignore: params.update_gitignore,
             cancel: cancel.clone(),
         };
+        // Without consent not even the names of secret-like files go into the tree, overview or graph.
+        let hidden =
+            |f: &SourceFile| !params.include_secret_files && scan::is_secret_like(&f.rel_path);
+        let catalog: Cow<[SourceFile]> = if self.files.iter().any(hidden) {
+            self.files.iter().filter(|f| !hidden(f)).cloned().collect()
+        } else {
+            Cow::Borrowed(&self.files)
+        };
         let outcome = pipeline::write_export(
             self.root.clone(),
-            &self.files,
+            &catalog,
             &self.skipped,
             files,
             &self.selection_record(),
@@ -515,7 +524,7 @@ impl Session {
         if let Some(json_format) = json_graph {
             reporter.begin("Building code graph");
             graph_paths = pipeline::write_graph(
-                &self.files,
+                &catalog,
                 &self.root,
                 &outcome.output_dir,
                 json_format,

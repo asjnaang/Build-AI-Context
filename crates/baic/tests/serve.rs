@@ -299,9 +299,16 @@ fn export_writes_the_visible_checked_files_and_restore_rebuilds_them() {
         let export = server.request(
             id,
             "session/export",
-            json!({"root": root, "transport": "text", "includeSecretFiles": include}),
+            json!({"root": root, "transport": "text", "includeSecretFiles": include, "graph": "txt",
+                "outputDir": dir.path().join(format!("secret-{include}"))}),
         );
         assert_eq!(export["result"]["filesExported"], json!(files), "{export}");
+        let folder = export["result"]["outputDir"].as_str().unwrap();
+        let named = std::fs::read_dir(folder).unwrap().any(|entry| {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            text.contains("google-services.json")
+        });
+        assert_eq!(named, include);
     }
     let tree = server.request(10, "session/writeTree", json!({"root": root}));
     let path = tree["result"]["paths"][0].as_str().unwrap();
