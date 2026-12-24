@@ -14,8 +14,7 @@ written once, in `crates/baic-core`, and every interface gets it.
 Users install the plugins from the VS Code Marketplace or the JetBrains Marketplace with **no Python and no other
 runtime installed**, and they work. CLI users keep `pip install build-ai-context` and the `baic` command.
 
-Non-goals: new export features; any change to the export format; changing the `--split` transport cap
-(19_900_000 bytes) or the 19.7 MB output cap (parts 19.5 to 19.7 MB); new IDE features or UI redesign.
+Non-goals: UI redesign; any change to the export format beyond the size rules in `PLAN-large-outputs.md`.
 Behaviour stays as on `main` plus the `--exclude-paths` scan fix (CLI 1.3.0).
 
 ## Working rules
@@ -127,17 +126,16 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 - JetBrains: one zip with all binaries (about 6 x 3-5 MB). On first run copy the binary for this OS into a
   versioned folder under the IDE's system path, set the exec bit (zip extraction drops it) and start it from
   there, so a plugin update never fights a running or locked exe on Windows.
-- Signing is on the main path, not a fallback (D14): macOS binaries are signed with a Developer ID certificate
-  and notarized; Windows binaries are Authenticode-signed. Both need the owner's accounts and certificates (paid);
-  until they exist, item 2c uses ad-hoc signing and item 9 cannot ship.
+- Binaries are not signed with a paid certificate (D14). The stores do not ask for one: macOS builds carry the
+  ad-hoc signature the linker adds, Windows builds none. Widely used extensions ship their programs the same way;
+  one installed from the VS Code Marketplace on macOS had no `com.apple.quarantine` flag and started. If security
+  software blocks the engine, the extension says so and names the file. Paid signing stays an option.
 - PyPI 2.0.0: maturin `bindings = "bin"` wheels for the table above only, and no sdist, so pip on any other
   platform installs 1.3.x, the newest version it can use (the fallback and rollback, with no mislabelled wheel).
   `import build_ai_context` (the Python API, `CodeExporter`) ends in 2.0: the changelog says so and 2.0 ships a
   small stub module whose import error points to the `baic` CLI.
-- Signing gate (R4): a local build has no quarantine flag, so a local check passes when a Marketplace download
-  would fail. The gate uses store-shaped packages: download the VSIX and zip as artifacts, set
-  `com.apple.quarantine`, check with `spctl --assess`, and start the binary from the extension or plugin folder
-  (never `/tmp`); on Windows, a fresh runner with Defender on starts the downloaded exe.
+- Release gate (R4): CI starts the engine from each finished package on Linux, macOS and Windows before anything is
+  published.
 
 ## Parity rules (what "same behaviour" means)
 The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic splitting in `fix/gzip-auto-split` merges), run on **Python 3.12** with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
@@ -205,7 +203,7 @@ The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic split
 | D11 | Protocol framing and types | JSON-RPC 2.0 with Content-Length; client types generated from the Rust structs with typeshare (it writes TS and Kotlin directly, so no intermediate JSON Schema) | review 2; typeshare chosen in item 2a |
 | D12 | Speed | Metadata plus bytes in the catalog, parallel reads, keyword search on bytes, page size 100, 75 ms debounce, request timeout and ping; faster than the item-1 Python baseline | review 3 |
 | D13 | Where selection state lives | In the core session (checked set, search, format, large-file rule); plugins hold none | review 3 |
-| D14 | Signing | Developer ID with notarization on macOS, Authenticode on Windows, as the main path; needs the owner's paid accounts | review 3; owner to decide the accounts |
+| D14 | Signing | No paid certificates; ad-hoc on macOS, none on Windows. Revisit if a store or users need it | owner, 2026-12-24 |
 
 ## Review
 Review 1 (independent read-only review, 2026-12-22). Findings and disposition:
@@ -290,8 +288,7 @@ Review 3 (independent read-only review of `f0cbff2`, 2026-12-22). Findings and d
    bundled binary; list every output change versus the old port (R7); owner's UI before/after on a Mac.
 8. **JetBrains on `baic serve`.** Same for the Kotlin plugin, `HostState` included; delete `ide/intellij/engine/`. Check: plugin tests;
    owner's check in IntelliJ IDEA and Android Studio on a Mac.
-9. **Release and removal.** Signing gate passed with store-shaped, quarantined packages and signed binaries
-   (D14). Publish workflows for PyPI wheels (no sdist),
+9. **Release and removal.** The VS Code packages for each system are done (`ide-hosts.yml`; no paid signing, D14). Publish workflows for PyPI wheels (no sdist),
    platform VSIXs and the plugin zip; versions: CLI 2.0.0, IDE plugins the next unused minor version (0.3.0 is released, 0.4.0 carries automatic splitting). After a release that the owner confirms works, delete
    the Python engine modules and `generate_goldens.py` (goldens regenerate from the Rust CLI); ADR 0007 replaces
    ADR 0003; update README, AGENTS.md, TESTING.md, RELEASING.md and `ide/README.md` to "fix once in
