@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { WorkspaceSession } from "../src/session.ts";
+import { pathInside, WorkspaceSession } from "../src/session.ts";
 import { panelMarkup, panelSnapshot, rowsMarkup, type PanelSettings } from "../src/panelModel.ts";
 import { openSession, scanDefaults, startEngine, workspaces } from "./support.ts";
 
@@ -23,11 +23,12 @@ function headingOrder(html: string): string[] {
   return labels;
 }
 
-test("export-first panel lists search, format, export, files, options, last export in that order", async (t) => {
+test("export-first panel lists folder, search, format, export, files, options, last export in that order", async (t) => {
   const state = await openSession(t, root);
   const snap = panelSnapshot(state, settings);
   const html = panelMarkup(snap);
   assert.deepEqual(headingOrder(html), [
+    "folder",
     "search",
     "format",
     "meta",
@@ -143,4 +144,29 @@ test("folder rows open and close, and names are escaped", async (t) => {
   const markup = rowsMarkup({ offset: 0, total: 1, rows: [row] });
   assert.match(markup, /class="row file indent-12"><input type="checkbox" data-path="a\/&lt;b&gt;&quot;" checked/);
   assert.match(markup, />large</);
+});
+
+test("the folder bar names the working folder and offers a way back only from a chosen one", async (t) => {
+  const state = await openSession(t, root);
+  const markup = (chosen: boolean, hasProject: boolean) =>
+    panelMarkup(panelSnapshot(state, settings, "loading", { root: "/srv/<app>", chosen, hasProject }));
+  const project = markup(false, true);
+  assert.match(project, /data-action="chooseFolder"[^>]*aria-label="Choose another folder"/);
+  assert.match(project, /<strong>&lt;app&gt;<\/strong>/);
+  assert.doesNotMatch(project, /Back to current project/);
+  const chosen = markup(true, true);
+  assert.match(chosen, /data-action="useProject"/);
+  assert.match(chosen, /\/srv\/&lt;app&gt;/);
+  assert.doesNotMatch(markup(true, false), /Back to current project/);
+  const none = panelMarkup(panelSnapshot(undefined, settings, "noFolder", { chosen: false, hasProject: false }));
+  assert.match(none, /No folder<.*data-action="chooseFolder"/s);
+});
+
+test("only paths inside the working folder can be added", () => {
+  const base = path.resolve("work", "app");
+  assert.equal(pathInside(base, path.join(base, "src", "a.py")), "src/a.py");
+  assert.equal(pathInside(base, path.join(base, "..b", "a.py")), "..b/a.py");
+  assert.equal(pathInside(base, base), ".");
+  assert.equal(pathInside(base, path.resolve("work", "app2", "a.py")), undefined);
+  assert.equal(pathInside(base, path.resolve("work")), undefined);
 });

@@ -138,6 +138,15 @@ class HostState(
         catalog?.let { applyScan(it) }
     }
 
+    /** Forget the catalog, ticks, search and filters of one folder before another is scanned. Exclusions are settings. */
+    fun changeFolder() {
+        catalog = null
+        checked.clear()
+        val kept = filters.excludePaths.toList()
+        clearFilters()
+        filters.excludePaths.addAll(kept)
+    }
+
     fun selectAllCategories() {
         filters.categories.clear()
         filters.categoriesConstrained = false

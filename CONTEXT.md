@@ -5,7 +5,7 @@ Export a project into AI-readable text artifacts so a model can cite exact paths
 ## Language
 
 **Workspace**:
-The project directory the user pointed the tool at. In the CLI this is `project_root`. In an IDE it is the opened folder (VS Code) or the project base path (IntelliJ Platform).
+The project directory the user pointed the tool at. In the CLI this is `project_root`. In an IDE it is the opened folder (VS Code) or the project base path (IntelliJ Platform), unless the user chooses another folder in the panel.
 _Avoid_: repo, root, cwd, project_root
 
 **Catalog**:

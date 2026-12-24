@@ -15,6 +15,8 @@ export type PanelMessage =
   | { type: "refresh" }
   | { type: "clearSearch" }
   | { type: "openWorkspace" }
+  | { type: "chooseFolder" }
+  | { type: "useProject" }
   | { type: "transport"; value: string }
   | { type: "keywords"; value: string }
   | { type: "paths" | "task" | "filename"; value: string }
@@ -110,6 +112,16 @@ summary { cursor: pointer; }
 }
 .primary:disabled { opacity: .55; cursor: default; }
 .primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+.folder-bar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 8px; }
+.folder-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.output-path { width: 100%; overflow-wrap: anywhere; }
+.choose-folder {
+  background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground);
+  border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, var(--vscode-descriptionForeground)));
+  border-radius: 4px; padding: 2px 10px; font: inherit; cursor: pointer;
+}
+.folder-bar .link { flex-basis: 100%; text-align: left; }
+.choose-folder:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .actions { display: flex; gap: 12px; margin: 0; align-items: center; flex-wrap: wrap; }
 .link {
   background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground);

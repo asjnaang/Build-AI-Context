@@ -13,6 +13,7 @@ import com.buildaicontext.engine.restoreExport
 import com.buildaicontext.engine.scan
 import com.buildaicontext.engine.ArtifactResult
 import com.buildaicontext.engine.MAX_OUTPUT_BYTES
+import com.buildaicontext.engine.pathInside
 import com.buildaicontext.engine.writeStandaloneFiletree
 import com.buildaicontext.engine.writeStandaloneGraph
 import com.intellij.ide.actions.RevealFileAction
@@ -62,7 +63,43 @@ class BaicController(private val project: Project) {
         }
     }
 
-    fun workspacePath(): String? = project.basePath
+    /** A folder picked in the panel. It is not saved, so every launch starts on the open project. */
+    @Volatile var chosenFolder: String? = null
+        private set
+
+    /** The folder the panel works on: search, export, filetree, code graph and their output. */
+    fun workspacePath(): String? = chosenFolder ?: project.basePath
+
+    fun chooseFolder() {
+        val current = workspacePath()?.let { LocalFileSystem.getInstance().findFileByPath(it) }
+        val picked = FileChooser.chooseFile(
+            FileChooserDescriptorFactory.createSingleFolderDescriptor().apply {
+                title = "Choose the Folder to Work On"
+                description = "Search, exports, filetrees and code graphs use this folder"
+            },
+            project,
+            current,
+        ) ?: return
+        useFolder(picked.path)
+    }
+
+    /** Work on another folder; null goes back to the open project. */
+    fun useFolder(folder: String?) {
+        if (exporting) {
+            Messages.showWarningDialog(project, "Wait for the export to finish before you change the folder.", "Build AI Context")
+            return
+        }
+        val next = folder.takeUnless { it == project.basePath }
+        if (next == chosenFolder) return
+        synchronized(this) {
+            chosenFolder = next
+            exportWhenReady = false
+            lastExport = null
+            state.changeFolder()
+        }
+        scanProject()
+        notifyChanged()
+    }
 
     /** Paths the newest scan forced in; a Paths change rescans only when it names a new one. */
     @Volatile
@@ -106,9 +143,14 @@ class BaicController(private val project: Project) {
                         ),
                     )
                     if (indicator.isCanceled) return
-                    state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
-                    state.applyScan(catalog)
-                    completed = true
+                    synchronized(this@BaicController) {
+                        // The folder can change during a scan; the rescan then queued has the right files.
+                        if (root == workspacePath()) {
+                            state.maxFileLines = if (settings.forceBundle) 0 else settings.maxFileLines
+                            state.applyScan(catalog)
+                            completed = true
+                        }
+                    }
                 } catch (_: EngineCanceled) {
                     // Cancellation leaves the previous catalog available.
                 } catch (err: Exception) {
@@ -310,10 +352,9 @@ class BaicController(private val project: Project) {
 
     fun addPath(absPath: String) {
         val root = workspacePath() ?: return
-        val rel = try {
-            Path.of(root).relativize(Path.of(absPath)).toString().replace('\\', '/')
-        } catch (_: Exception) {
-            absPath
+        val rel = pathInside(root, absPath) ?: run {
+            Messages.showWarningDialog(project, "$absPath is outside the working folder $root.", "Build AI Context")
+            return
         }
         state.addPath(rel)
         if (state.catalog == null) scanProject()

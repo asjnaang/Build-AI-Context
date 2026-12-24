@@ -1,10 +1,9 @@
 import { findLegacyExtension, legacyConflictMessage } from "./legacy";
-import { relative } from "node:path";
 import * as vscode from "vscode";
 import type { ArtifactResult, ExportResult } from "../../protocol/generated/protocol.ts";
 import { Engine, EngineError, REQUEST_CANCELED } from "./engine.ts";
 import { installEngine } from "./engineBinary.ts";
-import { emptyFilters, restoreExport, WorkspaceSession, type ArtifactOptions, type Filters, type ScanOptions } from "./session.ts";
+import { emptyFilters, pathInside, restoreExport, WorkspaceSession, type ArtifactOptions, type Filters, type ScanOptions } from "./session.ts";
 import { denyUntrustedWrite } from "./trust.ts";
 import { BaicPanelView, type PanelMessage } from "./panel.ts";
 import { panelSnapshot } from "./panelModel.ts";
@@ -30,9 +29,16 @@ export function activate(context: vscode.ExtensionContext): void {
     client: `vscode ${extensionVersion}`,
     log: (line) => log.appendLine(line),
   });
-  const workspaceRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const projectRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  /** A folder picked in the panel. It is not saved, so every launch starts on the open project. */
+  let chosenRoot: string | undefined;
+  /** The folder the panel works on: search, export, file tree, code graph and their output. */
+  const workspaceRoot = () => chosenRoot ?? projectRoot();
+  /** Settings go to the open project, or to the user when no folder is open. */
+  const configTarget = () =>
+    projectRoot() ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
   let current: WorkspaceSession | undefined;
-  /** The session of the open folder. */
+  /** The session of the working folder. */
   const session = (): WorkspaceSession | undefined => {
     const root = workspaceRoot();
     if (current?.root !== root) current = root ? new WorkspaceSession(engine, root, largeFileLimit()) : undefined;
@@ -58,6 +64,7 @@ export function activate(context: vscode.ExtensionContext): void {
     session(),
     panelSettings(),
     !workspaceRoot() ? "noFolder" : activeScans || !attemptedScan ? "loading" : "retry",
+    { root: workspaceRoot(), chosen: chosenRoot !== undefined, hasProject: projectRoot() !== undefined },
   );
   let panelView: BaicPanelView;
   const refreshAll = () => panelView?.refresh();
@@ -110,7 +117,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!requireTrusted()) return;
     const target = session();
     if (!target) {
-      if (!quiet) vscode.window.showWarningMessage("Open a folder first.");
+      if (!quiet) vscode.window.showWarningMessage("Open or choose a folder first.");
       return;
     }
     target.filters.maxFileLines = largeFileLimit();
@@ -141,11 +148,47 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  /** Work on another folder; undefined goes back to the open project. */
+  const useFolder = async (folder: string | undefined) => {
+    if (current?.exporting) {
+      void vscode.window.showWarningMessage("Wait for the export to finish before you change the folder.");
+      return;
+    }
+    const next = folder === projectRoot() ? undefined : folder;
+    if (next === chosenRoot) return;
+    activeScan?.cancel();
+    chosenRoot = next;
+    if (workspaceRoot()) await scanCmd(true);
+    else refreshAll();
+  };
+  const chooseFolder = async () => {
+    const root = workspaceRoot();
+    const picked = await vscode.window.showOpenDialog({
+      canSelectFolders: true,
+      canSelectFiles: false,
+      openLabel: "Use this folder",
+      title: "Choose the folder to work on",
+      defaultUri: root ? vscode.Uri.file(root) : undefined,
+    });
+    if (picked?.[0]) await useFolder(picked[0].fsPath);
+  };
+  /** Add an open file or Explorer item to Paths, when it is inside the working folder. */
+  const addPath = (uri: vscode.Uri | undefined) => {
+    const root = workspaceRoot();
+    if (!root || !uri || uri.scheme !== "file") return;
+    const path = pathInside(root, uri.fsPath);
+    if (path === undefined) {
+      void vscode.window.showWarningMessage(`${uri.fsPath} is outside the working folder ${root}.`);
+      return;
+    }
+    then(session()?.addPath(path));
+  };
+
   const runExport = async () => {
     if (!requireTrusted()) return;
     const target = session();
     if (!target) {
-      vscode.window.showWarningMessage("Open a folder first.");
+      vscode.window.showWarningMessage("Open or choose a folder first.");
       return;
     }
     if (!target.counts) await scanCmd(true);
@@ -237,7 +280,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const toggleSetting = async (key: string) => {
     const current = cfg().get<boolean>(key) ?? false;
-    await cfg().update(key, !current, vscode.ConfigurationTarget.Workspace);
+    await cfg().update(key, !current, configTarget());
     refreshAll();
   };
 
@@ -250,6 +293,12 @@ export function activate(context: vscode.ExtensionContext): void {
         void session()?.setSearch("").catch(report);
         then(session()?.setFormat(""));
         break;
+      case "chooseFolder":
+        void chooseFolder();
+        return;
+      case "useProject":
+        void useFolder(undefined);
+        return;
       case "openWorkspace":
         void vscode.commands.executeCommand("vscode.openFolder");
         break;
@@ -283,13 +332,13 @@ export function activate(context: vscode.ExtensionContext): void {
         void scanCmd(false);
         return;
       case "transport":
-        void cfg().update("transport", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true, true));
+        void cfg().update("transport", message.value, configTarget()).then(() => scanCmd(true, true));
         return;
       case "keywords":
         filter({ keywords: message.value });
         return;
       case "task":
-        void cfg().update("task", message.value, vscode.ConfigurationTarget.Workspace).then(refreshAll);
+        void cfg().update("task", message.value, configTarget()).then(refreshAll);
         return;
       case "filename":
         filter({ filename: message.value });
@@ -298,13 +347,13 @@ export function activate(context: vscode.ExtensionContext): void {
         applyPaths(message.value);
         return;
       case "ignoredPaths":
-        void cfg().update("forceIgnoredPaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => {
+        void cfg().update("forceIgnoredPaths", message.value, configTarget()).then(() => {
           if (cfg().get<boolean>("forceIgnored") ?? false) void scanCmd(true);
           else refreshAll();
         });
         return;
       case "setting":
-        void cfg().update(message.key, message.checked, vscode.ConfigurationTarget.Workspace).then(async () => {
+        void cfg().update(message.key, message.checked, configTarget()).then(async () => {
           if (message.key === "forceIgnored") await scanCmd(true);
           else {
             if (message.key === "forceBundle") filter({ maxFileLines: largeFileLimit() });
@@ -313,13 +362,13 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         return;
       case "excludePaths":
-        void cfg().update("excludePaths", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
+        void cfg().update("excludePaths", message.value, configTarget()).then(() => scanCmd(true));
         return;
       case "excludeFormats":
-        void cfg().update("excludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
+        void cfg().update("excludeFormats", message.value, configTarget()).then(() => scanCmd(true));
         return;
       case "extraFormats":
-        void cfg().update("forceIncludeFormats", message.value, vscode.ConfigurationTarget.Workspace).then(() => scanCmd(true));
+        void cfg().update("forceIncludeFormats", message.value, configTarget()).then(() => scanCmd(true));
         return;
       case "openFolder":
         void vscode.commands.executeCommand("baic.openLastExport");
@@ -422,7 +471,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("baic.cycleTransport", async () => {
       const current = cfg().get<string>("transport") ?? "tar-gz";
-      await cfg().update("transport", current === "tar-gz" ? "text" : "tar-gz", vscode.ConfigurationTarget.Workspace);
+      await cfg().update("transport", current === "tar-gz" ? "text" : "tar-gz", configTarget());
       await scanCmd(true, true);
     }),
     vscode.commands.registerCommand("baic.toggleForceBundle", async () => {
@@ -440,7 +489,7 @@ export function activate(context: vscode.ExtensionContext): void {
         value: cfg().get<string>("excludePaths") ?? "",
       });
       if (value === undefined) return;
-      await cfg().update("excludePaths", value, vscode.ConfigurationTarget.Workspace);
+      await cfg().update("excludePaths", value, configTarget());
       await scanCmd(true);
     }),
     vscode.commands.registerCommand("baic.setForceIncludeFormats", async () => {
@@ -449,7 +498,7 @@ export function activate(context: vscode.ExtensionContext): void {
         value: cfg().get<string>("forceIncludeFormats") ?? "",
       });
       if (value === undefined) return;
-      await cfg().update("forceIncludeFormats", value, vscode.ConfigurationTarget.Workspace);
+      await cfg().update("forceIncludeFormats", value, configTarget());
       await scanCmd(true);
     }),
     vscode.commands.registerCommand("baic.refresh", () => scanCmd(false)),
@@ -474,17 +523,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("baic.clearFilters", () => filter(emptyFilters(largeFileLimit()))),
     vscode.commands.registerCommand("baic.selectAllSupported", () => filter(emptyFilters(largeFileLimit()))),
-    vscode.commands.registerCommand("baic.addCurrentFile", () => {
-      const root = workspaceRoot();
-      const uri = vscode.window.activeTextEditor?.document.uri;
-      if (!root || !uri || uri.scheme !== "file") return;
-      then(session()?.addPath(relative(root, uri.fsPath).split("\\").join("/")));
-    }),
-    vscode.commands.registerCommand("baic.addExplorerPath", (uri?: vscode.Uri) => {
-      const root = workspaceRoot();
-      if (!root || !uri) return;
-      then(session()?.addPath(relative(root, uri.fsPath).split("\\").join("/")));
-    }),
+    vscode.commands.registerCommand("baic.chooseFolder", chooseFolder),
+    vscode.commands.registerCommand("baic.useProjectFolder", () => useFolder(undefined)),
+    vscode.commands.registerCommand("baic.addCurrentFile", () => addPath(vscode.window.activeTextEditor?.document.uri)),
+    vscode.commands.registerCommand("baic.addExplorerPath", (uri?: vscode.Uri) => addPath(uri)),
     vscode.commands.registerCommand("baic.generateFiletree", () =>
       writeArtifact("Filetree", (target, options) => target.writeTree(options))),
     vscode.commands.registerCommand("baic.generateGraph", () => {
@@ -506,7 +548,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("baic.cycleGraph", async () => {
       const current = cfg().get<string>("writeGraph") ?? "off";
       const next = current === "off" ? "txt" : current === "txt" ? "json" : "off";
-      await cfg().update("writeGraph", next, vscode.ConfigurationTarget.Workspace);
+      await cfg().update("writeGraph", next, configTarget());
       refreshAll();
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {

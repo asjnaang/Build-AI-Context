@@ -122,7 +122,7 @@ real run on this repository by [`docs/assets/render_cli_demo.py`](docs/assets/re
 
 ## VS Code and JetBrains IDEs
 
-Each IDE shows one **Build AI Context** panel: search, file format, Export, a checkable file tree, Options and
+Each IDE shows one **Build AI Context** panel: the working folder, search, file format, Export, a checkable file tree, Options and
 Last export (Reveal output, Manifest, Open prompt). The panel uses the same compressed package as the CLI's
 default (`tar-gz`, labelled **gzip** in the IDE) and writes the same `baic_prompt.md`. No Python is needed.
 
@@ -147,6 +147,10 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 | Split | Any output over 19.9 MB cut into numbered parts, for chats with upload limits | On by default; `--no-split` turns it off |
 | Restore | The exact files rebuilt from a compressed export | `--restore` |
 | Task prompt | Your question written into `baic_prompt.md`, ready to send | `--task`, `--tc` |
+
+The panels start on the open project. **…** at the top chooses any other folder on your computer, as `baic FOLDER`
+does in the terminal: search, export, file tree and code graph then use that folder and write to its own
+`.gen_files/`. **Back to current project** returns, and every launch starts on the open project again.
 
 The VS Code and JetBrains panels offer the same features through search, **File format** and **Options**.
 

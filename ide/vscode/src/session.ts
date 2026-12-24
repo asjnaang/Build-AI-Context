@@ -9,12 +9,20 @@ import type {
   Rows,
   SessionCounts,
 } from "../../protocol/generated/protocol.ts";
+import { isAbsolute, relative, sep } from "node:path";
 import { EngineError, EngineStopped, NO_SESSION, type Engine, type RequestOptions } from "./engine.ts";
 
 /** Rows the panel holds at once; the engine returns at most this many. */
 export const ROW_WINDOW = 200;
 
 export type Filters = Omit<FilterParams, "root">;
+/** `file` relative to `root` with "/" separators, or undefined when it is outside. */
+export function pathInside(root: string, file: string): string | undefined {
+  const path = relative(root, file);
+  if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return undefined;
+  return path.split(sep).join("/") || ".";
+}
+
 /** Settings for a standalone file tree or code graph. */
 export type ArtifactOptions = Pick<ArtifactParams, "noSplit" | "updateGitignore">;
 export type ScanOptions = Omit<OpenParams, "root" | "keepSelection">;

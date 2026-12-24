@@ -36,6 +36,12 @@
                 description="Export the current AI Context selection">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <action id="com.buildaicontext.ChooseFolder"
+                class="com.buildaicontext.BaicChooseFolderAction"
+                text="Build AI Context: Choose Folder…"
+                description="Choose the folder the panel works on">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
         <action id="com.buildaicontext.Restore"
                 class="com.buildaicontext.BaicRestoreAction"
                 text="Build AI Context: Restore gzip"

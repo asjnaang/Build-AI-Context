@@ -21,6 +21,15 @@ export type PanelCategory = {
   checked: boolean;
 };
 
+/** The folder the panel works on. */
+export type PanelFolder = {
+  root?: string;
+  /** Picked in the panel, not the open project. */
+  chosen: boolean;
+  /** A project is open, so the panel can go back to it. */
+  hasProject: boolean;
+};
+
 export type PanelSnapshot = {
   catalogReady: boolean;
   catalogStatus: "loading" | "retry" | "noFolder";
@@ -54,6 +63,7 @@ export type PanelSnapshot = {
   lastPromptPath?: string;
   manifestPath?: string;
   status: string;
+  folder: PanelFolder;
 };
 
 function escapeHtml(value: string): string {
@@ -72,6 +82,7 @@ export function panelSnapshot(
   session: WorkspaceSession | undefined,
   settings: PanelSettings,
   catalogStatus: PanelSnapshot["catalogStatus"] = "loading",
+  folder: PanelFolder = { root: session?.root, chosen: false, hasProject: true },
 ): PanelSnapshot {
   const counts = session?.counts;
   const visible = counts?.visible ?? 0;
@@ -118,6 +129,7 @@ export function panelSnapshot(
     status: counts
       ? `${visible} results · ${checked} selected · ${transportLabel}`
       : { loading: "Cataloging this folder…", retry: "Catalog unavailable", noFolder: "No folder open" }[catalogStatus],
+    folder,
   };
 }
 
@@ -139,6 +151,16 @@ export function rowsMarkup(rows: Rows): string {
     .join("");
 }
 
+/** The working folder, a button to choose another and, after that, one to go back. */
+function folderMarkup({ root, chosen, hasProject }: PanelFolder): string {
+  const name = root ? root.split(/[\\/]/).filter(Boolean).pop() ?? root : "No folder";
+  const back = chosen && hasProject
+    ? `<button type="button" class="link" data-action="useProject">Back to current project</button>`
+    : "";
+  const title = root ? `Working folder: ${root}` : "No working folder";
+  return `<div class="folder-bar" data-section="folder"><span class="folder-name" title="${attr(title)}"><strong>${escapeHtml(name)}</strong>${chosen ? ` <span class="hint">${escapeHtml(root ?? "")}</span>` : ""}</span><button type="button" class="choose-folder" data-action="chooseFolder" title="Choose another folder" aria-label="Choose another folder">…</button>${back}</div>`;
+}
+
 export function panelMarkup(snapshot: PanelSnapshot): string {
   const formats = [`<option value="">All formats</option>`]
     .concat(
@@ -158,7 +180,7 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
           )
           .join("");
   const last = snapshot.lastExportDir
-    ? `<button type="button" class="link" data-action="openFolder">Reveal output</button> <button type="button" class="link" data-action="openManifest">Manifest</button> <button type="button" class="link" data-action="openPrompt">Open prompt</button>`
+    ? `<button type="button" class="link" data-action="openFolder">Reveal output</button> <button type="button" class="link" data-action="openManifest">Manifest</button> <button type="button" class="link" data-action="openPrompt">Open prompt</button><div class="hint output-path">Output: ${escapeHtml(snapshot.lastExportDir)}</div>`
     : "";
   const oversized =
     snapshot.catalogReady && snapshot.oversizedCount > 0
@@ -181,6 +203,7 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
     ? `<button type="button" class="link" data-action="openWorkspace">Open folder</button>`
     : "";
   return `
+${folderMarkup(snapshot.folder)}
 <section data-section="search"><input id="search" type="search" aria-label="Search files" placeholder="Search files…" value="${attr(snapshot.searchQuery)}" /></section>
 <section data-section="format" class="option"><label for="format">File format</label><select id="format">${formats}</select></section>
 <section data-section="meta" class="meta" role="status">${escapeHtml(snapshot.status)}${oversized}${pathsNote}</section>

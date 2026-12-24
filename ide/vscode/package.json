@@ -108,6 +108,16 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "baic.chooseFolder",
+        "title": "Build AI Context: Choose Folder…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "baic.useProjectFolder",
+        "title": "Build AI Context: Back to Current Project",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "baic.addCurrentFile",
         "title": "Build AI Context: Add Current File"
       },
