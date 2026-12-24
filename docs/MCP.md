@@ -49,16 +49,16 @@ Both only read, and both rescan on every call, so an answer has the files as the
 
 | Argument | Meaning |
 | --- | --- |
-| `paths` | Files or folders, relative to the project or absolute inside it, taken exactly as written |
+| `paths` | Files or folders, relative to the project or absolute inside it. Wildcards are not supported |
 | `keywords` | `get_context` only. Words or phrases, any case; files that hold none are left out unless named in `paths` |
 | `max_tokens` | 500 to 200,000 |
-| `exclude_paths` | Files or folders to leave out |
+| `exclude_paths` | Files or folders to leave out. When one of them is not there, nothing is read and the answer says so |
 | `include_formats` | More text file extensions to read, such as `.zig` |
 | `redact` | `get_context` only. Replace values that look like secrets. It can also change ordinary code, so it is off by default |
-| `project` | Which folder, when the server has several |
+| `project` | Which folder, when the server has several: its full path, or its name when that is enough |
 
-Files come in this order: files named in `paths`, files with the most of your keywords, files that define something
-named after a keyword, files that the most other files import, then by path.
+Files come in this order: files named in `paths`, files with the most of your keywords, files named after a keyword,
+files that define something named after one, files that the most other files import, then by path.
 
 A file is complete, or it is marked as cut with its line range: a file named in `paths` that does not fit, or the first file
 when none fits. The first lines of an answer count what is complete, cut,
@@ -68,10 +68,18 @@ outlined, listed by path and not shown, and name the paths and keywords that mat
 
 - **Tokens are estimated.** Models count differently, so the limit is kept against an estimate made to lean high. Measured
   with the o200k tokenizer, the estimate for a typical source file is 7 to 25 percent above the real count. Files full of
-  hashes or signatures can be under it, so an answer made of them can go over the limit, by a third in the worst case seen.
+  hashes, long random words or rare scripts can be under it: the worst translation file measured was 65 percent over, and
+  made-up text of random letters three times.
 - **Outlines and import order** cover Python, JavaScript, TypeScript, Java, Kotlin, Swift and Dart. Other languages are
   listed by path and ordered by path.
-- **What is left out.** The project's `.gitignore` files, the folders baic always skips, links, binary files, and names that
-  look like keys or `.env` files. A secret inside an ordinary file is not detected. A `.gitignore` above the served folder
-  is not read, so serve the top folder of a repository. A `.gitignore` that is a link is followed for its rules.
+- **Large answers in Claude Code.** It moves tool answers over 50,000 characters into a file by default. These tools ask
+  for its highest limit, 500,000 characters, so that `max_tokens` decides the size.
+- **What is left out.** What the project's own `.gitignore` files name; folders baic always skips by name (such as
+  `.github`, `build`, `bin`, `env`, `out` and `node_modules`); links; other git worktrees inside the project; files that are
+  not UTF-8 or similar text; text files of a type it does not know (`LICENSE`, `Makefile`). An answer names the skipped
+  folders that no `.gitignore` covers, because ordinary source can lie in them. Not read for this: a `.gitignore` above the
+  served folder, `.git/info/exclude` and your global git settings, so serve the top folder of a repository. Rules are matched in their exact letter case, and
+  classes such as `[[:digit:]]` are not understood.
+- **Secrets.** Files named like credentials (`.env`, `prod.env`, `secrets.yaml`, `credentials.json`, `local.properties`,
+  `*.pem`, `*.tfvars` and similar, in any letter case) are never read. A secret inside another file is not detected.
 - **Size.** Files over 2 MB are listed and marked, not searched or shown.

@@ -5,6 +5,7 @@
 use crate::cancel::{Cancel, CANCELED};
 use crate::graph::{self, FileFacts};
 use crate::paths::{self, as_posix, expanduser, normpath_posix, resolve};
+use crate::policy::scan_policy;
 use crate::redact::redact_text;
 use crate::scan::{self, ReadMode, ScanOptions, SourceFile};
 use crate::text;
@@ -27,6 +28,7 @@ const MAX_BYTES_PER_TOKEN: usize = 16;
 /// Definitions shown for one file while other files compete for the budget.
 const OUTLINE_SYMBOLS: usize = 40;
 const LISTED: usize = 5;
+const BOM: &[u8] = b"\xef\xbb\xbf";
 
 #[derive(Debug, Clone, Default)]
 pub struct ContextRequest {
@@ -48,8 +50,9 @@ pub struct ContextRequest {
 struct Candidate<'a> {
     file: &'a SourceFile,
     named: bool,
-    /// Keywords found in the text or path, and among them those found in a definition's name.
+    /// Keywords found in the text or path, and among them those in the file's name and in a definition's name.
     hits: usize,
+    in_name: usize,
     defined: usize,
     rank: f64,
 }
@@ -75,8 +78,24 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         ));
     }
     let root = &request.root;
+    if !root.is_dir() {
+        return Err(format!("{} is no longer there", root.display()));
+    }
     let wanted = literal_paths(&request.paths, root, "paths")?;
     let excluded = literal_paths(&request.exclude_paths, root, "exclude_paths")?;
+    // Answering would show the very files the caller wants out.
+    let lost: Vec<String> = excluded
+        .iter()
+        .filter(|path| !root.join(path).exists())
+        .map(|path| clean(path))
+        .collect();
+    if !lost.is_empty() {
+        return Err(format!(
+            "Nothing was read, because exclude_paths names what is not there: {}. Give a list of files and folders \
+             relative to the project, without wildcards.",
+            lost.join(", ")
+        ));
+    }
     if excluded.iter().any(|path| path == ".") {
         return Err("exclude_paths names the whole project".into());
     }
@@ -92,16 +111,28 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
             .chain(given(&request.include_formats, "include_formats")?)
             .collect(),
         prune_paths: excluded.clone(),
+        skip_worktrees: true,
         cancel: cancel.clone(),
         ..Default::default()
     };
     // Source files are read whole for the graph; other files only when they are searched or shown.
-    let (files, _, unsupported) = scan::scan_counting_types(root, &options, ReadMode::Graph)
-        .map_err(|e| match cancel.is_canceled() {
+    let scan::CountedScan {
+        mut files,
+        skipped,
+        unsupported,
+        skipped_folders,
+    } = scan::scan_counting_types(root, &options, ReadMode::Graph).map_err(|e| {
+        match cancel.is_canceled() {
             true => CANCELED.to_string(),
             false => e.to_string(),
-        })?;
+        }
+    })?;
     cancel.check()?;
+    // A folder can become a link while the scan runs; what was read through it is not the project's.
+    files.retain(|f| f.abs_path.starts_with(root));
+    let (secrets, mut files): (Vec<SourceFile>, Vec<SourceFile>) =
+        files.into_iter().partition(|f| holds_secrets(&f.rel_path));
+    files.par_iter_mut().for_each(prepare);
 
     let mut notes: Vec<Note> = Vec::new();
     let mut unmatched = Vec::new();
@@ -111,12 +142,37 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         }
     }
     add_note(&mut notes, "Not included from paths", &unmatched);
-    let lost: Vec<String> = excluded
+    // Ordinary source can lie in a folder with such a name, and the agent has to know that it was not read.
+    let mut skipped_folders: Vec<String> = skipped_folders
         .iter()
-        .filter(|path| !root.join(path).exists())
+        .filter(|path| {
+            !path
+                .split('/')
+                .any(|part| part.starts_with('.') && part != ".github")
+        })
         .map(|path| clean(path))
         .collect();
-    add_note(&mut notes, "Not found, from exclude_paths", &lost);
+    skipped_folders.sort();
+    add_note(
+        &mut notes,
+        "Folders skipped by their name, not read",
+        &skipped_folders,
+    );
+    let secrets: Vec<String> = secrets.iter().map(|f| clean(&f.rel_path)).collect();
+    add_note(&mut notes, "Named like a secret, not read", &secrets);
+    let unread: u64 = ["binary", "read_error"]
+        .iter()
+        .filter_map(|k| skipped.get(*k))
+        .sum();
+    if unread > 0 {
+        let full = format!(
+            "Not text (or not UTF-8) or unreadable, though of a type baic reads: {unread}."
+        );
+        notes.push(Note {
+            short: full.clone(),
+            full,
+        });
+    }
     if !unsupported.is_empty() {
         let mut types: Vec<(&String, &u64)> = unsupported.iter().collect();
         types.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
@@ -181,6 +237,13 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
             file,
             named: wanted.contains(&file.rel_path),
             hits: hits.iter().filter(|hit| **hit).count(),
+            in_name: {
+                let name = file.name().to_lowercase();
+                keywords
+                    .iter()
+                    .filter(|k| name.contains(k.as_str()))
+                    .count()
+            },
             defined: *defined,
             rank: graph.ranks.get(&file.rel_path).copied().unwrap_or(0.0),
         })
@@ -196,6 +259,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         b.named
             .cmp(&a.named)
             .then(b.hits.cmp(&a.hits))
+            .then(b.in_name.cmp(&a.in_name))
             .then(b.defined.cmp(&a.defined))
             .then(b.rank.total_cmp(&a.rank))
             .then_with(|| a.file.rel_path.cmp(&b.file.rel_path))
@@ -298,9 +362,22 @@ fn literal_paths(values: &[String], root: &Path, name: &str) -> Result<Vec<Strin
             if rel == ".." || rel.starts_with("../") || rel.starts_with('/') {
                 return Err(outside());
             }
-            Ok(rel)
+            Ok(as_on_disk(rel, root))
         })
         .collect()
+}
+
+/// The path as the disk spells it: macOS and Windows find a file in another letter case or accent form, and the
+/// scan knows it only by its own name. Links are left alone, so their targets stay untold.
+fn as_on_disk(rel: String, root: &Path) -> String {
+    let mut place = root.to_path_buf();
+    for part in rel.split('/') {
+        place.push(part);
+        if place.is_symlink() || !place.exists() {
+            return rel;
+        }
+    }
+    paths::relative_posix(&resolve(&place), root).unwrap_or(rel)
 }
 
 /// Whether `rel` is `path` or lies under it.
@@ -322,14 +399,15 @@ fn explain_unmatched(path: &str, root: &Path, files: &[SourceFile]) -> String {
         }
     }
     if place.exists() {
-        return format!(
-            "{shown} (exists, but is ignored, binary, secret-like or of a type not read)"
-        );
+        return format!("{shown} ({})", why_not_read(path, &place));
     }
-    let name = paths::name(path);
+    if path.contains('*') {
+        return format!("{shown} (not found; wildcards are not supported, name the folder)");
+    }
+    let name = paths::name(path).to_lowercase();
     let same: Vec<String> = files
         .iter()
-        .filter(|f| f.name() == name)
+        .filter(|f| f.name().to_lowercase() == name)
         .take(3)
         .map(|f| clean(&f.rel_path))
         .collect();
@@ -337,6 +415,99 @@ fn explain_unmatched(path: &str, root: &Path, files: &[SourceFile]) -> String {
         true => format!("{shown} (not found)"),
         false => format!("{shown} (not found; same name: {})", same.join(", ")),
     }
+}
+
+/// Credential files the export's shorter list does not name. An agent sends what it reads to a model, so this list is
+/// wider, and letter case does not matter.
+fn holds_secrets(rel: &str) -> bool {
+    let name = paths::name(rel).to_lowercase();
+    if scan::is_secret_like(&name)
+        || name.ends_with(".env")
+        || name.ends_with(".tfstate")
+        || name.ends_with(".tfvars")
+    {
+        return true;
+    }
+    let Some((stem, suffix)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let data = [
+        "json",
+        "yaml",
+        "yml",
+        "toml",
+        "properties",
+        "ini",
+        "txt",
+        "xml",
+        "bak",
+    ]
+    .contains(&suffix);
+    let named = [
+        "credentials",
+        "secrets",
+        "secret",
+        "service-account",
+        "service_account",
+        "serviceaccount",
+        "client_secret",
+        "id_rsa",
+        "id_ed25519",
+    ];
+    let properties = ["local", "key", "keystore", "signing"];
+    data && (named.iter().any(|n| {
+        stem == *n
+            || stem
+                .strip_prefix(n)
+                // Layouts and prose are named after what they are about: res/layout/secret_questions.xml.
+                .is_some_and(|rest| {
+                    rest.starts_with(['-', '_', '.']) && !["xml", "txt"].contains(&suffix)
+                })
+    }) || suffix == "properties" && properties.contains(&stem)
+        || scan::is_secret_like(stem))
+}
+
+/// Give the text one kind of line end and no byte order mark, so that outlines and shown lines have the same numbers.
+/// Very large files are never shown, so they are not parsed either.
+fn prepare(file: &mut SourceFile) {
+    let Some(bytes) = &mut file.bytes else {
+        return;
+    };
+    if file.size_bytes > MAX_FILE_BYTES {
+        bytes.clear();
+    } else if bytes.starts_with(BOM) || bytes.contains(&b'\r') {
+        *bytes = plain_text(bytes).into_bytes();
+    }
+}
+
+fn plain_text(bytes: &[u8]) -> String {
+    text::decode(bytes.strip_prefix(BOM).unwrap_or(bytes))
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+}
+
+/// Why the scan left out a path that exists.
+fn why_not_read(path: &str, place: &Path) -> String {
+    let skipped = &scan_policy().excluded_dirs;
+    if let Some(folder) = path
+        .split('/')
+        .find(|part| skipped.iter().any(|d| d == part))
+    {
+        return format!("in {folder}, which baic always skips");
+    }
+    if scan::is_secret_like(path) || holds_secrets(path) {
+        return "named like a secret, never read".into();
+    }
+    let name = paths::name(path);
+    if place.is_file() && scan::detect_category(name).is_none() {
+        return match paths::suffix(name) {
+            "" => "not a type baic reads".into(),
+            suffix => format!(
+                "not a type baic reads by itself; if it is text, add {suffix} to include_formats"
+            ),
+        };
+    }
+    "exists, but is ignored, binary or holds nothing baic reads".into()
 }
 
 /// Something the caller has to know about its request, in full and as a count.
@@ -512,8 +683,14 @@ fn add_files<'a, 'b>(
             continue;
         };
         let lines = body.lines().count();
+        let state = match request.redact {
+            true if shown_text(file, false).is_some_and(|raw| raw.lines().count() != lines) => {
+                "complete but for redacted lines, so line numbers differ"
+            }
+            _ => "complete",
+        };
         let head = format!(
-            "{mark} file {}, {lines} lines, complete\n",
+            "{mark} file {}, {lines} lines, {state}\n",
             clean(&file.rel_path)
         );
         let cost = estimate(&head) + estimate(&body);
@@ -568,7 +745,7 @@ impl Packed {
 /// The file's text with `\n` line ends and a final newline.
 fn shown_text(file: &SourceFile, redact: bool) -> Option<String> {
     let bytes = content(file)?;
-    let mut body = text::decode(&bytes).replace("\r\n", "\n");
+    let mut body = plain_text(&bytes);
     if redact {
         body = redact_text(&body);
     }
@@ -579,7 +756,9 @@ fn shown_text(file: &SourceFile, redact: bool) -> Option<String> {
 }
 
 fn note_marks(marks: &mut HashSet<String>, body: &str) {
-    for line in body.lines().filter(|line| line.starts_with("===")) {
+    // Other characters that some readers show as a line end count too.
+    let ends = ['\n', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
+    for line in body.split(ends).filter(|line| line.starts_with("===")) {
         let word = line.split_once(' ').map_or(line, |(word, _)| word);
         // A mark is `===` or `===` and a number.
         if word[3..].len() < 10 && word[3..].bytes().all(|b| b.is_ascii_digit()) {
@@ -691,7 +870,9 @@ fn add_paths(
     }
     let mut lines = String::new();
     for (folder, names) in folders {
-        let start = format!("{}/:", clean(folder));
+        // A folder's name must not look like a section line either.
+        let dot = if folder.starts_with("===") { "./" } else { "" };
+        let start = format!("{dot}{}/:", clean(folder));
         let mut line = start.clone();
         let mut cost = estimate(&line) + 1;
         let mut count = 0;

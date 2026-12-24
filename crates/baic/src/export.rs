@@ -484,6 +484,7 @@ pub fn select_for_export(
     let scoped = !args.paths.is_empty() && !args.select_all;
     let (pruned, leftover) = select::split_walk_exclusions(&args.exclude_paths, root);
     let options = ScanOptions {
+        skip_worktrees: false,
         skip_secret_files: !args.include_secret_files,
         force_ignored_paths: if args.force_ignored {
             select::expand_explicit_path_inputs(&args.paths, root)

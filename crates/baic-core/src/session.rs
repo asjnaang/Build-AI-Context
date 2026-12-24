@@ -72,6 +72,7 @@ impl Session {
         let (pruned, leftover) =
             select::split_walk_exclusions(std::slice::from_ref(&params.exclude_paths), &root);
         let options = ScanOptions {
+            skip_worktrees: false,
             skip_secret_files: !params.include_secret_files,
             force_ignored_paths: select::expand_explicit_path_inputs(
                 std::slice::from_ref(&params.forced_paths),
