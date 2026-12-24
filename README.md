@@ -574,4 +574,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are automated from `main`. Vers
 
 ## License
 
-MIT License - see LICENSE file for details.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Versions up to CLI 1.5.0 and IDE plugins 0.4.0 were released under
+the MIT License and stay under it.

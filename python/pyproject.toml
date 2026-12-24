@@ -11,7 +11,8 @@ version = "2.0.0a1"
 description = "Bundle a codebase into AI-ready context: the baic CLI (Rust engine)"
 readme = "../README.md"
 requires-python = ">=3.9"
-license = "MIT"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 
 [tool.maturin]
 bindings = "bin"

@@ -27,6 +27,19 @@ def inspect(archive):
                 inspect(jar)
 
 
+def check_license(read, folder):
+    """The package has the project's license and notice (vsce renames LICENSE to LICENSE.txt)."""
+    texts = {}
+    for name in ("LICENSE", "LICENSE.txt", "NOTICE"):
+        try:
+            texts[name.partition(".")[0]] = read(f"{folder}/{name}").decode()
+        except KeyError:
+            pass
+    license_text, notice = texts.get("LICENSE", ""), texts.get("NOTICE", "")
+    if "Apache License" not in license_text or "Copyright" not in notice:
+        raise ValueError("The archive lacks the Apache license or the notice")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
@@ -39,6 +52,7 @@ def main():
             identity = (manifest["publisher"], manifest["name"], manifest["version"])
             if identity != ("asjnaang", "baic", args.version) or manifest.get("author") != {"name": "Build AI Context"}:
                 raise ValueError("Unexpected VS Code identity, version or contact metadata")
+            check_license(archive.read, "extension")
         else:
             descriptors = []
             for member in archive.namelist():
@@ -46,6 +60,7 @@ def main():
                     with ZipFile(io.BytesIO(archive.read(member))) as jar:
                         if "META-INF/plugin.xml" in jar.namelist():
                             descriptors.append(ET.fromstring(jar.read("META-INF/plugin.xml")))
+                            check_license(jar.read, "META-INF")
             if len(descriptors) != 1:
                 raise ValueError("Expected one JetBrains plugin descriptor")
             descriptor = descriptors[0]
