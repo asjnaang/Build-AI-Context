@@ -84,7 +84,8 @@ impl Server {
             if let Some(status) = self.child.try_wait().unwrap() {
                 return status.code().unwrap_or(-1);
             }
-            assert!(started.elapsed() < Duration::from_secs(5), "still running");
+            // The MCP library lets a running call finish for up to 5 seconds after the client is gone.
+            assert!(started.elapsed() < Duration::from_secs(10), "still running");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -200,6 +201,19 @@ fn several_projects_need_a_choice() {
     assert_eq!(reply["result"]["isError"], true);
     let reply = server.call(2, "project_map", json!({"project": two.path()}));
     assert!(text(&reply).contains("only_two.md"));
+    assert_eq!(server.end(), 0);
+}
+
+/// The temporary folder is the caller's own spelling of it: a short name on Windows, a linked path on macOS.
+#[test]
+fn an_absolute_path_is_found_however_the_client_spells_it() {
+    let dir = project();
+    let mut server = Server::start(&[dir.path()]);
+    server.handshake();
+    let file = dir.path().join("src").join("login.py");
+    let reply = server.call(1, "get_context", json!({"paths": [file]}));
+    assert!(text(&reply).contains("def login()"), "{reply}");
+    assert!(!text(&reply).contains("class App"), "{reply}");
     assert_eq!(server.end(), 0);
 }
 

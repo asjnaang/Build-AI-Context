@@ -23,7 +23,7 @@ fn write(root: &Path, rel: &str, body: &str) {
 
 fn request(dir: &TempDir) -> ContextRequest {
     ContextRequest {
-        root: dir.path().canonicalize().unwrap(),
+        root: baic_core::paths::resolve(dir.path()), // as the server does
         max_tokens: 5_000,
         ..Default::default()
     }
@@ -224,7 +224,7 @@ fn paths_are_literal_and_misses_are_explained() {
 #[test]
 fn nothing_outside_the_project_is_read() {
     let outer = project(&[("private.md", "outside\n"), ("in/a.md", "inside\n")]);
-    let root = outer.path().join("in").canonicalize().unwrap();
+    let root = baic_core::paths::resolve(&outer.path().join("in"));
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(outer.path().join("private.md"), root.join("link.md")).unwrap();
@@ -498,7 +498,7 @@ fn files_that_cannot_be_shown_say_why() {
 #[test]
 fn nothing_is_told_about_what_a_link_leads_to() {
     let outer = project(&[("there.md", "x\n"), ("in/a.md", "y\n")]);
-    let root = outer.path().join("in").canonicalize().unwrap();
+    let root = baic_core::paths::resolve(&outer.path().join("in"));
     std::os::unix::fs::symlink(outer.path(), root.join("up")).unwrap();
     let ask = |path: &str| {
         run(&ContextRequest {
