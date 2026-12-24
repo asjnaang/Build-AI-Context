@@ -1,0 +1,64 @@
+{
+  "about": "Kotlin text and the outline it gets: one line with its kind and name (or null), and whole files with every symbol in order. The CLI, the Rust core and the Kotlin engine give the same answer.",
+  "cases": [
+    ["fun plain(x: Int) {}", "fn", "plain"],
+    ["fun View.onGlobalLayout(", "fn", "onGlobalLayout"],
+    ["inline fun <reified T : Any> Bundle.require(key: String): T", "fn", "require"],
+    ["fun <K, V : Comparable<V>> Map<K, V>.sorted(): List<K>", "fn", "sorted"],
+    ["fun <T> all(): List<T>", "fn", "all"],
+    ["fun List<String>?.orNone(): String", "fn", "orNone"],
+    ["operator fun plus(other: Money): Money", "fn", "plus"],
+    ["@Composable fun Screen(state: State) {}", "fn", "Screen"],
+    ["@Test @Config(sdk = [30]) internal suspend fun loads() {}", "fn", "loads"],
+    ["actual final infix fun with(x: Int) {}", "fn", "with"],
+    ["fun interface Listener {", "interface", "Listener"],
+    ["value class Id(val raw: String)", "class", "Id"],
+    ["annotation class Dispatcher(val name: String)", "class", "Dispatcher"],
+    ["private inner class Holder {", "class", "Holder"],
+    ["@Serializable data class Topic(val id: String)", "class", "Topic"],
+    ["@HiltViewModel internal class Model : ViewModel()", "class", "Model"],
+    ["@JvmInline value class Px(val v: Int)", "class", "Px"],
+    ["sealed interface State {", "interface", "State"],
+    ["internal data object Loading : State", "object", "Loading"],
+    ["enum class Mode { ON, OFF }", "enum", "Mode"],
+    ["companion object {", null, null],
+    ["val listener = object : Listener {", null, null],
+    ["// fun commented(x: Int)", null, null],
+    ["val fn = fun(x: Int): Int = x", null, null],
+    ["funny(call)", null, null]
+  ],
+  "files": [
+    {
+      "name": "a type without a body owns nothing",
+      "text": "annotation class Previews\n\nfun Default() {}\nclass Id(val raw: String)\nval lazyValue by lazy {\n    1\n}\nfun after() {}\n",
+      "symbols": [
+        "class Previews",
+        "fn Default",
+        "class Id",
+        "fn after"
+      ]
+    },
+    {
+      "name": "a closed nested type gives its owner back",
+      "text": "class Outer {\n    fun interface Handler {\n        fun handle(x: Int)\n    }\n    fun own() {}\n    companion object {\n        fun make() = Outer()\n    }\n}\nfun top() {}\n",
+      "symbols": [
+        "class Outer",
+        "interface Handler",
+        "method Handler.handle",
+        "method Outer.own",
+        "method Outer.make",
+        "fn top"
+      ]
+    },
+    {
+      "name": "a header over several lines",
+      "text": "class Repo(\n    private val api: Api,\n    val onError: () -> Unit = {},\n) : Base(),\n    Closeable {\n    override fun close() {}\n}\nfun top() {}\n",
+      "symbols": ["class Repo", "method Repo.close", "fn top"]
+    },
+    {
+      "name": "a brace on its own line",
+      "text": "class Old\n{\n    fun run() {}\n}\nfun top() {}\n",
+      "symbols": ["class Old", "method Old.run", "fn top"]
+    }
+  ]
+}

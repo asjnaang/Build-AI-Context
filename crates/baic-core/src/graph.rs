@@ -361,37 +361,89 @@ fn import_lines(text: &str, pattern: &Regex) -> Vec<String> {
 
 fn kotlin_symbols(text: &str) -> Vec<Symbol> {
     let class_re = cached!(
-        r"^(?:(?:public|private|internal|protected|open|data|sealed|abstract)\s+)*(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)"
+        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline|annotation|companion|expect|actual|external|fun)\s+)*(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)"
     );
+    // Type parameters and the receiver of an extension stand before the name.
     let fn_re = cached!(
-        r"^(?:(?:public|private|internal|protected|override|suspend)\s+)*fun\s+([A-Za-z_][\w]*)\s*\("
+        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix|operator|tailrec|external|expect|actual)\s+)*fun\s+(?:[^()]*[.\s>])?([A-Za-z_][\w]*)\s*\("
     );
     let mut symbols = Vec::new();
-    let mut current: Option<String> = None;
-    let mut class_depth: Option<i64> = None;
-    let mut depth: i64 = 0;
+    let mut owners = KotlinOwners::default();
     for (index, raw) in text::splitlines(text).into_iter().enumerate() {
         let lineno = index + 1;
         let line = py_strip(raw);
-        let closing = line.matches('}').count() as i64;
-        if current.is_some() && class_depth.is_some_and(|d| depth - closing < d) {
-            current = None;
-            class_depth = None;
-        }
+        owners.start_line(line);
         if let Some(m) = class_re.captures(line) {
             let kind = if m[1].contains("enum") { "enum" } else { &m[1] };
-            current = Some(m[2].to_string());
-            class_depth = Some(depth);
             symbols.push(sym(kind, &m[2], lineno));
+            owners.declare(&m[2]);
         } else if let Some(m) = fn_re.captures(line) {
-            match &current {
-                Some(class) => symbols.push(sym("method", format!("{class}.{}", &m[1]), lineno)),
+            match owners.open.last() {
+                Some((class, _)) => {
+                    symbols.push(sym("method", format!("{class}.{}", &m[1]), lineno))
+                }
                 None => symbols.push(sym("fn", &m[1], lineno)),
             }
         }
-        depth += line.matches('{').count() as i64 - closing;
+        owners.end_line(line);
     }
     symbols
+}
+
+/// The types whose bodies a line lies in. A type without a body, such as an annotation class, owns nothing.
+#[derive(Default)]
+struct KotlinOwners {
+    open: Vec<(String, i64)>,
+    depth: i64,
+    /// Declared, and its body not open yet.
+    header: Option<String>,
+    parens: i64,
+    goes_on: bool,
+}
+
+impl KotlinOwners {
+    fn start_line(&mut self, line: &str) {
+        let header_line = self.parens > 0
+            || self.goes_on
+            || ["{", ":", "(", "where "]
+                .iter()
+                .any(|s| line.starts_with(s));
+        if !line.is_empty() && !header_line {
+            self.header = None;
+        }
+    }
+
+    fn declare(&mut self, name: &str) {
+        self.header = Some(name.to_string());
+        self.parens = 0;
+    }
+
+    fn end_line(&mut self, line: &str) {
+        for c in line.chars() {
+            match c {
+                '(' => self.parens += 1,
+                ')' => self.parens -= 1,
+                '{' => {
+                    if self.parens <= 0 {
+                        self.open
+                            .extend(self.header.take().map(|name| (name, self.depth)));
+                    }
+                    self.depth += 1;
+                }
+                '}' => {
+                    self.depth -= 1;
+                    if self.open.last().is_some_and(|(_, at)| *at >= self.depth) {
+                        self.open.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.header.is_none() {
+            self.parens = 0;
+        }
+        self.goes_on = line.ends_with([',', ':']);
+    }
 }
 
 fn swift_symbols(text: &str) -> Vec<Symbol> {
@@ -989,5 +1041,40 @@ mod tests {
             Some("web/index.ts")
         );
         assert_eq!(resolve_import("web/a.ts", "react", &paths, &stems), None);
+    }
+}
+
+#[cfg(test)]
+mod kotlin_outline {
+    #[test]
+    fn shared_cases() {
+        let spec: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../ide/testdata/kotlin-outline-cases.json"
+        ))
+        .unwrap();
+        for case in spec["cases"].as_array().unwrap() {
+            let found: Vec<(String, String)> =
+                super::kotlin_symbols(&format!("{}\n", case[0].as_str().unwrap()))
+                    .into_iter()
+                    .map(|s| (s.kind.to_string(), s.name.to_string()))
+                    .collect();
+            let wanted: Vec<(String, String)> = match case[1].as_str() {
+                Some(kind) => vec![(kind.into(), case[2].as_str().unwrap().into())],
+                None => vec![],
+            };
+            assert_eq!(found, wanted, "{case}");
+        }
+        for file in spec["files"].as_array().unwrap() {
+            let found: Vec<String> = super::kotlin_symbols(file["text"].as_str().unwrap())
+                .into_iter()
+                .map(|s| format!("{} {}", s.kind, s.name))
+                .collect();
+            assert_eq!(
+                serde_json::json!(found),
+                file["symbols"],
+                "{}",
+                file["name"]
+            );
+        }
     }
 }

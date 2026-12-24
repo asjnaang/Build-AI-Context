@@ -1,7 +1,9 @@
 """Tests for code-graph generation (catalog + imports)."""
 
+import json
 from pathlib import Path
 
+from build_ai_context import graph
 from build_ai_context.graph import generate_graph
 from build_ai_context.models import SourceFile
 
@@ -342,3 +344,13 @@ class TestGraphCliFormat:
         args = build_parser().parse_args(["--graph", "--format", "json", str(tmp_path)])
         assert run_quick_artifacts(args) == 0
         assert not (tmp_path / ".gitignore").exists()
+
+
+def test_kotlin_outline_cases():
+    spec = json.loads((Path(__file__).parents[1] / "ide/testdata/kotlin-outline-cases.json").read_text())
+    for line, kind, name in spec["cases"]:
+        found = [(s.kind, s.name) for s in graph._heuristic_kotlin_symbols(line + "\n")]
+        assert found == ([(kind, name)] if kind else []), line
+    for file in spec["files"]:
+        found = [f"{s.kind} {s.name}" for s in graph._heuristic_kotlin_symbols(file["text"])]
+        assert found == file["symbols"], file["name"]
