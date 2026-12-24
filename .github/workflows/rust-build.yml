@@ -15,6 +15,7 @@ on:
       - "ide/scripts/engine_layout.py"
       - "ide/scripts/check-package.py"
       - "ide/intellij/plugin/build.gradle.kts"
+  workflow_call: # ide-hosts.yml publishes the VS Code packages this run builds and tests
   workflow_dispatch:
 
 permissions:
@@ -22,7 +23,7 @@ permissions:
 
 concurrency:
   group: rust-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -147,6 +148,11 @@ jobs:
             python3 ../scripts/engine_layout.py stage ../../artifacts bin "$key"
             npx vsce package --target "$(python3 ../scripts/engine_layout.py vscode-target "$key")" -o "../../packages/baic-$key.vsix"
             python3 ../scripts/check-package.py "../../packages/baic-$key.vsix" "$version"
+            # VS Code asks for its own package on Alpine; the static Linux engine runs there too.
+            case "$key" in linux-*)
+              npx vsce package --target "alpine-${key#linux-}" -o "../../packages/baic-alpine-${key#linux-}.vsix"
+              python3 ../scripts/check-package.py "../../packages/baic-alpine-${key#linux-}.vsix" "$version" ;;
+            esac
           done
       - name: JetBrains zip with every binary
         working-directory: ide/intellij
