@@ -175,7 +175,7 @@ jobs:
   vscode-packages:
     needs: decide
     if: needs.decide.outputs.vscode == 'true'
-    uses: ./.github/workflows/rust-build.yml
+    uses: $/.github/workflows/rust-build.yml
 
   publish-vscode:
     needs: [decide, policy-and-engine, intellij-engine, vscode-packages]
