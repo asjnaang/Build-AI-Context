@@ -4,8 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-pub const MAX_OUTPUT_BYTES: usize = 19_700_000;
-pub const MIN_PART_BYTES: usize = 19_500_000;
+pub const MAX_OUTPUT_BYTES: usize = 19_900_000;
+pub const MIN_PART_BYTES: usize = 19_700_000;
+/// `--no-split`: no size limit, so every output stays whole.
+pub const NO_LIMIT: usize = usize::MAX;
 const PART_DIGITS: usize = 999_999;
 
 /// A heading and its blocks; each block is one or more lines.

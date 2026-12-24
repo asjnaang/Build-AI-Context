@@ -213,9 +213,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             BaicSettings.getInstance().state.forceIgnoredPaths = ignoredPathsField.text.orEmpty()
             ignoredRescanTimer.restart()
         }
-        val splitBox = JCheckBox("Split gzip payloads").apply {
-            isSelected = settings.split
-            addActionListener { BaicSettings.getInstance().state.split = isSelected }
+        val singleFileBox = JCheckBox("Single file (no split)").apply {
+            isSelected = settings.singleFile
+            addActionListener { BaicSettings.getInstance().state.singleFile = isSelected }
         }
         val excludeField = JBTextField(settings.excludePaths).apply {
             emptyText.text = "history/,docs/,tests/"
@@ -256,7 +256,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             row { cell(forceBundleBox) }
             row { cell(forceIgnoredBox) }
             row("Ignored paths to add") { cell(ignoredPathsField).align(AlignX.FILL) }
-            row { cell(splitBox) }
+            row { cell(singleFileBox) }
             row("Exclude paths") { cell(excludeField).align(AlignX.FILL) }
             row("Exclude formats") { cell(excludeFormatsField).align(AlignX.FILL) }
             row("Extra formats") { cell(formatsField).align(AlignX.FILL) }

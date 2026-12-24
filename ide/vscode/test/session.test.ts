@@ -9,7 +9,7 @@ import { files, openSession, scanDefaults, startEngine, tempWorkspace, workspace
 const smallPy = path.join(workspaces, "small-py");
 const lines = (count: number) => "x\n".repeat(count);
 const exportDefaults = {
-  outputDir: "", transport: "tar-gz", split: false, redact: false, forceBundle: false, binaryPolicy: "include", task: "",
+  outputDir: "", transport: "tar-gz", noSplit: false, redact: false, forceBundle: false, binaryPolicy: "include", task: "",
   projectOverview: false, graph: "", includeSecretFiles: false, updateGitignore: false,
 };
 

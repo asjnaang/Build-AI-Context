@@ -11,6 +11,8 @@ import com.buildaicontext.engine.exportCatalog
 import com.buildaicontext.engine.forcedScanPaths
 import com.buildaicontext.engine.restoreExport
 import com.buildaicontext.engine.scan
+import com.buildaicontext.engine.ArtifactResult
+import com.buildaicontext.engine.MAX_OUTPUT_BYTES
 import com.buildaicontext.engine.writeStandaloneFiletree
 import com.buildaicontext.engine.writeStandaloneGraph
 import com.intellij.ide.actions.RevealFileAction
@@ -189,7 +191,7 @@ class BaicController(private val project: Project) {
                             transport = settings.transport.ifBlank { "tar-gz" },
                             binaryPolicy = settings.binaryPolicy.ifBlank { "include" },
                             forceBundle = settings.forceBundle,
-                            split = settings.split,
+                            noSplit = settings.singleFile,
                             task = settings.task.trim().ifEmpty { null },
                             isCanceled = { indicator.isCanceled },
                         ),
@@ -237,8 +239,7 @@ class BaicController(private val project: Project) {
             return
         }
         val settings = BaicSettings.getInstance().state
-        val path = writeStandaloneFiletree(catalog, settings.updateGitignore)
-        notifyPath("Filetree written", path)
+        notifyArtifact("Filetree written") { writeStandaloneFiletree(catalog, settings.updateGitignore, sizeLimit(settings)) }
     }
 
     fun generateGraph() {
@@ -248,8 +249,22 @@ class BaicController(private val project: Project) {
         }
         val settings = BaicSettings.getInstance().state
         val format = if (settings.writeGraph == "json") "json" else "txt"
-        val path = writeStandaloneGraph(catalog, format, settings.updateGitignore)
-        notifyPath("Code graph written", path)
+        notifyArtifact("Code graph written") {
+            writeStandaloneGraph(catalog, format, settings.updateGitignore, sizeLimit(settings))
+        }
+    }
+
+    private fun sizeLimit(settings: BaicSettings.State): Int? = if (settings.singleFile) null else MAX_OUTPUT_BYTES
+
+    private fun notifyArtifact(label: String, write: () -> ArtifactResult) {
+        val result = try {
+            write()
+        } catch (err: Exception) {
+            Messages.showErrorDialog(project, err.message ?: err.toString(), "Build AI Context")
+            return
+        }
+        val parts = if (result.paths.size > 1) " in ${result.paths.size} parts, with a prompt that explains them" else ""
+        notifyPath((listOf("$label$parts") + result.oversized).joinToString(". "), result.paths.first())
     }
 
     fun restoreFromDisk() {

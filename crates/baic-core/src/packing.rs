@@ -1,4 +1,4 @@
-//! `--split` payload packing: the bin packing in `writing.py` that groups compressed tar members into
+//! Payload packing for exports in parts: the bin packing in `writing.py` that groups compressed tar members into
 //! as few payloads as fit the 19,900,000-byte cap, then evens them out.
 
 /// One compressed member: its path and size in bytes.

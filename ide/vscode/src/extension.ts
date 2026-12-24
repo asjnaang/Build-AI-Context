@@ -1,10 +1,10 @@
 import { findLegacyExtension, legacyConflictMessage } from "./legacy";
 import { relative } from "node:path";
 import * as vscode from "vscode";
-import type { ExportResult } from "../../protocol/generated/protocol.ts";
+import type { ArtifactResult, ExportResult } from "../../protocol/generated/protocol.ts";
 import { Engine, EngineError, REQUEST_CANCELED } from "./engine.ts";
 import { installEngine } from "./engineBinary.ts";
-import { emptyFilters, restoreExport, WorkspaceSession, type Filters, type ScanOptions } from "./session.ts";
+import { emptyFilters, restoreExport, WorkspaceSession, type ArtifactOptions, type Filters, type ScanOptions } from "./session.ts";
 import { denyUntrustedWrite } from "./trust.ts";
 import { BaicPanelView, type PanelMessage } from "./panel.ts";
 import { panelSnapshot } from "./panelModel.ts";
@@ -47,7 +47,7 @@ export function activate(context: vscode.ExtensionContext): void {
     forceBundle: cfg().get<boolean>("forceBundle") ?? false,
     forceIgnored: cfg().get<boolean>("forceIgnored") ?? false,
     forceIgnoredPaths: cfg().get<string>("forceIgnoredPaths") ?? "",
-    split: cfg().get<boolean>("split") ?? false,
+    singleFile: cfg().get<boolean>("singleFile") ?? false,
     excludePaths: cfg().get<string>("excludePaths") ?? "",
     excludeFormats: cfg().get<string>("excludeFormats") ?? "",
     forceIncludeFormats: cfg().get<string>("forceIncludeFormats") ?? "",
@@ -183,7 +183,7 @@ export function activate(context: vscode.ExtensionContext): void {
           {
             outputDir: cfg().get<string>("outputDir") ?? "",
             transport,
-            split: cfg().get<boolean>("split") ?? false,
+            noSplit: cfg().get<boolean>("singleFile") ?? false,
             redact: cfg().get<boolean>("redact") ?? false,
             forceBundle: cfg().get<boolean>("forceBundle") ?? false,
             binaryPolicy: cfg().get<string>("binaryPolicy") ?? "include",
@@ -202,7 +202,8 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const announceExport = async (result: ExportResult) => {
-    const parts = result.autoSplitParts > 1 ? `, in ${result.autoSplitParts} parts because it is over 19.7 MB` : "";
+    const parts = result.autoSplitParts > 1 ? `, in ${result.autoSplitParts} parts because it is over 19.9 MB` : "";
+    if (result.oversized.length) void vscode.window.showWarningMessage(result.oversized.join(" "));
     const pick = await vscode.window.showInformationMessage(
       `Exported ${result.filesExported} files to ${result.outputDir}${parts}`,
       "Open folder",
@@ -336,16 +337,24 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const writeArtifact = async (
     label: string,
-    write: (target: WorkspaceSession, updateGitignore: boolean) => Promise<{ paths: string[] }>,
+    write: (target: WorkspaceSession, options: ArtifactOptions) => Promise<ArtifactResult>,
   ) => {
     if (!requireTrusted()) return;
     const target = session();
     if (target && !target.counts) await scanCmd();
     if (!target?.counts) return;
     try {
-      const { paths } = await write(target, cfg().get<boolean>("updateGitignore") ?? true);
-      const parts = paths.length > 1 ? ` in ${paths.length} parts` : "";
-      vscode.window.showInformationMessage(`${label} written${parts}: ${paths[0]}`);
+      const { paths, promptPath, oversized } = await write(target, {
+        noSplit: cfg().get<boolean>("singleFile") ?? false,
+        updateGitignore: cfg().get<boolean>("updateGitignore") ?? true,
+      });
+      if (oversized.length) void vscode.window.showWarningMessage(oversized.join(" "));
+      const parts = paths.length > 1 ? ` in ${paths.length} parts, with a prompt that explains them` : "";
+      const actions = promptPath ? ["Open folder", "Open prompt"] : ["Open folder"];
+      void vscode.window.showInformationMessage(`${label} written${parts}: ${paths[0]}`, ...actions).then(async (pick) => {
+        if (pick === "Open folder") await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(paths[0]));
+        if (pick === "Open prompt") await vscode.window.showTextDocument(vscode.Uri.file(promptPath));
+      });
     } catch (error) {
       report(error);
     }
@@ -424,7 +433,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await toggleSetting("forceIgnored");
       await scanCmd(true);
     }),
-    vscode.commands.registerCommand("baic.toggleSplit", () => toggleSetting("split")),
+    vscode.commands.registerCommand("baic.toggleSingleFile", () => toggleSetting("singleFile")),
     vscode.commands.registerCommand("baic.setExcludePaths", async () => {
       const value = await vscode.window.showInputBox({
         prompt: "Exclude paths (comma-separated, like history/,docs/,tests/)",
@@ -477,10 +486,10 @@ export function activate(context: vscode.ExtensionContext): void {
       then(session()?.addPath(relative(root, uri.fsPath).split("\\").join("/")));
     }),
     vscode.commands.registerCommand("baic.generateFiletree", () =>
-      writeArtifact("Filetree", (target, gitignore) => target.writeTree(gitignore))),
+      writeArtifact("Filetree", (target, options) => target.writeTree(options))),
     vscode.commands.registerCommand("baic.generateGraph", () => {
       const format = cfg().get<string>("writeGraph") === "json" ? "json" : "txt";
-      return writeArtifact("Code graph", (target, gitignore) => target.writeGraph(format, gitignore));
+      return writeArtifact("Code graph", (target, options) => target.writeGraph(format, options));
     }),
     vscode.commands.registerCommand("baic.openLastExport", async () => {
       if (!current?.lastExport) return;

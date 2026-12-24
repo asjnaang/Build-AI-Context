@@ -57,7 +57,8 @@ pub fn is_timestamp(text: &str) -> bool {
 #[derive(Debug, Clone)]
 pub struct ExportOptions {
     pub transport: String,
-    pub split: bool,
+    /// Write one file whatever its size; by default an output over `MAX_OUTPUT_BYTES` becomes parts.
+    pub no_split: bool,
     pub redact: bool,
     pub max_file_lines: i64,
     pub force_bundle: bool,
@@ -102,8 +103,10 @@ pub struct ExportOutcome {
     pub files_exported: usize,
     pub warnings: Vec<Value>,
     pub skipped_during: Vec<Value>,
-    /// Set when a single tar-gz payload went over the 19.7 MB cap and was split (CLI 1.4.0).
+    /// Set when a single tar-gz payload went over `MAX_OUTPUT_BYTES` and was split.
     pub auto_split_parts: Option<usize>,
+    /// A sentence for each file over the size limit.
+    pub oversized: Vec<String>,
 }
 
 /// Write an export of `selected_files` (already filtered and excluded) as `run_exporter` does from the
@@ -137,15 +140,27 @@ pub fn write_export(
     })
 }
 
+fn size_limit(no_split: bool) -> usize {
+    if no_split {
+        sizecap::NO_LIMIT
+    } else {
+        sizecap::MAX_OUTPUT_BYTES
+    }
+}
+
 /// Write the file tree of `files` into `dir`, in parts when it is over the output cap.
 pub fn write_tree(
     files: &[SourceFile],
     root: &Path,
     dir: &Path,
     timestamp: &str,
+    no_split: bool,
 ) -> std::io::Result<Vec<PathBuf>> {
     let name = format!("{}_file_tree_{timestamp}.txt", filetree::folder_name(root));
-    sizecap::write_parts(&dir.join(name), &filetree::generate_parts(files, root))
+    sizecap::write_parts(
+        &dir.join(name),
+        &filetree::generate_parts(files, root, size_limit(no_split)),
+    )
 }
 
 /// Write the code graph of `files` into `dir`, in parts when it is over the output cap.
@@ -155,13 +170,14 @@ pub fn write_graph(
     dir: &Path,
     json_format: bool,
     timestamp: &str,
+    no_split: bool,
 ) -> std::io::Result<Vec<PathBuf>> {
     let ext = if json_format { "json" } else { "txt" };
     let name = format!(
         "{}_code_graph_{timestamp}.{ext}",
         filetree::folder_name(root)
     );
-    let parts = crate::graph::generate_parts(files, root, json_format);
+    let parts = crate::graph::generate_parts(files, root, json_format, size_limit(no_split));
     sizecap::write_parts(&dir.join(name), &parts)
 }
 
@@ -198,6 +214,9 @@ fn write_export_into(
     let to_values = |items: Vec<Map<String, Value>>| -> Vec<Value> {
         items.into_iter().map(Value::Object).collect()
     };
+    let max_bytes = (!opts.no_split).then_some(sizecap::MAX_OUTPUT_BYTES);
+    let text_limit = max_bytes.filter(|_| opts.transport == "text");
+    let (filetree_content, filetree_parts) = filetree::for_text(all_files, &root, text_limit);
     let (bundles, warnings, skipped_during) = if opts.transport == "tar-gz" {
         let warnings: Vec<Value> = transport_files
             .iter()
@@ -215,6 +234,7 @@ fn write_export_into(
             chunking::BUNDLE_MAX_LINES,
             opts.redact,
             effective,
+            max_bytes,
         );
         reporter.complete(&format!(
             "{} chunks from {}",
@@ -238,29 +258,34 @@ fn write_export_into(
                     chunking::BUNDLE_MAX_LINES,
                     opts.redact,
                     0,
+                    max_bytes,
                 );
                 reporter.complete(&format!(
                     "{} chunks",
                     thousands(forced_chunks.len() as u128)
                 ));
                 chunks.extend(forced_chunks);
-                warnings.extend(to_values(
-                    forced_items
-                        .into_iter()
-                        .filter(|i| i.get("reason") == Some(&json!("large_file_warning")))
-                        .collect(),
-                ));
+                let (forced_warn, forced_skipped): (Vec<_>, Vec<_>) = forced_items
+                    .into_iter()
+                    .partition(|i| i.get("reason") == Some(&json!("large_file_warning")));
+                warnings.extend(to_values(forced_warn));
                 other.retain(|i| {
                     !i.get("path")
                         .and_then(Value::as_str)
                         .is_some_and(|p| forced_paths.iter().any(|f| f == p))
                 });
+                other.extend(to_values(forced_skipped));
             }
         }
         let chunk_count = chunks.len();
         reporter.begin("Packing file chunks");
-        let (bundles, pack_skipped) =
-            chunking::pack_chunks(chunks, chunking::BUNDLE_MAX_LINES, opts.redact);
+        let (bundles, pack_skipped) = chunking::pack_chunks(
+            chunks,
+            chunking::BUNDLE_MAX_LINES,
+            opts.redact,
+            max_bytes,
+            filetree::embedded_bytes(&filetree_content),
+        );
         reporter.complete(&format!(
             "{} bundles from {} chunks",
             thousands(bundles.len() as u128),
@@ -314,7 +339,6 @@ fn write_export_into(
         Err(e) => return Err(e.to_string()),
     }
     reporter.begin("Writing filetree");
-    let filetree_content = filetree::generate_parts_unsplit(all_files, &root);
     reporter.complete(&count(all_files.len(), "path", "paths"));
     let filetree_name = format!("{folder}_file_tree_{timestamp}.txt");
     if opts.update_gitignore {
@@ -334,6 +358,7 @@ fn write_export_into(
         warnings: &warnings,
         filetree_name: &filetree_name,
         filetree_content: &filetree_content,
+        filetree_parts: &filetree_parts,
         timestamp: &timestamp,
         task: task.as_deref(),
         transport: &opts.transport,
@@ -343,7 +368,7 @@ fn write_export_into(
     };
     reporter.begin("Writing export");
     let (manifest_path, auto_parts) = if opts.transport == "tar-gz" {
-        writer::write_targz_export_inner(&ctx, opts.split)?
+        writer::write_targz_export(&ctx, opts.no_split)?
     } else {
         (
             writer::write_text_export(&ctx, &bundles, opts.redact).map_err(|e| e.to_string())?,
@@ -362,7 +387,7 @@ fn write_export_into(
     });
     if let Some(parts) = auto_parts {
         reporter.info(&format!(
-            "The payload was over {} bytes, so it was written as {parts} {}, as with --split.",
+            "The payload was over {} bytes, so it was written as {parts} {}. Use --no-split for a single file.",
             thousands(crate::sizecap::MAX_OUTPUT_BYTES as u128),
             plural(parts, "part", "parts")
         ));
@@ -396,6 +421,16 @@ fn write_export_into(
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|m| m.get("payload_count").and_then(Value::as_u64))
         .unwrap_or(bundles.len() as u64);
+    let mut written: Vec<PathBuf> = std::fs::read_dir(&output_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().contains(&timestamp))
+        })
+        .collect();
+    written.sort();
+    let oversized = writer::oversized_messages(&written, opts.no_split);
     Ok(ExportOutcome {
         timestamp,
         prompt_path: output_dir.join(writer::PROMPT_OUTPUT_NAME),
@@ -407,5 +442,6 @@ fn write_export_into(
         warnings,
         skipped_during,
         auto_split_parts: auto_parts,
+        oversized,
     })
 }

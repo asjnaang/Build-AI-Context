@@ -65,6 +65,7 @@ only-include = [
     "ide/policy/policy.json",
     "prompts/baic_prompt_text.md",
     "prompts/baic_prompt_gzip.md",
+    "prompts/baic_prompt_parts.md",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -74,6 +75,7 @@ packages = ["src/build_ai_context"]
 "ide/policy/policy.json" = "build_ai_context/policy.json"
 "prompts/baic_prompt_text.md" = "build_ai_context/baic_prompt_text.md"
 "prompts/baic_prompt_gzip.md" = "build_ai_context/baic_prompt_gzip.md"
+"prompts/baic_prompt_parts.md" = "build_ai_context/baic_prompt_parts.md"
 
 [tool.ruff]
 target-version = "py39"

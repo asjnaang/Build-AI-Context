@@ -9,11 +9,14 @@ parts: each repeats the header, adds ``part: i/N`` (text) or ``"part": {"index",
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-MAX_OUTPUT_BYTES = 19_700_000
-MIN_PART_BYTES = 19_500_000
+MAX_OUTPUT_BYTES = 19_900_000
+MIN_PART_BYTES = 19_700_000
+# --no-split: no size limit, so every output stays whole.
+NO_LIMIT = sys.maxsize
 _PART_DIGITS = 999_999
 
 TextSections = Sequence[Tuple[str, Sequence[str]]]

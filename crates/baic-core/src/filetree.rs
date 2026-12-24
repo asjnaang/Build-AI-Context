@@ -57,9 +57,42 @@ pub fn generate_parts_unsplit(files: &[SourceFile], root: &Path) -> String {
 }
 
 /// The filetree as one string, or as parts that each fit the size cap.
-pub fn generate_parts(files: &[SourceFile], root: &Path) -> Vec<String> {
+pub fn generate_parts(files: &[SourceFile], root: &Path, max_bytes: usize) -> Vec<String> {
     let (header, sections) = layout(files, root);
-    sizecap::split_text(&header, &sections, None, None)
+    sizecap::split_text(&header, &sections, Some(max_bytes), None)
+}
+
+/// The filetree as the first text bundle embeds it.
+pub fn block(content: &str) -> String {
+    let rule = "=".repeat(60);
+    format!(
+        "{rule}\n===== FILETREE: Project Structure =====\n{rule}\n{content}\n{rule}\n===== END FILETREE =====\n{rule}\n"
+    )
+}
+
+/// Bytes the filetree takes in the first text bundle.
+pub fn embedded_bytes(content: &str) -> usize {
+    if content.is_empty() {
+        0
+    } else {
+        block(content).len()
+    }
+}
+
+/// `filetree_for_text`: the filetree to embed in the first text bundle, or the parts to write beside the
+/// bundles. Only a filetree too large for one bundle is written as separate parts; one of the two is empty.
+pub fn for_text(
+    files: &[SourceFile],
+    root: &Path,
+    max_bytes: Option<usize>,
+) -> (String, Vec<String>) {
+    let content = generate_parts_unsplit(files, root);
+    match max_bytes {
+        Some(limit) if embedded_bytes(&content) > limit => {
+            (String::new(), generate_parts(files, root, limit))
+        }
+        _ => (content, Vec::new()),
+    }
 }
 
 fn is_link(path: &Path) -> bool {

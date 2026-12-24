@@ -454,7 +454,11 @@ private fun formatSymbolLine(symbol: Symbol): String {
     else "${symbol.kind}: ${symbol.name},"
 }
 
-fun generateGraph(files: List<SourceFile>, root: String, outputFormat: String = "txt"): String {
+fun generateGraph(files: List<SourceFile>, root: String, outputFormat: String = "txt"): String =
+    generateGraphParts(files, root, outputFormat, null).single()
+
+/** The graph whole, or as parts that each fit [maxBytes]. */
+internal fun generateGraphParts(files: List<SourceFile>, root: String, outputFormat: String, maxBytes: Int?): List<String> {
     val fmt = (outputFormat.ifBlank { "txt" }).trim().lowercase()
     if (fmt != "txt" && fmt != "json") throw IllegalArgumentException("output_format must be 'txt' or 'json'")
     val graphable = files.filter { suffixOf(Path.of(it.relPath).fileName.toString()) in GRAPHABLE }
@@ -491,15 +495,16 @@ fun generateGraph(files: List<SourceFile>, root: String, outputFormat: String = 
 
     val rootName = Path.of(root).fileName.toString()
     if (fmt == "json") {
-        val payload = linkedMapOf<String, Any?>(
+        val header = linkedMapOf<String, Any?>(
             "root" to rootName,
             "file_count" to files.size,
             "parsed" to parsed,
             "skipped" to skipped,
             "engine" to formatEngines(engines),
             "languages" to langCounts.keys.sortedWith { a, b -> a.compareTo(b) }.associateWith { langCounts[it] },
-            "catalog" to catalogItems.map { item ->
-                linkedMapOf(
+        )
+        val catalog = catalogItems.map { item ->
+                linkedMapOf<String, Any?>(
                     "path" to item.path,
                     "rank" to Math.round((ranks[item.path] ?: 0.0) * 1e6) / 1e6,
                     "symbols" to item.symbols.map { symbol ->
@@ -508,28 +513,23 @@ fun generateGraph(files: List<SourceFile>, root: String, outputFormat: String = 
                         row
                     },
                 )
-            },
-            "imports" to importRows.map { (src, dest) -> linkedMapOf("from" to src, "to" to dest) },
-        )
-        return Json.stringify(payload) + "\n"
+            }
+        val imports = importRows.map { (src, dest) -> linkedMapOf<String, Any?>("from" to src, "to" to dest) }
+        return splitJson(header, listOf("catalog" to catalog, "imports" to imports), maxBytes)
     }
 
-    val lines = ArrayList<String>()
-    lines.add("root: $rootName")
-    lines.add("file_count: ${files.size}")
-    lines.add("parsed: $parsed")
-    lines.add("skipped: $skipped")
-    lines.add("engine: ${formatEngines(engines)}")
-    lines.add("languages: ${formatLanguages(langCounts)}")
-    lines.add("")
-    lines.add("catalog:")
-    for (item in catalogItems) {
-        lines.add("${item.path}:")
-        lines.add("  rank: ${String.format(Locale.US, "%.4f", ranks[item.path] ?: 0.0)},")
-        for (symbol in item.symbols) lines.add("  ${formatSymbolLine(symbol)}")
+    val header = listOf(
+        "root: $rootName",
+        "file_count: ${files.size}",
+        "parsed: $parsed",
+        "skipped: $skipped",
+        "engine: ${formatEngines(engines)}",
+        "languages: ${formatLanguages(langCounts)}",
+    )
+    val catalog = catalogItems.map { item ->
+        val rank = String.format(Locale.US, "%.4f", ranks[item.path] ?: 0.0)
+        (listOf("${item.path}:", "  rank: $rank,") + item.symbols.map { "  ${formatSymbolLine(it)}" }).joinToString("\n")
     }
-    lines.add("")
-    lines.add("imports:")
-    for ((src, dest) in importRows.map { it.first to it.second }) lines.add("$src --> $dest,")
-    return lines.joinToString("\n")
+    val imports = importRows.map { (src, dest) -> "$src --> $dest," }
+    return splitText(header, listOf(TextSection("catalog:", catalog), TextSection("imports:", imports)), maxBytes)
 }

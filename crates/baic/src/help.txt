@@ -2,7 +2,8 @@ usage: build-ai-context [-h] [--restore [EXPORT_PATH]] [--restore-output DIR]
                         [--restore-force] [--max-file-lines N]
                         [--force-ignored]
                         [--force-include-formats EXT [EXT ...]]
-                        [--force-bundle] [--transport {tar-gz,text}] [--split]
+                        [--force-bundle] [--transport {tar-gz,text}]
+                        [--no-split]
                         [--binary-policy {include,skip,compressed-only}]
                         [--output-dir OUTPUT_DIR] [--non-interactive] [--all]
                         [--categories [CATEGORIES ...]] [--paths [PATHS ...]]
@@ -56,16 +57,11 @@ options:
                         readable framed bundles; tar-gz creates one Base64
                         text payload containing a deterministic tar.gz
                         archive.
-  --split               Split tar-gz transport into deterministic Base64
-                        payload parts, each no larger than 19.9 MB. Files are
-                        encoded as independently compressed TAR members,
-                        packed by exact compressed size, and reconstructed as
-                        one standard concatenated gzip stream per payload.
-                        Without --split, tar-gz writes one payload unless it
-                        would pass 19.7 MB; then it is split the same way
-                        automatically. --tree and --graph outputs over 19.7 MB
-                        are always written as parts of 19.5-19.7 MB, with or
-                        without --split.
+  --no-split            Write each output as a single file, whatever its size.
+                        Without it, no generated file is over 19.9 MB: a
+                        larger tar-gz payload, filetree or code graph is
+                        written as numbered parts, and text bundles are closed
+                        before the limit.
   --binary-policy {include,skip,compressed-only}
                         Binary-source policy (default: include). include
                         Base64-wraps binary formats in text transport; skip

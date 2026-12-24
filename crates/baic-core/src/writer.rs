@@ -101,6 +101,8 @@ pub struct ExportContext<'a> {
     pub warnings: &'a [Value],
     pub filetree_name: &'a str,
     pub filetree_content: &'a str,
+    /// A filetree too large for a text bundle, written beside the bundles instead of in one.
+    pub filetree_parts: &'a [String],
     pub timestamp: &'a str,
     pub task: Option<&'a str>,
     pub transport: &'a str,
@@ -177,6 +179,65 @@ pub fn base_manifest(ctx: &ExportContext, bundle_count: usize) -> Map<String, Va
     m
 }
 
+/// `write_parts_prompt`: explain a filetree or code graph written as parts. Nothing is written when none of
+/// `groups` (a label and its files) was split.
+pub fn write_parts_prompt(
+    groups: &[(&str, Vec<PathBuf>)],
+    output_dir: &Path,
+    folder: &str,
+    timestamp: &str,
+    task: Option<&str>,
+) -> std::io::Result<Option<PathBuf>> {
+    if groups.iter().all(|(_, paths)| paths.len() < 2) {
+        return Ok(None);
+    }
+    let listing: Vec<String> = groups
+        .iter()
+        .map(|(label, paths)| {
+            let mut text = format!(
+                "### {label} ({} {})\n",
+                paths.len(),
+                if paths.len() == 1 { "file" } else { "files" }
+            );
+            for (index, path) in paths.iter().enumerate() {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                text.push_str(&format!("\n{}. `{name}`", index + 1));
+            }
+            text
+        })
+        .collect();
+    let mut content = crate::prompts::PARTS_PROMPT.replacen("[FILES]", &listing.join("\n\n"), 1);
+    if let Some(task) = task {
+        content = content.replacen(TASK_PLACEHOLDER, task, 1);
+    }
+    let target = output_dir.join(format!("{folder}_parts_prompt_{timestamp}.md"));
+    write_atomic(&target, content)?;
+    Ok(Some(target))
+}
+
+/// `_warn_oversized`: a sentence for each written file over the size limit (`--no-split` output, or a very
+/// large manifest).
+pub fn oversized_messages(paths: &[PathBuf], no_split: bool) -> Vec<String> {
+    let hint = if no_split {
+        " Leave out --no-split to get parts."
+    } else {
+        ""
+    };
+    paths
+        .iter()
+        .filter_map(|path| {
+            let size = std::fs::metadata(path).ok()?.len();
+            let name = path.file_name()?.to_string_lossy();
+            (size > crate::sizecap::MAX_OUTPUT_BYTES as u64).then(|| {
+                format!(
+                    "{name} is {} bytes, over the 19.9 MB that many chats accept.{hint}",
+                    crate::pipeline::thousands(size as u128)
+                )
+            })
+        })
+        .collect()
+}
+
 /// Text transport: bundles (the filetree first in bundle 1), the prompt and the manifest.
 pub fn write_text_export(
     ctx: &ExportContext,
@@ -196,7 +257,17 @@ pub fn write_text_export(
         .map(|f| (f.rel_path.as_str(), f))
         .collect();
     let mut bundle_records = Vec::new();
-    let rule = "=".repeat(60);
+    if !ctx.filetree_parts.is_empty() {
+        let paths = crate::sizecap::write_parts(
+            &ctx.output_dir.join(ctx.filetree_name),
+            ctx.filetree_parts,
+        )?;
+        let names: Vec<String> = paths
+            .iter()
+            .map(|p| crate::paths::name(&p.to_string_lossy()).to_string())
+            .collect();
+        manifest.insert("filetree_files".into(), json!(names));
+    }
     for (index, bundle) in bundles.iter().enumerate() {
         ctx.cancel.check().map_err(std::io::Error::other)?;
         let index = index + 1;
@@ -205,10 +276,7 @@ pub fn write_text_export(
         let mut next_line = 1;
         let mut files = Vec::new();
         if index == 1 && !ctx.filetree_content.is_empty() {
-            let block = format!(
-                "{rule}\n===== FILETREE: Project Structure =====\n{rule}\n{}\n{rule}\n===== END FILETREE =====\n{rule}\n",
-                ctx.filetree_content
-            );
+            let block = crate::filetree::block(ctx.filetree_content);
             let count = text::splitlines(&block).len();
             text_out.push_str(&block);
             let mut entry = Map::new();
@@ -447,7 +515,6 @@ pub fn write_project_overview(
     Ok(path)
 }
 
-pub const SPLIT_PAYLOAD_MAX_BYTES: usize = 19_900_000;
 const GZIP_LEVEL: u32 = 1;
 const SPLIT_GZIP_LEVEL: u32 = 4;
 
@@ -460,16 +527,11 @@ struct Physical {
     sha256: String,
 }
 
-/// tar-gz transport: payload text files (one, or several with `--split`), the prompt and the manifest.
-pub fn write_targz_export(ctx: &ExportContext, split: bool) -> Result<PathBuf, String> {
-    write_targz_export_inner(ctx, split).map(|(path, _)| path)
-}
-
-/// Like [`write_targz_export`], also saying how many parts an automatic split wrote: without `--split`, a
-/// payload that would pass `MAX_OUTPUT_BYTES` is written as `--split` parts instead (CLI 1.4.0).
-pub fn write_targz_export_inner(
+/// tar-gz transport: one payload text file, or parts when it would pass `MAX_OUTPUT_BYTES` (unless
+/// `no_split`), the prompt and the manifest. Also returns how many parts a split wrote.
+pub fn write_targz_export(
     ctx: &ExportContext,
-    mut split: bool,
+    no_split: bool,
 ) -> Result<(PathBuf, Option<usize>), String> {
     use crate::targz;
     let io = |e: std::io::Error| e.to_string();
@@ -496,9 +558,9 @@ pub fn write_targz_export_inner(
             }
         }
     };
-    let mut auto_split = false;
+    let mut split = false;
     let mut single_archive: Option<Vec<u8>> = None;
-    if !split {
+    {
         let mut members = Vec::new();
         for f in &logical {
             members.push((f.rel_path.clone(), f.mode, bytes_of(f)?));
@@ -509,9 +571,10 @@ pub fn write_targz_export_inner(
             .collect();
         let archive = targz::gzip(&targz::archive_tar(&borrowed), GZIP_LEVEL);
         let name = format!("{folder}_context_{}.tar.gz", ctx.timestamp);
-        if targz::payload_bytes(&name, &archive).0.len() > crate::sizecap::MAX_OUTPUT_BYTES {
+        if !no_split
+            && targz::payload_bytes(&name, &archive).0.len() > crate::sizecap::MAX_OUTPUT_BYTES
+        {
             split = true;
-            auto_split = true;
         } else {
             single_archive = Some(archive);
         }
@@ -519,7 +582,7 @@ pub fn write_targz_export_inner(
     let mut physical: Vec<Physical> = Vec::new();
     let mut reassembly: Vec<Value> = Vec::new();
     let mut owner: std::collections::HashMap<String, String> = Default::default();
-    let cap = SPLIT_PAYLOAD_MAX_BYTES;
+    let cap = crate::sizecap::MAX_OUTPUT_BYTES;
     for f in &logical {
         let data = bytes_of(f)?;
         let max_member = if split {
@@ -705,7 +768,7 @@ pub fn write_targz_export_inner(
     transport.insert("payloads".into(), Value::Array(records.clone()));
     transport.insert("deterministic".into(), json!(true));
     transport.insert("reassembly".into(), Value::Array(reassembly.clone()));
-    if auto_split {
+    if split {
         transport.insert(
             "auto_split".into(),
             json!({"reason": "single payload over the output cap", "max_output_bytes": crate::sizecap::MAX_OUTPUT_BYTES}),
@@ -736,7 +799,7 @@ pub fn write_targz_export_inner(
         .output_dir
         .join(format!("{folder}_manifest_{}.json", ctx.timestamp));
     write_atomic(&path, pyjson::manifest(&Value::Object(manifest)) + "\n").map_err(io)?;
-    Ok((path, auto_split.then_some(part_count)))
+    Ok((path, split.then_some(part_count)))
 }
 
 /// A new `.partial` sibling of `path`. It must not exist yet, so a file or link already there is never

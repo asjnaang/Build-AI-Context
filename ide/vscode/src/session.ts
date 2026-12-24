@@ -1,4 +1,5 @@
 import type {
+  ArtifactParams,
   ArtifactResult,
   ExportParams,
   ExportResult,
@@ -14,6 +15,8 @@ import { EngineError, EngineStopped, NO_SESSION, type Engine, type RequestOption
 export const ROW_WINDOW = 200;
 
 export type Filters = Omit<FilterParams, "root">;
+/** Settings for a standalone file tree or code graph. */
+export type ArtifactOptions = Pick<ArtifactParams, "noSplit" | "updateGitignore">;
 export type ScanOptions = Omit<OpenParams, "root" | "keepSelection">;
 
 export function emptyFilters(maxFileLines = 3000): Filters {
@@ -131,12 +134,12 @@ export class WorkspaceSession {
     return result;
   }
 
-  writeTree(updateGitignore: boolean): Promise<ArtifactResult> {
-    return this.call("session/writeTree", { format: "txt", updateGitignore });
+  writeTree(options: ArtifactOptions): Promise<ArtifactResult> {
+    return this.call("session/writeTree", { format: "txt", ...options });
   }
 
-  writeGraph(format: string, updateGitignore: boolean): Promise<ArtifactResult> {
-    return this.call("session/writeGraph", { format, updateGitignore });
+  writeGraph(format: string, options: ArtifactOptions): Promise<ArtifactResult> {
+    return this.call("session/writeGraph", { format, ...options });
   }
 
   private resetTree(): void {

@@ -11,7 +11,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Base64
 
-/** A single payload over the cap is written as split parts. Cases are shared with the CLI and the TypeScript engine. */
+/** A single payload over the cap is written as split parts. Cases are shared with the CLI. */
 class AutoSplitTest {
     private val spec = Json.parse(Files.readString(testdataRoot().resolve("auto-split-cases.json"))) as Map<*, *>
 

@@ -27,6 +27,8 @@ from build_ai_context.constants import (
     local_now,
 )
 from build_ai_context.models import FileChunk, SourceFile
+from build_ai_context import sizecap
+from build_ai_context.filetree import filetree_block
 from build_ai_context.sizecap import MAX_OUTPUT_BYTES
 
 GZIP_COMPRESSLEVEL = 1
@@ -34,9 +36,11 @@ SPLIT_GZIP_COMPRESSLEVEL = 4
 
 _PROMPT_OUTPUT_NAME = "baic_prompt.md"
 _TASK_PLACEHOLDER = "[PASTE THE SPECIFIC FEATURE / BUGFIX / REFACTOR REQUEST HERE]"
+_FILES_PLACEHOLDER = "[FILES]"
 _PROMPT_FILENAMES = {
     "text": "baic_prompt_text.md",
     "tar-gz": "baic_prompt_gzip.md",
+    "parts": "baic_prompt_parts.md",
 }
 
 
@@ -56,6 +60,7 @@ def _default_prompt_path(transport: str) -> Path:
 _PROMPT_PATHS = {
     "text": _default_prompt_path("text"),
     "tar-gz": _default_prompt_path("tar-gz"),
+    "parts": _default_prompt_path("parts"),
 }
 
 
@@ -83,6 +88,29 @@ def get_baic_prompt_md_content(task: Optional[str] = None, transport: str = "tar
     if task is None:
         return content
     return content.replace(_TASK_PLACEHOLDER, task, 1)
+
+
+def write_parts_prompt(
+    groups: Sequence[Tuple[str, Sequence[Path]]],
+    output_dir: Path,
+    folder_name: str,
+    timestamp: str,
+    task: Optional[str] = None,
+) -> Optional[Path]:
+    """Explain a filetree or code graph written as parts. Nothing is written when none was split."""
+    if all(len(paths) < 2 for _label, paths in groups):
+        return None
+    listing = "\n\n".join(
+        f"### {label} ({len(paths)} {'file' if len(paths) == 1 else 'files'})\n\n"
+        + "\n".join(f"{number}. `{path.name}`" for number, path in enumerate(paths, 1))
+        for label, paths in groups
+    )
+    content = prompt_path_for_transport("parts").read_text(encoding="utf-8")
+    content = content.replace(_FILES_PLACEHOLDER, listing, 1)
+    if task is not None:
+        content = content.replace(_TASK_PLACEHOLDER, task, 1)
+    target = output_dir / f"{folder_name}_parts_prompt_{timestamp}.md"
+    return sizecap.write_parts(target, [content])[0]
 
 
 def detect_dependency_files(all_files: Sequence[SourceFile]) -> List[str]:
@@ -393,10 +421,16 @@ def write_bundles_and_manifest(
     binary_policy: str = "include",
     policy_omissions: Sequence[Dict[str, object]] = (),
     split: bool = False,
-    split_payload_max_bytes: int = 19_900_000,
+    split_payload_max_bytes: int = MAX_OUTPUT_BYTES,
+    no_split: bool = False,
+    filetree_parts: Sequence[str] = (),
     on_progress: Optional[Callable[[str, int, int, str], None]] = None,
 ) -> Path:
-    """Write bundles and manifest to the output directory."""
+    """Write bundles and manifest to the output directory.
+
+    A tar-gz payload over MAX_OUTPUT_BYTES is written as parts unless no_split is set. filetree_parts
+    is a filetree too large for a text bundle: it is written beside the bundles instead of in one.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if transport_files is None:
@@ -536,7 +570,7 @@ def write_bundles_and_manifest(
         reassembly_records: List[Dict[str, object]] = []
         part_owner: Dict[str, str] = {}
         # No output file may pass MAX_OUTPUT_BYTES: a single payload that would is written as
-        # --split parts instead (each at most split_payload_max_bytes).
+        # parts instead (each at most split_payload_max_bytes), unless no_split asks for one file.
         auto_split = False
         single_archive: Optional[bytes] = None
         if not split:
@@ -544,7 +578,7 @@ def write_bundles_and_manifest(
             single_payload, _ = payload_bytes_for(
                 f"{folder_name}_context_{timestamp}.tar.gz", single_archive
             )
-            if len(single_payload) > MAX_OUTPUT_BYTES:
+            if not no_split and len(single_payload) > MAX_OUTPUT_BYTES:
                 split = auto_split = True
                 single_archive = None
             del single_payload
@@ -895,6 +929,11 @@ def write_bundles_and_manifest(
         len(bundles),
         f"{len(bundles):,} {'bundle' if len(bundles) == 1 else 'bundles'}",
     )
+    if filetree_parts:
+        filetree_path = output_dir / (filetree_name or f"{folder_name}_file_tree_{timestamp}.txt")
+        manifest["filetree_files"] = [
+            path.name for path in sizecap.write_parts(filetree_path, filetree_parts)
+        ]
     for index, bundle in enumerate(bundles, start=1):
         report_progress(
             "Writing bundles",
@@ -910,11 +949,9 @@ def write_bundles_and_manifest(
 
         # Prepend filetree to the first bundle
         if index == 1 and filetree_content:
-            filetree_header = f"{'=' * 60}\n===== FILETREE: Project Structure =====\n{'=' * 60}\n"
-            filetree_footer = f"\n{'=' * 60}\n===== END FILETREE =====\n{'=' * 60}\n"
-            filetree_block = filetree_header + filetree_content + filetree_footer
-            text_parts.append(filetree_block)
-            filetree_line_count = len(filetree_block.splitlines())
+            block = filetree_block(filetree_content)
+            text_parts.append(block)
+            filetree_line_count = len(block.splitlines())
             bundle_files.append(
                 {
                     "path": filetree_name,

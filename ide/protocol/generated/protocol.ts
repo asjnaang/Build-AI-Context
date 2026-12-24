@@ -15,12 +15,18 @@ export interface ArtifactParams {
 	root: string;
 	/** `txt` or `json`; the file tree is always text. */
 	format: string;
+	/** Write one file whatever its size. */
+	noSplit: boolean;
 	updateGitignore: boolean;
 }
 
 export interface ArtifactResult {
-	/** One path, or one for each part when the artifact is over 19.7 MB. */
+	/** One path, or one for each part when the artifact is over 19.9 MB. */
 	paths: string[];
+	/** The prompt that explains the parts; empty when there is one file. */
+	promptPath: string;
+	/** A sentence for each file over the size limit. */
+	oversized: string[];
 }
 
 export interface CategoryCount {
@@ -42,7 +48,8 @@ export interface ExportParams {
 	outputDir: string;
 	/** `tar-gz` or `text`. */
 	transport: string;
-	split: boolean;
+	/** Write one file whatever its size; by default an output over 19.9 MB becomes parts. */
+	noSplit: boolean;
 	redact: boolean;
 	forceBundle: boolean;
 	/** `include`, `skip` or `compressed-only`; empty means `include`. */
@@ -64,8 +71,10 @@ export interface ExportResult {
 	graphPaths: string[];
 	filesExported: number;
 	packages: number;
-	/** Parts an oversized tar-gz payload was split into without `split`; 0 when it was not. */
+	/** Parts an oversized tar-gz payload was split into; 0 when it was not. */
 	autoSplitParts: number;
+	/** A sentence for each file over the size limit. */
+	oversized: string[];
 }
 
 export interface FileRow {

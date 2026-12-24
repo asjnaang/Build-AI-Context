@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from build_ai_context import sizecap
 
@@ -48,6 +48,33 @@ def generate_filetree_parts(
     """Generate the filetree as one string, or as parts that each fit the size cap."""
     header, sections = _filetree_layout(files, root)
     return sizecap.split_text(header, sections, max_bytes=max_bytes)
+
+
+def filetree_block(content: str) -> str:
+    """The filetree as the first text bundle embeds it."""
+    rule = "=" * 60
+    return (
+        f"{rule}\n===== FILETREE: Project Structure =====\n{rule}\n"
+        f"{content}\n{rule}\n===== END FILETREE =====\n{rule}\n"
+    )
+
+
+def embedded_bytes(content: str) -> int:
+    """Bytes the filetree takes in the first text bundle."""
+    return len(filetree_block(content).encode("utf-8", "replace")) if content else 0
+
+
+def filetree_for_text(
+    files: Sequence[SourceFile], root: Path, max_bytes: Optional[int] = None
+) -> Tuple[str, List[str]]:
+    """The filetree to embed in the first text bundle, or the parts to write beside the bundles.
+
+    Only a filetree too large for one bundle is written as separate parts; one of the two is empty.
+    """
+    content = generate_filetree(files, root)
+    if max_bytes is None or embedded_bytes(content) <= max_bytes:
+        return content, []
+    return "", generate_filetree_parts(files, root, max_bytes=max_bytes)
 
 
 def generated_files_dir(root: Path, export_name: str = "") -> Path:

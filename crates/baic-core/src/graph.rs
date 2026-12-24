@@ -903,14 +903,19 @@ fn json_sections(data: &GraphData) -> (Map<String, Value>, Vec<JsonSection>) {
 }
 
 /// `generate_graph_parts`: the graph as one string, or parts that each fit the size cap.
-pub fn generate_parts(files: &[SourceFile], root: &Path, json_format: bool) -> Vec<String> {
+pub fn generate_parts(
+    files: &[SourceFile],
+    root: &Path,
+    json_format: bool,
+    max_bytes: usize,
+) -> Vec<String> {
     let data = graph_data(files, root);
     if json_format {
         let (header, sections) = json_sections(&data);
-        return sizecap::split_json(&header, &sections, None, None);
+        return sizecap::split_json(&header, &sections, Some(max_bytes), None);
     }
     let (header, sections) = txt_layout(&data);
-    sizecap::split_text(&header, &sections, None, None)
+    sizecap::split_text(&header, &sections, Some(max_bytes), None)
 }
 
 #[cfg(test)]

@@ -66,7 +66,8 @@ data class ExportOptions(
     val binaryPolicy: String = "include",
     val transport: String = "tar-gz",
     val forceBundle: Boolean = false,
-    val split: Boolean = false,
+    /** Write one file whatever its size; by default an output over [MAX_OUTPUT_BYTES] becomes parts. */
+    val noSplit: Boolean = false,
     val task: String? = null,
     val isCanceled: () -> Boolean = { false },
 )
@@ -76,14 +77,19 @@ data class ExportResult(
     val manifestPath: String,
     val bundlePaths: List<String>,
     val filetreeEmbedded: Boolean = true,
-    val graphPath: String? = null,
+    val graphPaths: List<String> = emptyList(),
     val overviewPath: String? = null,
     val promptPath: String,
     val filesExported: Int,
     val bundlesCreated: Int,
     val warnings: List<Map<String, Any?>>,
     val skippedDuringPack: List<Map<String, Any?>>,
+    /** A sentence for each file over the size limit. */
+    val oversized: List<String> = emptyList(),
 )
+
+/** A standalone filetree or code graph: its files, and the prompt that explains them when it was split. */
+data class ArtifactResult(val paths: List<String>, val promptPath: String?, val oversized: List<String>)
 
 data class FileChunk(
     val relPath: String,

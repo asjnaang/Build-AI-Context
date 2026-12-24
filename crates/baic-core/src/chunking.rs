@@ -87,6 +87,36 @@ pub fn render_chunk_block(chunk: &FileChunk, redact: bool) -> String {
     out
 }
 
+/// Bytes a chunk's header and footer can take, with room for the largest numbers (`chunk_frame_bytes`).
+fn chunk_frame_bytes(file: &SourceFile) -> usize {
+    const TOP: usize = 999_999_999;
+    let frame = FileChunk {
+        rel_path: file.rel_path.clone(),
+        category: file.category.clone(),
+        chunk_index: TOP,
+        chunk_count: TOP,
+        start_line: TOP,
+        end_line: TOP,
+        total_file_lines: TOP,
+        lines: Vec::new(),
+        encoding: file.encoding.clone(),
+    };
+    render_chunk_block(&frame, false).len()
+}
+
+fn line_costs(lines: &[String], redact: bool) -> Vec<usize> {
+    lines
+        .iter()
+        .map(|line| {
+            1 + if redact {
+                redact_text(line).len()
+            } else {
+                line.len()
+            }
+        })
+        .collect()
+}
+
 /// Lines a chunk's header and footer add (`chunk_overhead_lines`).
 pub fn chunk_overhead_lines(redact: bool) -> usize {
     let dummy = FileChunk {
@@ -119,12 +149,14 @@ fn event(pairs: &[(&str, Value)]) -> Map<String, Value> {
         .collect()
 }
 
-/// `split_into_chunks`: chunks, and the files skipped or warned about.
+/// `split_into_chunks`: chunks, and the files skipped or warned about. With `max_bytes`, a chunk with its
+/// header and footer stays within it; a file with a single line over it cannot be cut and is skipped.
 pub fn split_into_chunks(
     files: &[SourceFile],
     max_lines: usize,
     redact: bool,
     max_file_lines: usize,
+    max_bytes: Option<usize>,
 ) -> (Vec<FileChunk>, Vec<Map<String, Value>>) {
     let overhead = chunk_overhead_lines(redact);
     let mut chunks = Vec::new();
@@ -145,6 +177,20 @@ pub fn split_into_chunks(
             ]));
             continue;
         }
+        let costs = match max_bytes {
+            Some(_) => line_costs(&lines, redact),
+            None => vec![0; total],
+        };
+        let room = max_bytes.map_or(0, |limit| limit.saturating_sub(chunk_frame_bytes(file)));
+        if costs.iter().any(|&cost| cost > room) {
+            skipped.push(event(&[
+                ("path", json!(file.rel_path)),
+                ("reason", json!("line_exceeds_max_bytes")),
+                ("line_count", json!(total)),
+                ("max_bytes", json!(max_bytes)),
+            ]));
+            continue;
+        }
         if limits && total >= LARGE_FILE_WARN_LINES {
             skipped.push(event(&[
                 ("path", json!(file.rel_path)),
@@ -158,10 +204,18 @@ pub fn split_into_chunks(
         } else {
             max_lines
         };
-        let count = total.div_ceil(effective);
-        for i in 0..count {
-            let start = i * effective;
-            let end = (start + effective).min(total);
+        let mut ranges = Vec::new();
+        let (mut start, mut size) = (0, 0);
+        for (number, cost) in costs.into_iter().enumerate() {
+            if number > start && (number - start >= effective || size + cost > room) {
+                ranges.push((start, number));
+                (start, size) = (number, 0);
+            }
+            size += cost;
+        }
+        ranges.push((start, total));
+        let count = ranges.len();
+        for (i, (start, end)) in ranges.into_iter().enumerate() {
             chunks.push(FileChunk {
                 rel_path: file.rel_path.clone(),
                 category: file.category.clone(),
@@ -178,17 +232,22 @@ pub fn split_into_chunks(
     (chunks, skipped)
 }
 
-/// `pack_chunks`: bundles of chunks under the line limit, and chunks too large for any bundle.
+/// `pack_chunks`: bundles of chunks under the line limit and, when given, the byte limit, and chunks too
+/// large for any bundle. `first_bundle_bytes` is taken in the first bundle before any chunk (the filetree);
+/// when no chunk fits beside it, the first bundle is empty.
 pub fn pack_chunks(
     chunks: Vec<FileChunk>,
     max_lines: usize,
     redact: bool,
+    max_bytes: Option<usize>,
+    first_bundle_bytes: usize,
 ) -> (Vec<Vec<FileChunk>>, Vec<Map<String, Value>>) {
     let overhead = chunk_overhead_lines(redact);
     let mut bundles = Vec::new();
     let mut skipped = Vec::new();
     let mut current: Vec<FileChunk> = Vec::new();
     let mut current_lines = 0;
+    let mut current_bytes = first_bundle_bytes;
     for chunk in chunks {
         let needed = chunk.lines.len() + overhead;
         if needed > max_lines {
@@ -200,12 +259,18 @@ pub fn pack_chunks(
             ]));
             continue;
         }
-        if current_lines + needed > max_lines && !current.is_empty() {
+        let bytes = max_bytes.map_or(0, |_| render_chunk_block(&chunk, redact).len());
+        let over_lines = current_lines + needed > max_lines && !current.is_empty();
+        let over_bytes =
+            max_bytes.is_some_and(|limit| current_bytes > 0 && current_bytes + bytes > limit);
+        if over_lines || over_bytes {
             bundles.push(std::mem::take(&mut current));
             current_lines = 0;
+            current_bytes = 0;
         }
         current.push(chunk);
         current_lines += needed;
+        current_bytes += bytes;
     }
     if !current.is_empty() {
         bundles.push(current);

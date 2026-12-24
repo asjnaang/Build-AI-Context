@@ -26,9 +26,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "ide" / "testdata" / "workspaces"
-MAX_OUTPUT_BYTES = 19_700_000  # sizecap.MAX_OUTPUT_BYTES
-MAX_SPLIT_PAYLOAD_BYTES = 19_900_000  # --split transport cap
-MIN_PART_BYTES = 19_500_000  # sizecap.MIN_PART_BYTES: every tree/graph part but the last
+MAX_OUTPUT_BYTES = 19_900_000  # sizecap.MAX_OUTPUT_BYTES
+MAX_SPLIT_PAYLOAD_BYTES = 19_900_000  # tar-gz payload cap
+MIN_PART_BYTES = 19_700_000  # sizecap.MIN_PART_BYTES: every tree/graph part but the last
 PART_TEXT = re.compile(r"^part: (\d+)/(\d+)$", re.M)
 PART_JSON = re.compile(r'"part":\s*\{\s*"index":\s*(\d+),\s*"count":\s*(\d+)')
 
@@ -47,6 +47,10 @@ MATRIX = {
     "exclude-dir": ["--all", "--transport", "text", "--exclude-paths", "{first_dir}"],
     "exclude-formats": ["--all", "--transport", "text", "--exclude-formats", "md", "json"],
     "split": ["--all", "--split"],
+    "no-split": ["--all", "--no-split"],
+    "text-no-split": ["--all", "--transport", "text", "--no-split"],
+    "map-no-split": ["--tree", "--graph", "--no-split"],
+    "map-task": ["--tree", "--graph", "--task", "Explain the modules"],
     "tree": ["--tree"],
     "graph-txt": ["--graph"],
     "graph-json": ["--graph", "--format", "json"],
@@ -158,7 +162,7 @@ def collect(out: Path, project: Path, binary: str, scratch: Path) -> tuple[dict,
             problems.append(f"{path.name} is {path.stat().st_size} bytes (> {MAX_OUTPUT_BYTES})")
         head = path.read_bytes()[:4096].decode("utf-8", "replace")
         part = PART_TEXT.search(head) or PART_JSON.search(head)
-        if part and int(part.group(1)) < int(part.group(2)) and path.stat().st_size < MIN_PART_BYTES:
+        if part and "_prompt_" not in path.name and int(part.group(1)) < int(part.group(2)) and path.stat().st_size < MIN_PART_BYTES:
             problems.append(f"{path.name} is part {part.group(1)}/{part.group(2)} with {path.stat().st_size} bytes")
         name = STAMP.sub("TIMESTAMP", path.relative_to(out).as_posix())
         files[name] = path
@@ -327,7 +331,8 @@ def make_patterns(dest: Path) -> Path:
 
 
 def make_large(dest: Path) -> Path:
-    """A workspace whose filetree and graph exceed 19.7 MB and whose payload needs --split."""
+    """A workspace whose filetree and graph exceed 19.9 MB, whose payload needs parts and whose
+    text bundles reach the byte limit."""
     project = dest / "large"
     for repo in range(20):
         for index in range(600):
@@ -335,13 +340,15 @@ def make_large(dest: Path) -> Path:
             folder.mkdir(parents=True, exist_ok=True)
             body = "".join(f"def f{index}_{n}(x):\n    return x + {n}\n" for n in range(60))
             (folder / f"mod_{index}.py").write_text(body, encoding="utf-8")
-    # Hard-to-compress text so the tar-gz payload needs several --split parts.
+    # Hard-to-compress text so the tar-gz payload needs several parts.
     blobs = project / "data"
     blobs.mkdir()
     for index in range(12):
         raw = base64.b64encode(os.urandom(3_000_000)).decode()
         lines = "\n".join(raw[i : i + 76] for i in range(0, len(raw), 76))
         (blobs / f"blob_{index}.txt").write_text(lines + "\n", encoding="utf-8")
+    (project / "wide.txt").write_text(("w" * 14_999 + "\n") * 2000, encoding="utf-8")
+    (project / "one_line.txt").write_text("z" * 21_000_000 + "\n", encoding="utf-8")
     return project
 
 
@@ -358,7 +365,7 @@ def main() -> int:
     parser.add_argument("--oracle", required=True, help="baic binary of the reference implementation")
     parser.add_argument("--candidate", required=True, help="baic binary under test")
     parser.add_argument("--only", nargs="*", default=[], help="matrix case names to run")
-    parser.add_argument("--large", action="store_true", help="also run a generated workspace over 19.7 MB")
+    parser.add_argument("--large", action="store_true", help="also run a generated workspace over 19.9 MB")
     parser.add_argument("--catalog", action="store_true", help="compare only scan and selection (item 3)")
     parser.add_argument("--local", type=Path, default=Path(__file__).with_name("corpus.local.txt"))
     args = parser.parse_args()

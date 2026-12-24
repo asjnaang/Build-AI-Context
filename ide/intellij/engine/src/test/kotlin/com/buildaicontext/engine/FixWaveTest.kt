@@ -91,8 +91,8 @@ class FixWaveTest {
         assertFalse(lines.contains("*_code_graph_*.txt"))
         assertFalse(lines.contains("*_code_graph_*.json"))
 
-        val tree = Path.of(writeStandaloneFiletree(catalog, true))
-        val graph = Path.of(writeStandaloneGraph(catalog, "txt", true))
+        val tree = Path.of(writeStandaloneFiletree(catalog, true).paths.single())
+        val graph = Path.of(writeStandaloneGraph(catalog, "txt", true).paths.single())
         assertEquals(dir.resolve(".gen_files"), tree.parent)
         assertEquals(dir.resolve(".gen_files"), graph.parent)
         assertEquals(1, Files.readString(dir.resolve(".gitignore")).lines().count { it == ".gen_files/**" })

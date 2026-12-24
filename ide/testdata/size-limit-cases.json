@@ -1,0 +1,265 @@
+{
+  "about": "Text bundles with a byte limit. files: name -> [lines, characters per line, character]. A chunk is path:first-last index/count. null max_bytes means --no-split.",
+  "bundles": [
+    {
+      "name": "fits in one bundle",
+      "files": {
+        "a.txt": [
+          10,
+          10,
+          "x"
+        ],
+        "b.txt": [
+          10,
+          10,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 5000,
+      "expected": [
+        [
+          "a.txt:1-10 1/1",
+          "b.txt:1-10 1/1"
+        ]
+      ]
+    },
+    {
+      "name": "a long file is cut at line ends",
+      "files": {
+        "a.txt": [
+          100,
+          49,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "expected": [
+        [
+          "a.txt:1-42 1/3"
+        ],
+        [
+          "a.txt:43-84 2/3"
+        ],
+        [
+          "a.txt:85-100 3/3"
+        ]
+      ]
+    },
+    {
+      "name": "bytes are counted, not characters",
+      "files": {
+        "a.txt": [
+          100,
+          49,
+          "é"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "expected": [
+        [
+          "a.txt:1-21 1/5"
+        ],
+        [
+          "a.txt:22-42 2/5"
+        ],
+        [
+          "a.txt:43-63 3/5"
+        ],
+        [
+          "a.txt:64-84 4/5"
+        ],
+        [
+          "a.txt:85-100 5/5"
+        ]
+      ]
+    },
+    {
+      "name": "the line limit still applies",
+      "files": {
+        "a.txt": [
+          60,
+          1,
+          "x"
+        ]
+      },
+      "max_lines": 40,
+      "max_bytes": 100000,
+      "expected": [
+        [
+          "a.txt:1-29 1/3"
+        ],
+        [
+          "a.txt:30-58 2/3"
+        ],
+        [
+          "a.txt:59-60 3/3"
+        ]
+      ]
+    },
+    {
+      "name": "files move to the next bundle",
+      "files": {
+        "a.txt": [
+          20,
+          49,
+          "x"
+        ],
+        "b.txt": [
+          20,
+          49,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "expected": [
+        [
+          "a.txt:1-20 1/1"
+        ],
+        [
+          "b.txt:1-20 1/1"
+        ]
+      ]
+    },
+    {
+      "name": "the filetree takes room in the first bundle",
+      "files": {
+        "a.txt": [
+          10,
+          49,
+          "x"
+        ],
+        "b.txt": [
+          10,
+          49,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "first_bundle_bytes": 1500,
+      "expected": [
+        [
+          "a.txt:1-10 1/1"
+        ],
+        [
+          "b.txt:1-10 1/1"
+        ]
+      ]
+    },
+    {
+      "name": "a full filetree leaves the first bundle empty",
+      "files": {
+        "a.txt": [
+          10,
+          49,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "first_bundle_bytes": 2500,
+      "expected": [
+        [],
+        [
+          "a.txt:1-10 1/1"
+        ]
+      ]
+    },
+    {
+      "name": "a line over the limit is skipped",
+      "files": {
+        "a.txt": [
+          1,
+          3000,
+          "x"
+        ],
+        "b.txt": [
+          2,
+          10,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": 2600,
+      "expected": [
+        [
+          "b.txt:1-2 1/1"
+        ]
+      ],
+      "skipped": [
+        "a.txt"
+      ]
+    },
+    {
+      "name": "no byte limit",
+      "files": {
+        "a.txt": [
+          100,
+          100,
+          "x"
+        ],
+        "b.txt": [
+          1,
+          3000,
+          "x"
+        ]
+      },
+      "max_lines": 8000,
+      "max_bytes": null,
+      "expected": [
+        [
+          "a.txt:1-100 1/1",
+          "b.txt:1-1 1/1"
+        ]
+      ]
+    }
+  ],
+  "maps_about": "files: file N is <prefix>_N.py holding 'def fn_N(): pass', in a root named ws. part_bytes: UTF-8 size of each part.",
+  "maps": [
+    {
+      "kind": "tree",
+      "prefix": "möd",
+      "files": 300,
+      "max_bytes": 1000,
+      "part_bytes": [
+        980,
+        983,
+        984,
+        987,
+        91
+      ]
+    },
+    {
+      "kind": "txt",
+      "prefix": "möd",
+      "files": 120,
+      "max_bytes": 1500,
+      "part_bytes": [
+        1469,
+        1469,
+        1467,
+        1467,
+        1383
+      ]
+    },
+    {
+      "kind": "json",
+      "prefix": "mod",
+      "files": 60,
+      "max_bytes": 2000,
+      "part_bytes": [
+        1847,
+        1849,
+        1849,
+        1849,
+        1851,
+        1849,
+        1297
+      ]
+    }
+  ]
+}

@@ -31,9 +31,6 @@ data class GzipWriteResult(
     val autoSplit: Boolean = false,
 )
 
-/** A single payload over this size is written as split parts even when split is off (CLI sizecap.MAX_OUTPUT_BYTES). */
-const val MAX_OUTPUT_BYTES = 19_700_000
-
 private const val BLOCK = 512
 
 private fun sha256(data: ByteArray): String {
@@ -175,19 +172,17 @@ fun writeGzipExport(
     folderName: String,
     timestamp: String,
     sources: List<GzipSource>,
-    split: Boolean = false,
-    payloadLimit: Int = 19_900_000,
+    noSplit: Boolean = false,
+    payloadLimit: Int = MAX_OUTPUT_BYTES,
     isCanceled: (() -> Boolean)? = null,
-    maxOutputBytes: Int = MAX_OUTPUT_BYTES,
+    maxOutputBytes: Int = payloadLimit,
 ): GzipWriteResult {
     val ordered = sources.sortedBy { it.relPath }
     if (isCanceled?.invoke() == true) throw EngineCanceled()
-    var single = if (split) null else gzipBytes(packUstar(ordered))
-    val autoSplit = single?.let {
-        encodePayload("${folderName}_context_${timestamp}.tar.gz", it).first.size > maxOutputBytes
-    } ?: false
-    if (autoSplit) single = null // free the probe before packing the parts
-    val splitting = split || autoSplit
+    var single: ByteArray? = gzipBytes(packUstar(ordered))
+    val splitting = !noSplit &&
+        encodePayload("${folderName}_context_${timestamp}.tar.gz", single!!).first.size > maxOutputBytes
+    if (splitting) single = null // free the probe before packing the parts
     val reassembly = mutableListOf<Map<String, Any?>>()
     val parts = mutableListOf<Pair<List<GzipSource>, ByteArray>>()
     val usedNames = ordered.mapTo(mutableSetOf()) { it.relPath }
@@ -277,7 +272,7 @@ fun writeGzipExport(
             }
         })
     }
-    return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly, autoSplit)
+    return GzipWriteResult(paths, records, entries, ordered.map { it.relPath }, reassembly, splitting)
 }
 
 fun restoreExport(source: Path, output: Path, force: Boolean = false): Pair<Path, Int> {

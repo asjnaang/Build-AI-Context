@@ -7,6 +7,7 @@ use baic_core::paths::{expanduser, resolve};
 use baic_core::pipeline;
 use baic_core::scan::{self, ReadMode, ScanOptions, SourceFile};
 use baic_core::select;
+use baic_core::writer;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -35,6 +36,7 @@ pub struct ExportArgs {
     pub force_bundle: bool,
     pub binary_policy: String,
     pub split: bool,
+    pub no_split: bool,
     pub task: Option<String>,
     pub project_overview: bool,
     pub restore: Option<String>,
@@ -67,6 +69,7 @@ const OPTIONS: &[(&str, Kind)] = &[
     ("--force-bundle", Kind::Flag),
     ("--transport", Kind::Value),
     ("--split", Kind::Flag),
+    ("--no-split", Kind::Flag),
     ("--binary-policy", Kind::Value),
     ("--output-dir", Kind::Value),
     ("--non-interactive", Kind::Flag),
@@ -205,7 +208,19 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--restore-force" => args.restore_force = true,
             "--redact" => args.redact = true,
             "--force-bundle" => args.force_bundle = true,
-            "--split" => args.split = true,
+            // Accepted for scripts written before splitting became the default.
+            "--split" => {
+                if args.no_split {
+                    return Err("argument --split: not allowed with argument --no-split".into());
+                }
+                args.split = true;
+            }
+            "--no-split" => {
+                if args.split {
+                    return Err("argument --no-split: not allowed with argument --split".into());
+                }
+                args.no_split = true;
+            }
             "--project-overview" => args.project_overview = true,
             "--task" => {
                 if args.task_clipboard {
@@ -722,7 +737,7 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             format!("{} bytes", console::thousands(total as u128))
         } else {
             format!(
-                "{} parts of at most 19.7 MB · {} bytes",
+                "{} parts of at most 19.9 MB · {} bytes",
                 paths.len(),
                 console::thousands(total as u128)
             )
@@ -733,7 +748,7 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             console::success(&format!("{label}: {}", paths[0].display()))?;
         } else {
             console::success(&format!(
-                "{label} in {} parts (each at most 19.7 MB):",
+                "{label} in {} parts (each at most 19.9 MB):",
                 paths.len()
             ))?;
             for path in paths {
@@ -786,10 +801,12 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             }
             None => filetree::generated_files_dir(&root).map_err(|e| e.to_string())?,
         };
+        let mut groups = Vec::new();
         if args.tree {
             let stage = console::Stage::begin("Writing filetree");
-            let written = pipeline::write_tree(&files, &root, &output_root, &timestamp)
-                .map_err(|e| e.to_string())?;
+            let written =
+                pipeline::write_tree(&files, &root, &output_root, &timestamp, args.no_split)
+                    .map_err(|e| e.to_string())?;
             stage.complete(&format!(
                 "{} paths · {}",
                 console::thousands(files.len() as u128),
@@ -797,16 +814,42 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
             ));
             filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
             print_written("Filetree created", &written)?;
+            for message in writer::oversized_messages(&written, args.no_split) {
+                console::warning(&message)?;
+            }
+            groups.push(("File tree", written));
         }
         if args.graph {
             let json_format = args.output_format == "json";
             let stage = console::Stage::begin("Building code graph");
-            let written =
-                pipeline::write_graph(&files, &root, &output_root, json_format, &timestamp)
-                    .map_err(|e| e.to_string())?;
+            let written = pipeline::write_graph(
+                &files,
+                &root,
+                &output_root,
+                json_format,
+                &timestamp,
+                args.no_split,
+            )
+            .map_err(|e| e.to_string())?;
             stage.complete(&parts_summary(&written));
             filetree::update_gitignore(&root).map_err(|e| e.to_string())?;
             print_written("Code graph created", &written)?;
+            for message in writer::oversized_messages(&written, args.no_split) {
+                console::warning(&message)?;
+            }
+            groups.push(("Code graph", written));
+        }
+        let task = resolve_task(args)?;
+        let prompt = writer::write_parts_prompt(
+            &groups,
+            &output_root,
+            &filetree::folder_name(&root),
+            &timestamp,
+            task.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(path) = prompt {
+            console::success(&format!("Prompt for the parts: {}", path.display()))?;
         }
         Ok(true)
     })();
@@ -861,7 +904,7 @@ fn run_export(
     ))?;
     let opts = baic_core::pipeline::ExportOptions {
         transport: args.transport.clone(),
-        split: args.split,
+        no_split: args.no_split,
         redact: args.redact,
         max_file_lines: args.max_file_lines,
         force_bundle: args.force_bundle,
@@ -888,6 +931,9 @@ fn run_export(
         return Err(error);
     }
     let outcome = outcome?;
+    for message in &outcome.oversized {
+        console::warning(message)?;
+    }
     console::success("\nExport complete.")?;
     console::text(&format!(
         "Output directory : {}",

@@ -1,5 +1,9 @@
 # Plan: keep every output under 19.7 MB
 
+> Updated 2026-12-24: the limit is now 19.9 MB (19,900,000 bytes) for every generated file, parts are 19.7 to
+> 19.9 MB, splitting is the default, and `--no-split` writes a single file. `--split` is still accepted and changes
+> nothing. Text bundles have the same byte limit. The text below records the first version of this work.
+
 Status: item 1 done (CLI --tree/--graph capped, tested); items 2-4 open.
 
 ## Goal

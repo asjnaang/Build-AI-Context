@@ -38,8 +38,9 @@ paths in `archive_entries`, whose `payload_part` names each file's part; do not 
 duplicate, oversized, or invalid part fails the complete package.
 
 
-This package uses `--transport tar-gz`, but the external attachment is text, not a binary archive. Expect exactly
-one `*_payload_*.txt`, its matching `*_manifest_*.json`, and this prompt. Confirm
+This package uses `--transport tar-gz`, but the external attachment is text, not a binary archive. Expect every
+payload the manifest lists (one `*_payload_*.txt`, or numbered parts), its matching `*_manifest_*.json`, and this
+prompt. Confirm
 `transport.format == "tar+gzip+base64"`. Verify the exact payload size and SHA-256, parse the
 `BAIC-ENCODED-CONTEXT-V1` header, remove ASCII whitespace only from the Base64 body, decode with strict
 validation, and verify the Base64-body and decoded archive sizes and SHA-256 values from the manifest.

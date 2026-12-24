@@ -144,7 +144,7 @@ The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic split
 - Text artifacts (bundles, manifest, prompt, overview, filetree, graph txt/json): byte for byte after normalizing
   timestamps (file stamps from `generate_timestamp`, `constants.py:75-77`: `\d{8}T\d{6}(?:Z|[+-]\d{4})?`, plus ISO times in JSON) and the project root.
 - tar-gz payloads and `--split` parts: compressed bytes may differ (different deflate). Parity = the restored file
-  set and bytes are identical, payload ≤ 19_900_000 bytes, every output file ≤ 19.7 MB, parts 19.5 to 19.7 MB
+  set and bytes are identical, every output file ≤ 19.9 MB unless `--no-split`, parts 19.7 to 19.9 MB
   except the last, part metadata identical.
 - Decoding: try `utf-8` then `utf-8-sig` then `latin-1` in Python's order (a BOM is kept under `utf-8`); split lines
   exactly like `str.splitlines` (also `\v \f \x1c \x1d \x1e \x85 \u2028 \u2029`); hashes over the same line list.
@@ -366,7 +366,7 @@ What a user of the extension sees or gets differently after item 7. Each one mak
 except where noted.
 - Nested `.gitignore` rules that re-include a file (`!keep.log`) are followed; the old engine left the file out.
 - The code graph lists the same symbols as `--graph`; the old one counted some nested functions as methods.
-- File trees and code graphs over 19.7 MB are written in parts.
+- File trees and code graphs over 19.9 MB are written in parts, with a prompt that lists them.
 - Exclude paths are applied before the scan, so those folders are never read. The manifest lists the folder as typed
   (`docs`) instead of every file in it, and a change rescans.
 - Several words in Keywords are separate keywords, as in the CLI and the JetBrains plugin; the old panel searched for

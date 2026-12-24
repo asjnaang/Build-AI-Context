@@ -182,8 +182,8 @@
         "title": "Build AI Context: Toggle ignored paths"
       },
       {
-        "command": "baic.toggleSplit",
-        "title": "Build AI Context: Toggle split gzip"
+        "command": "baic.toggleSingleFile",
+        "title": "Build AI Context: Toggle single file (no split)"
       },
       {
         "command": "baic.setExcludePaths",
@@ -299,10 +299,10 @@
           "default": "",
           "description": "Comma- or space-separated paths to add from ignored directories when Include ignored paths is enabled (CLI --all --paths)."
         },
-        "baic.split": {
+        "baic.singleFile": {
           "type": "boolean",
           "default": false,
-          "description": "Split gzip payloads to stay under 19.9 MB (CLI --split)."
+          "description": "Write each output as a single file, whatever its size (CLI --no-split). When off, an output over 19.9 MB is written as numbered parts."
         },
         "baic.excludePaths": {
           "type": "string",

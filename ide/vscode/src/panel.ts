@@ -18,7 +18,7 @@ export type PanelMessage =
   | { type: "transport"; value: string }
   | { type: "keywords"; value: string }
   | { type: "paths" | "task" | "filename"; value: string }
-  | { type: "setting"; key: "forceBundle" | "forceIgnored" | "split"; checked: boolean }
+  | { type: "setting"; key: "forceBundle" | "forceIgnored" | "singleFile"; checked: boolean }
   | { type: "ignoredPaths"; value: string }
   | { type: "excludePaths"; value: string }
   | { type: "excludeFormats"; value: string }
@@ -231,7 +231,7 @@ function bind() {
   document.getElementById('forceBundle')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceBundle', checked: e.target.checked }));
   document.getElementById('forceIgnored')?.addEventListener('change', (e) => send({ type: 'setting', key: 'forceIgnored', checked: e.target.checked }));
   document.getElementById('ignoredPaths')?.addEventListener('change', (e) => send({ type: 'ignoredPaths', value: e.target.value }));
-  document.getElementById('split')?.addEventListener('change', (e) => send({ type: 'setting', key: 'split', checked: e.target.checked }));
+  document.getElementById('singleFile')?.addEventListener('change', (e) => send({ type: 'setting', key: 'singleFile', checked: e.target.checked }));
   document.getElementById('excludePaths')?.addEventListener('change', (e) => send({ type: 'excludePaths', value: e.target.value }));
   document.getElementById('excludeFormats')?.addEventListener('change', (e) => send({ type: 'excludeFormats', value: e.target.value }));
   document.getElementById('extraFormats')?.addEventListener('change', (e) => send({ type: 'extraFormats', value: e.target.value }));

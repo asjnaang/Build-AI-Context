@@ -233,7 +233,8 @@ pub struct ExportParams {
     pub output_dir: String,
     /// `tar-gz` or `text`.
     pub transport: String,
-    pub split: bool,
+    /// Write one file whatever its size; by default an output over 19.9 MB becomes parts.
+    pub no_split: bool,
     pub redact: bool,
     pub force_bundle: bool,
     /// `include`, `skip` or `compressed-only`; empty means `include`.
@@ -258,8 +259,10 @@ pub struct ExportResult {
     pub graph_paths: Vec<String>,
     pub files_exported: u32,
     pub packages: u32,
-    /// Parts an oversized tar-gz payload was split into without `split`; 0 when it was not.
+    /// Parts an oversized tar-gz payload was split into; 0 when it was not.
     pub auto_split_parts: u32,
+    /// A sentence for each file over the size limit.
+    pub oversized: Vec<String>,
 }
 
 /// `session/writeTree` and `session/writeGraph`: write one artifact of the whole catalog to `.gen_files`.
@@ -271,6 +274,8 @@ pub struct ArtifactParams {
     pub root: String,
     /// `txt` or `json`; the file tree is always text.
     pub format: String,
+    /// Write one file whatever its size.
+    pub no_split: bool,
     pub update_gitignore: bool,
 }
 
@@ -278,8 +283,12 @@ pub struct ArtifactParams {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactResult {
-    /// One path, or one for each part when the artifact is over 19.7 MB.
+    /// One path, or one for each part when the artifact is over 19.9 MB.
     pub paths: Vec<String>,
+    /// The prompt that explains the parts; empty when there is one file.
+    pub prompt_path: String,
+    /// A sentence for each file over the size limit.
+    pub oversized: Vec<String>,
 }
 
 /// `restore`: rebuild the files of a gzip export.

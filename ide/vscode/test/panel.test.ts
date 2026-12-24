@@ -13,7 +13,7 @@ const settings: PanelSettings = {
   forceBundle: false,
   forceIgnored: false,
   forceIgnoredPaths: "",
-  split: false,
+  singleFile: false,
   excludePaths: "",
   forceIncludeFormats: "",
 };
@@ -95,7 +95,7 @@ test("export progress disables duplicate submission and success offers output ac
   state.exporting = false;
   state.lastExport = {
     outputDir: "/tmp/example", manifestPath: "/tmp/example/m.json", promptPath: "/tmp/example/baic_prompt.md",
-    graphPaths: [], filesExported: 1, packages: 1, autoSplitParts: 0,
+    graphPaths: [], filesExported: 1, packages: 1, autoSplitParts: 0, oversized: [],
   };
   const html = panelMarkup(panelSnapshot(state, settings));
   assert.match(html, />Reveal output</);

@@ -3,6 +3,9 @@
 pub const GZIP_PROMPT: &str = include_str!("../../../prompts/baic_prompt_gzip.md");
 pub const TEXT_PROMPT: &str = include_str!("../../../prompts/baic_prompt_text.md");
 
+/// Explains a filetree or code graph written as parts.
+pub const PARTS_PROMPT: &str = include_str!("../../../prompts/baic_prompt_parts.md");
+
 /// Prompt template for a transport (`tar-gz` or `text`).
 pub fn for_transport(transport: &str) -> Option<&'static str> {
     match transport {

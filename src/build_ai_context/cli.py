@@ -14,6 +14,7 @@ from typing import List
 from build_ai_context import filetree as filetree_module
 from build_ai_context import graph as graph_module
 from build_ai_context import sizecap
+from build_ai_context.writing import write_parts_prompt
 from build_ai_context import __version__
 from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
@@ -181,16 +182,16 @@ def build_parser() -> argparse.ArgumentParser:
             "tar-gz creates one Base64 text payload containing a deterministic tar.gz archive."
         ),
     )
-    parser.add_argument(
-        "--split",
+    split_group = parser.add_mutually_exclusive_group()
+    # Accepted for scripts written before splitting became the default.
+    split_group.add_argument("--split", action="store_true", help=argparse.SUPPRESS)
+    split_group.add_argument(
+        "--no-split",
         action="store_true",
         help=(
-            "Split tar-gz transport into deterministic Base64 payload parts, each no larger "
-            "than 19.9 MB. Files are encoded as independently compressed TAR members, packed "
-            "by exact compressed size, and reconstructed as one standard concatenated gzip "
-            "stream per payload. Without --split, tar-gz writes one payload unless it would pass "
-            "19.7 MB; then it is split the same way automatically. --tree and --graph outputs over "
-            "19.7 MB are always written as parts of 19.5-19.7 MB, with or without --split."
+            "Write each output as a single file, whatever its size. Without it, no generated "
+            "file is over 19.9 MB: a larger tar-gz payload, filetree or code graph is written "
+            "as numbered parts, and text bundles are closed before the limit."
         ),
     )
     parser.add_argument(
@@ -397,11 +398,22 @@ def _parts_summary(paths) -> str:
     return f"{len(paths)} parts of at most {sizecap.MAX_OUTPUT_BYTES / 1e6:.1f} MB · {total:,} bytes"
 
 
+def _warn_oversized(exporter, paths, no_split: bool) -> None:
+    """Name each written file over the size limit: --no-split output, or a very large manifest."""
+    for path in paths:
+        size = path.stat().st_size
+        if size > sizecap.MAX_OUTPUT_BYTES:
+            hint = " Leave out --no-split to get parts." if no_split else ""
+            exporter.print_warning(
+                f"{path.name} is {size:,} bytes, over the 19.9 MB that many chats accept.{hint}"
+            )
+
+
 def _print_written(exporter, label: str, paths) -> None:
     if len(paths) == 1:
         exporter.print_success(f"{label}: {paths[0]}")
         return
-    exporter.print_success(f"{label} in {len(paths)} parts (each at most 19.7 MB):")
+    exporter.print_success(f"{label} in {len(paths)} parts (each at most 19.9 MB):")
     for path in paths:
         exporter.print_success(f"  {path}")
 
@@ -461,17 +473,22 @@ def run_quick_artifacts(args) -> int:
         else:
             output_root = exporter.generated_files_dir(root)
         wrote_any = False
+        groups = []
 
         progress = ExportProgress(exporter._console)
         if getattr(args, "tree", False):
             filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
             with progress.stage("Writing filetree") as stage:
                 stage.describe(f"{len(all_files):,} paths")
-                parts = filetree_module.generate_filetree_parts(all_files, root)
+                parts = filetree_module.generate_filetree_parts(
+                    all_files, root, max_bytes=sizecap.NO_LIMIT if args.no_split else None
+                )
                 written = sizecap.write_parts(output_root / filetree_name, parts)
                 stage.complete(f"{len(all_files):,} paths · {_parts_summary(written)}")
             exporter.update_gitignore(root, filetree_name)
+            groups.append(("File tree", written))
             _print_written(exporter, "Filetree created", written)
+            _warn_oversized(exporter, written, args.no_split)
             wrote_any = True
 
         if getattr(args, "graph", False):
@@ -480,14 +497,26 @@ def run_quick_artifacts(args) -> int:
             graph_name = f"{folder_name}_code_graph_{timestamp}.{ext}"
             with progress.stage("Building code graph") as stage:
                 parts = graph_module.generate_graph_parts(
-                    all_files, root, output_format=output_format, on_progress=stage.update
+                    all_files,
+                    root,
+                    output_format=output_format,
+                    on_progress=stage.update,
+                    max_bytes=sizecap.NO_LIMIT if args.no_split else None,
                 )
                 stage.describe("writing")
                 written = sizecap.write_parts(output_root / graph_name, parts)
                 stage.complete(_parts_summary(written))
             exporter.update_gitignore(root, graph_name)
+            groups.append(("Code graph", written))
             _print_written(exporter, "Code graph created", written)
+            _warn_oversized(exporter, written, args.no_split)
             wrote_any = True
+
+        prompt_path = write_parts_prompt(
+            groups, output_root, folder_name, timestamp, resolve_task_content(args)
+        )
+        if prompt_path is not None:
+            exporter.print_success(f"Prompt for the parts: {prompt_path}")
 
         return 0 if wrote_any else 1
 
@@ -704,6 +733,10 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
         export_plan = build_export_plan(selected_files, args.transport, args.binary_policy)
         transport_files = list(export_plan.transport_files)
+        max_bytes = None if args.no_split else sizecap.MAX_OUTPUT_BYTES
+        filetree_content, filetree_parts = filetree_module.filetree_for_text(
+            all_files, root, max_bytes if args.transport == "text" else None
+        )
         if args.transport == "tar-gz":
             chunks = []
             warnings = [
@@ -725,6 +758,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     bundle_max_lines,
                     max_file_lines=effective_max_file_lines,
                     on_progress=stage.update,
+                    max_bytes=max_bytes,
                 )
                 stage.complete(
                     f"{len(chunks):,} chunks from {len(transport_files):,} "
@@ -749,6 +783,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                         bundle_max_lines,
                         max_file_lines=0,
                         on_progress=stage.update,
+                        max_bytes=max_bytes,
                     )
                     stage.complete(f"{len(forced_chunks):,} chunks")
                 chunks.extend(forced_chunks)
@@ -757,7 +792,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
                 skipped_during_split = [
                     item for item in skipped_during_split if item.get("path") not in forced_paths
-                ]
+                ] + [item for item in forced_items if item.get("reason") != "large_file_warning"]
         if args.transport == "tar-gz":
             bundles, skipped_during_pack = [], []
         else:
@@ -766,6 +801,8 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                     chunks,
                     bundle_max_lines,
                     on_progress=stage.update,
+                    max_bytes=max_bytes,
+                    first_bundle_bytes=filetree_module.embedded_bytes(filetree_content),
                 )
                 stage.complete(f"{len(bundles):,} bundles from {len(chunks):,} chunks")
         skipped_during_processing = skipped_during_split + skipped_during_pack
@@ -783,7 +820,6 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         # The filetree covers every scanned file: the whole project, or just the listed paths
         output_dir.mkdir(parents=True, exist_ok=True)
         with progress.stage("Writing filetree") as stage:
-            filetree_content = exporter.generate_filetree(all_files, root)
             stage.complete(f"{len(all_files):,} {'path' if len(all_files) == 1 else 'paths'}")
         folder_name = root.name.replace(" ", "_")
         filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
@@ -816,7 +852,8 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 transport=args.transport,
                 binary_policy=args.binary_policy,
                 policy_omissions=export_plan.omitted_files,
-                split=args.split,
+                no_split=args.no_split,
+                filetree_parts=filetree_parts,
                 on_progress=lambda phase, completed, total, detail: stage.update(
                     completed, total, f"{phase} · {detail}"
                 ),
@@ -831,13 +868,14 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 f"{'file' if len(transport_files) == 1 else 'files'}"
             )
 
-        if args.transport == "tar-gz" and not args.split:
+        if args.transport == "tar-gz" and not args.no_split:
             transport_info = json.loads(manifest_path.read_text(encoding="utf-8")).get("transport", {})
             if transport_info.get("auto_split"):
                 part_total = transport_info.get("payload_count")
                 exporter.print_info(
                     f"The payload was over {sizecap.MAX_OUTPUT_BYTES:,} bytes, so it was written as "
-                    f"{part_total} {'part' if part_total == 1 else 'parts'}, as with --split."
+                    f"{part_total} {'part' if part_total == 1 else 'parts'}. "
+                    "Use --no-split for a single file."
                 )
 
         overview_path = None
@@ -853,6 +891,11 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
                 stage.complete("project summary")
 
+        _warn_oversized(
+            exporter,
+            sorted(path for path in output_dir.iterdir() if timestamp in path.name),
+            args.no_split,
+        )
         exporter.print_success("\nExport complete.")
         exporter.print_path("Output directory : ", output_dir)
         exporter.print_path("Manifest         : ", manifest_path)

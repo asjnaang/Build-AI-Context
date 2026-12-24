@@ -22,13 +22,19 @@ data class ArtifactParams (
 	val root: String,
 	/// `txt` or `json`; the file tree is always text.
 	val format: String,
+	/// Write one file whatever its size.
+	val noSplit: Boolean,
 	val updateGitignore: Boolean
 )
 
 @Serializable
 data class ArtifactResult (
-	/// One path, or one for each part when the artifact is over 19.7 MB.
-	val paths: List<String>
+	/// One path, or one for each part when the artifact is over 19.9 MB.
+	val paths: List<String>,
+	/// The prompt that explains the parts; empty when there is one file.
+	val promptPath: String,
+	/// A sentence for each file over the size limit.
+	val oversized: List<String>
 )
 
 @Serializable
@@ -53,7 +59,8 @@ data class ExportParams (
 	val outputDir: String,
 	/// `tar-gz` or `text`.
 	val transport: String,
-	val split: Boolean,
+	/// Write one file whatever its size; by default an output over 19.9 MB becomes parts.
+	val noSplit: Boolean,
 	val redact: Boolean,
 	val forceBundle: Boolean,
 	/// `include`, `skip` or `compressed-only`; empty means `include`.
@@ -76,8 +83,10 @@ data class ExportResult (
 	val graphPaths: List<String>,
 	val filesExported: UInt,
 	val packages: UInt,
-	/// Parts an oversized tar-gz payload was split into without `split`; 0 when it was not.
-	val autoSplitParts: UInt
+	/// Parts an oversized tar-gz payload was split into; 0 when it was not.
+	val autoSplitParts: UInt,
+	/// A sentence for each file over the size limit.
+	val oversized: List<String>
 )
 
 @Serializable

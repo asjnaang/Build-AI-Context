@@ -8,7 +8,7 @@ export type PanelSettings = {
   forceIgnored: boolean;
   forceIgnoredPaths: string;
   version?: string;
-  split: boolean;
+  singleFile: boolean;
   excludePaths: string;
   excludeFormats: string;
   forceIncludeFormats: string;
@@ -46,7 +46,7 @@ export type PanelSnapshot = {
   forceIgnored: boolean;
   ignoredPaths: string;
   version: string;
-  split: boolean;
+  singleFile: boolean;
   excludePaths: string;
   excludeFormats: string;
   extraFormats: string;
@@ -108,7 +108,7 @@ export function panelSnapshot(
     forceIgnored: settings.forceIgnored,
     ignoredPaths: settings.forceIgnoredPaths,
     version: settings.version ?? "",
-    split: settings.split,
+    singleFile: settings.singleFile,
     excludePaths: settings.excludePaths,
     excludeFormats: settings.excludeFormats ?? "",
     extraFormats: settings.forceIncludeFormats,
@@ -199,7 +199,7 @@ export function panelMarkup(snapshot: PanelSnapshot): string {
     <label class="chip"><input type="checkbox" id="forceBundle" ${snapshot.forceBundle ? "checked" : ""}/> Include large files</label>
     <label class="chip"><input type="checkbox" id="forceIgnored" ${snapshot.forceIgnored ? "checked" : ""}/> Include ignored paths</label>
     <div class="option"><label for="ignoredPaths">Ignored paths to add</label><input id="ignoredPaths" aria-label="Ignored paths to add" placeholder="outputs/cache/,generated/" value="${attr(snapshot.ignoredPaths)}" /></div>
-    <label class="chip"><input type="checkbox" id="split" ${snapshot.split ? "checked" : ""}/> Split gzip payloads</label>
+    <label class="chip"><input type="checkbox" id="singleFile" ${snapshot.singleFile ? "checked" : ""}/> Single file (no split)</label>
     <input id="excludePaths" aria-label="Exclude paths" placeholder="Exclude paths" value="${attr(snapshot.excludePaths)}" />
     <input id="excludeFormats" aria-label="Exclude formats" placeholder="Exclude formats (.pdf, .md)" value="${attr(snapshot.excludeFormats)}" />
     <input id="extraFormats" aria-label="Extra formats" placeholder="Extra formats (.sqlite3)" value="${attr(snapshot.extraFormats)}" />

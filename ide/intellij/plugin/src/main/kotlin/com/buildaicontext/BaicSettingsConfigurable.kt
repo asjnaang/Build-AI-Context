@@ -17,7 +17,7 @@ class BaicSettingsConfigurable : Configurable {
     private val updateGitignore = JBCheckBox("Update .gitignore")
     private val forceBundle = JBCheckBox("Force bundle oversized files")
     private val forceIgnored = JBCheckBox("Force ignored paths")
-    private val split = JBCheckBox("Split gzip payloads under 19.9 MB")
+    private val singleFile = JBCheckBox("Single file (no split), even over 19.9 MB")
     private val writeGraph = ComboBox(arrayOf("off", "txt", "json"))
     private val transport = ComboBox(arrayOf("tar-gz", "text"))
     private val binaryPolicy = ComboBox(arrayOf("include", "skip", "compressed-only"))
@@ -61,7 +61,7 @@ class BaicSettingsConfigurable : Configurable {
                 cell(forceIgnored)
             }
             row {
-                cell(split)
+                cell(singleFile)
             }
             row {
                 cell(redact)
@@ -91,7 +91,7 @@ class BaicSettingsConfigurable : Configurable {
             updateGitignore.isSelected != s.updateGitignore ||
             forceBundle.isSelected != s.forceBundle ||
             forceIgnored.isSelected != s.forceIgnored ||
-            split.isSelected != s.split ||
+            singleFile.isSelected != s.singleFile ||
             (writeGraph.selectedItem as String) != s.writeGraph ||
             (transport.selectedItem as String) != s.transport ||
             (binaryPolicy.selectedItem as String) != s.binaryPolicy ||
@@ -113,7 +113,7 @@ class BaicSettingsConfigurable : Configurable {
         s.binaryPolicy = binaryPolicy.selectedItem as String
         s.forceBundle = forceBundle.isSelected
         s.forceIgnored = forceIgnored.isSelected
-        s.split = split.isSelected
+        s.singleFile = singleFile.isSelected
         s.excludePaths = excludePaths.text.trim()
         s.forceIncludeFormats = forceIncludeFormats.text.trim()
         s.task = task.text.trim()
@@ -132,7 +132,7 @@ class BaicSettingsConfigurable : Configurable {
         binaryPolicy.selectedItem = s.binaryPolicy
         forceBundle.isSelected = s.forceBundle
         forceIgnored.isSelected = s.forceIgnored
-        split.isSelected = s.split
+        singleFile.isSelected = s.singleFile
         excludePaths.text = s.excludePaths
         forceIncludeFormats.text = s.forceIncludeFormats
         task.text = s.task

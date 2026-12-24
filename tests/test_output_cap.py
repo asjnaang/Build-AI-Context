@@ -96,7 +96,7 @@ def test_cli_tree_and_graph_never_exceed_cap(tmp_path, monkeypatch, fmt):
 
 
 def test_tar_gz_payload_over_cap_is_split_automatically(tmp_path):
-    """Without --split, a payload that would pass 19.7 MB is written as --split parts instead."""
+    """A payload that would pass 19.9 MB is written as parts."""
     import base64
     import json
     import os
@@ -223,4 +223,160 @@ def test_auto_split_into_one_part_says_part(tmp_path, monkeypatch, capsys):
     args = build_parser().parse_args([str(tmp_path / "project"), "--all", "--output-dir", str(tmp_path / "out")])
     assert run_exporter(args, None)[0] == 0
     captured = capsys.readouterr()
-    assert "written as 1 part, as with --split" in " ".join((captured.out + captured.err).split())
+    assert "written as 1 part. Use --no-split for a single file." in " ".join((captured.out + captured.err).split())
+
+
+def _size_cases():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "ide/testdata/size-limit-cases.json"
+    return json.loads(path.read_text(encoding="utf-8"))["bundles"]
+
+
+@pytest.mark.parametrize("case", _size_cases(), ids=lambda case: case["name"])
+def test_text_bundles_shared_size_cases(tmp_path, case):
+    """The same cases run against the Rust core and the JetBrains engine."""
+    from pathlib import Path
+
+    from build_ai_context import chunking
+    from build_ai_context.models import SourceFile
+
+    files = []
+    for name, (count, width, char) in case["files"].items():
+        lines = [char * width] * count
+        files.append(SourceFile(
+            abs_path=tmp_path / name, rel_path=Path(name), category="config_docs", line_count=count,
+            size_bytes=0, sha256="", lines=lines, encoding="text",
+        ))
+    limit = case["max_bytes"]
+    chunks, skipped = chunking.split_into_chunks(files, case["max_lines"], False, 0, max_bytes=limit)
+    bundles, _ = chunking.pack_chunks(
+        chunks, case["max_lines"], max_bytes=limit, first_bundle_bytes=case.get("first_bundle_bytes", 0)
+    )
+    found = [
+        [f"{c.rel_path}:{c.start_line}-{c.end_line} {c.chunk_index}/{c.chunk_count}" for c in bundle]
+        for bundle in bundles
+    ]
+    assert found == case["expected"]
+    assert [item["path"] for item in skipped if item["reason"] == "line_exceeds_max_bytes"] == case.get("skipped", [])
+    if limit:
+        for index, bundle in enumerate(bundles):
+            size = sum(len(chunking.render_chunk_block(c).encode("utf-8")) for c in bundle)
+            assert size + (case.get("first_bundle_bytes", 0) if index == 0 else 0) <= limit
+
+
+def _project(tmp_path, count=150):
+    root = tmp_path / "project"
+    for i in range(count):
+        path = root / f"pkg{i % 7}" / f"mod_{i:03d}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"import os\n\ndef fn_{i}():\n    return {'x' * 60!r}\n", encoding="utf-8")
+    return root
+
+
+def _run(root, out, *extra):
+    from build_ai_context.cli import build_parser, run_exporter, run_quick_artifacts
+
+    args = build_parser().parse_args([str(root), "--output-dir", str(out), *extra])
+    return run_quick_artifacts(args) if args.tree or args.graph else run_exporter(args, None)[0]
+
+
+def _lower_limit(monkeypatch, high, low):
+    from build_ai_context import writing
+
+    monkeypatch.setattr(sizecap, "MAX_OUTPUT_BYTES", high)
+    monkeypatch.setattr(sizecap, "MIN_PART_BYTES", low)
+    monkeypatch.setattr(writing, "MAX_OUTPUT_BYTES", high)
+
+
+def test_split_map_gets_one_prompt_that_lists_every_part(tmp_path, monkeypatch):
+    _lower_limit(monkeypatch, 3_000, 2_500)
+    out = tmp_path / "out"
+    assert _run(_project(tmp_path), out, "--tree", "--graph", "--task", "Explain [FILES]") == 0
+    prompts = list(out.glob("*_parts_prompt_*.md"))
+    assert len(prompts) == 1
+    text = prompts[0].read_text(encoding="utf-8")
+    parts = [p.name for p in sorted(out.glob("*_part*of*.txt"))]
+    positions = [text.index(f"`{name}`") for name in parts if "_file_tree_" in name]
+    assert len(parts) > 3 and positions == sorted(positions)
+    assert all(f"`{name}`" in text for name in parts)
+    assert text.rstrip().endswith("Explain [FILES]")
+
+
+@pytest.mark.parametrize("extra", [[], ["--no-split"]])
+def test_whole_map_has_no_prompt(tmp_path, monkeypatch, extra, capsys):
+    if extra:
+        _lower_limit(monkeypatch, 3_000, 2_500)
+    out = tmp_path / "out"
+    assert _run(_project(tmp_path), out, "--tree", "--graph", *extra) == 0
+    assert len(list(out.iterdir())) == 2
+    assert ("over the 19.9 MB" in " ".join(capsys.readouterr().out.split())) is bool(extra)
+
+
+def test_text_export_keeps_every_file_under_the_limit(tmp_path, monkeypatch):
+    _lower_limit(monkeypatch, 6_000, 5_000)
+    out = tmp_path / "out"
+    root = _project(tmp_path, 400)
+    assert _run(root, out, "--all", "--transport", "text") == 0
+    manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
+    trees = manifest["filetree_files"]
+    assert len(trees) > 1
+    assert all((out / name).stat().st_size <= 6_000 for name in trees)
+    assert all(p.stat().st_size <= 6_000 for p in out.glob("*_bundle_*.txt"))
+    listed = "".join((out / name).read_text() for name in trees)
+    assert listed.count(".py,") == 400
+
+
+def test_filetree_that_leaves_no_room_fills_the_first_bundle_alone(tmp_path, monkeypatch):
+    from build_ai_context import filetree
+
+    root = _project(tmp_path, 60)
+    _lower_limit(monkeypatch, 1_700, 1_500)
+    out = tmp_path / "out"
+    assert _run(root, out, "--all", "--transport", "text") == 0
+    first = next(out.glob("*_bundle_001_*.txt")).read_text()
+    manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text())
+    assert "filetree_files" not in manifest and first.count("===== BEGIN FILE") <= 1
+    assert "===== FILETREE" in first and filetree.embedded_bytes("x") > 0
+    assert all(p.stat().st_size <= 1_700 for p in out.glob("*_bundle_*.txt"))
+
+
+@pytest.mark.parametrize("transport", ["tar-gz", "text"])
+def test_no_split_writes_one_file(tmp_path, monkeypatch, transport, capsys):
+    _lower_limit(monkeypatch, 2_000, 1_500)
+    out = tmp_path / "out"
+    assert _run(_project(tmp_path), out, "--all", "--no-split", "--transport", transport) == 0
+    pattern = "*_payload_*.txt" if transport == "tar-gz" else "*_bundle_*.txt"
+    assert len(list(out.glob(pattern))) == 1
+    assert not list(out.glob("*_part*"))
+    assert "Leave out --no-split" in " ".join(capsys.readouterr().out.split())
+
+
+def test_split_and_no_split_together_are_refused():
+    from build_ai_context.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--split", "--no-split", "."])
+
+
+def test_split_maps_match_the_shared_part_sizes():
+    from pathlib import Path
+
+    from build_ai_context import filetree, graph
+    from build_ai_context.models import SourceFile
+
+    path = Path(__file__).resolve().parents[1] / "ide/testdata/size-limit-cases.json"
+    for case in json.loads(path.read_text(encoding="utf-8"))["maps"]:
+        files = [
+            SourceFile(
+                abs_path=Path("/ws"), rel_path=Path(f"{case['prefix']}_{i}.py"), category="config_docs", line_count=1,
+                size_bytes=0, sha256="", lines=[f"def fn_{i}(): pass"], encoding="text",
+            )
+            for i in range(case["files"])
+        ]
+        if case["kind"] == "tree":
+            _, parts = filetree.filetree_for_text(files, Path("/ws"), case["max_bytes"])
+        else:
+            parts = graph.generate_graph_parts(files, Path("/ws"), case["kind"], max_bytes=case["max_bytes"])
+        assert [len(part.encode("utf-8")) for part in parts] == case["part_bytes"]

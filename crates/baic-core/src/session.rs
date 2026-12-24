@@ -486,7 +486,7 @@ impl Session {
         };
         let options = pipeline::ExportOptions {
             transport: params.transport.clone(),
-            split: params.split,
+            no_split: params.no_split,
             redact: params.redact,
             max_file_lines: if unlimited {
                 0
@@ -529,6 +529,15 @@ impl Session {
                 &outcome.output_dir,
                 json_format,
                 &outcome.timestamp,
+                params.no_split,
+            )
+            .map_err(|e| e.to_string())?;
+            crate::writer::write_parts_prompt(
+                &[("Code graph", graph_paths.clone())],
+                &outcome.output_dir,
+                &crate::filetree::folder_name(&self.root),
+                &outcome.timestamp,
+                Some(params.task.as_str()).filter(|task| !task.is_empty()),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -541,6 +550,14 @@ impl Session {
             files_exported: clamp(outcome.files_exported as u64),
             packages: clamp(outcome.packages),
             auto_split_parts: clamp(outcome.auto_split_parts.unwrap_or(0) as u64),
+            oversized: outcome
+                .oversized
+                .into_iter()
+                .chain(crate::writer::oversized_messages(
+                    &graph_paths,
+                    params.no_split,
+                ))
+                .collect(),
         })
     }
 
@@ -556,15 +573,30 @@ impl Session {
         let stamp = crate::filetree::generate_timestamp();
         let paths = if graph {
             let json_format = params.format == "json";
-            pipeline::write_graph(&self.files, &self.root, &dir, json_format, &stamp)
+            pipeline::write_graph(
+                &self.files,
+                &self.root,
+                &dir,
+                json_format,
+                &stamp,
+                params.no_split,
+            )
         } else {
-            pipeline::write_tree(&self.files, &self.root, &dir, &stamp)
+            pipeline::write_tree(&self.files, &self.root, &dir, &stamp, params.no_split)
         }
         .map_err(io)?;
         if params.update_gitignore {
             crate::filetree::update_gitignore(&self.root).map_err(io)?;
         }
+        let oversized = crate::writer::oversized_messages(&paths, params.no_split);
+        let label = if graph { "Code graph" } else { "File tree" };
+        let folder = crate::filetree::folder_name(&self.root);
+        let groups = [(label, paths.clone())];
+        let prompt =
+            crate::writer::write_parts_prompt(&groups, &dir, &folder, &stamp, None).map_err(io)?;
         Ok(ArtifactResult {
+            prompt_path: prompt.map_or(String::new(), |p| p.to_string_lossy().into_owned()),
+            oversized,
             paths: paths
                 .iter()
                 .map(|p| p.to_string_lossy().into_owned())
