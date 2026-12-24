@@ -1,4 +1,4 @@
 plugins {
-    kotlin("jvm") version "2.1.20" apply false
-    id("org.jetbrains.intellij.platform") version "2.18.1" apply false
+    kotlin("jvm") version "2.5.0" apply false
+    id("org.jetbrains.intellij.platform") version "2.20.1" apply false
 }
