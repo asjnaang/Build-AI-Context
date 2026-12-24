@@ -1,0 +1,24 @@
+{
+  "about": "A file link can hide what it points to, so no scanner exports one. A link's target inside the project is still exported under its own path and rules. {outside} is a folder beside the project.",
+  "files": {
+    "app.py": "print('app')\n",
+    ".gitignore": "ignored.txt\n",
+    "ignored.txt": "ignored-content\n",
+    ".env": "TOKEN=in-project\n"
+  },
+  "outside": { "private.txt": "outside-content\n", "rules": "keep\n" },
+  "links": {
+    "outside.md": "{outside}/private.txt",
+    "docs/relative.md": "../../outside/private.txt",
+    "env.md": ".env",
+    "ignored.md": "ignored.txt",
+    "alias.py": "app.py",
+    "dangling.md": "missing.md",
+    "loop.md": "loop.md",
+    "folder": "{outside}"
+  },
+  "force": ["outside.md"],
+  "exported": ["app.py"],
+  "skipped_links": 5,
+  "broken_links_the_cli_also_counts": 2
+}

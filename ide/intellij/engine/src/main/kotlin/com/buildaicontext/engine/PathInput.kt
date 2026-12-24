@@ -65,3 +65,11 @@ fun unmatchedPathsNote(missing: List<String>, forceIgnored: Boolean): String {
     return if (forceIgnored) "$head Check that each path exists inside this workspace."
     else "$head Git-ignored folders need Include ignored paths."
 }
+
+/** [path] relative to [root] with "/" separators, or null when it is outside. */
+fun pathInside(root: String, path: String): String? {
+    val base = java.nio.file.Path.of(root).toAbsolutePath().normalize()
+    val target = java.nio.file.Path.of(path).toAbsolutePath().normalize()
+    if (!target.startsWith(base)) return null
+    return base.relativize(target).joinToString("/") { it.toString() }.ifEmpty { "." }
+}

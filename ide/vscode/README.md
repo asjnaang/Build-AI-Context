@@ -19,13 +19,13 @@ In the Command Palette, run **Extensions: Install from VSIX…**, select the `ba
 ## Use
 
 1. Open and trust a folder. The catalog loads in the background.
-2. Open **Build AI Context** in the Activity Bar.
+2. Open **Build AI Context** in the Activity Bar. It starts on the open project; **…** at the top chooses any other folder on your computer, without opening another window. Everything then works on that folder, and output goes into its own `.gen_files/`. **Back to current project** returns. Changing the folder clears the search and the ticks.
 3. **Search files** matches path, filename, or category. **File format** narrows by extension (`All formats` clears it).
 4. Uncheck files you do not want, or use **Select all results**. Oversized files start unchecked and show `large`.
 5. Click **Export N files**. Only checked files in the current results are exported.
 6. **Restore gzip** unpacks a previous export. **Refresh** reloads the catalog.
 
-**Options** holds package (gzip/text), categories, content keywords, paths, and Advanced (ignored paths, large files, split gzip, extra formats). **Last export** opens the folder, manifest, and `baic_prompt.md`.
+**Options** holds package (gzip/text), categories, content keywords, paths, and Advanced (ignored paths, large files, single file, extra formats). An output over 19.9 MB is written as numbered parts unless **Single file (no split)** is on. **Last export** opens the folder, manifest, and `baic_prompt.md`.
 
 ## Mapping to `baic`
 

@@ -31,15 +31,22 @@ fun loadPolicy(): EnginePolicy {
 }
 
 fun loadPromptMd(transport: String = "text", task: String? = null): String {
-    val name = if (transport == "tar-gz") "baic_prompt_gzip.md" else "baic_prompt_text.md"
+    return applyTask(readPrompt(if (transport == "tar-gz") "baic_prompt_gzip.md" else "baic_prompt_text.md"), task)
+}
+
+/** The prompt for a filetree or code graph written as parts, with the list of its files. */
+internal fun loadPartsPrompt(listing: String, task: String?): String =
+    applyTask(readPrompt("baic_prompt_parts.md").replaceFirst("[FILES]", listing), task)
+
+private fun readPrompt(name: String): String {
     val stream = EnginePolicy::class.java.getResourceAsStream("/$name")
     if (stream != null) {
-        return applyTask(stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }, task)
+        return stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
     }
     var dir = Path.of(System.getProperty("user.dir")).toAbsolutePath()
     while (true) {
         val candidate = dir.resolve("prompts").resolve(name)
-        if (Files.isRegularFile(candidate)) return applyTask(Files.readString(candidate), task)
+        if (Files.isRegularFile(candidate)) return Files.readString(candidate)
         dir = dir.parent ?: break
     }
     error("Bundled prompt is missing: $name")

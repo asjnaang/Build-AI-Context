@@ -31,6 +31,7 @@ tasks.processResources {
     from(rootProject.projectDir.resolve("../../prompts")) {
         include("baic_prompt_text.md")
         include("baic_prompt_gzip.md")
+        include("baic_prompt_parts.md")
     }
 }
 

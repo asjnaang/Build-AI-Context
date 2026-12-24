@@ -22,13 +22,13 @@ In the IDE, go to **Settings → Plugins**, open the gear menu, and choose **Ins
 ## Use
 
 1. Open a project. The catalog loads in the background.
-2. Open the **Build AI Context** tool window (right side).
+2. Open the **Build AI Context** tool window (right side). It starts on the open project; **…** at the top chooses any other folder on your computer, without opening another window. Everything then works on that folder, and output goes into its own `.gen_files/`. **Back to current project** returns. Changing the folder clears the search and the ticks.
 3. **Search files** matches path, filename, or category. **File format** narrows by extension (`All formats` clears it).
 4. Uncheck files you do not want, or use **Select all results**. Oversized files start unchecked and show `large`.
 5. Click **Export N files**. Only checked files in the current results are exported.
 6. **Restore gzip** unpacks a previous export. **Refresh** reloads the catalog.
 
-**Options** holds package (gzip/text). **Selection Expand** holds categories, keywords, paths, ignored paths, large files, split gzip, and extra formats. **Last export** opens the folder and `baic_prompt.md`.
+**Export options** holds package (gzip/text), task, categories, keywords, filename and paths; its **Advanced options** hold ignored paths, large files, single file, exclusions and extra formats. An output over 19.9 MB is written as numbered parts unless **Single file (no split)** is on. **Last export** opens the folder and `baic_prompt.md`.
 
 ## Mapping to `baic`
 

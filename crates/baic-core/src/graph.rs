@@ -1,0 +1,993 @@
+//! The code graph (`--graph`): a catalog of symbols per file, ranked by PageRank over local imports, and
+//! the import list. Python files are read like the stdlib `ast` top level (via tree-sitter-python); other
+//! languages use the same regex engines as the Python CLI without its optional tree-sitter extra.
+
+use crate::pyjson;
+use crate::scan::SourceFile;
+use crate::sizecap::{self, JsonSection, Section};
+use crate::text;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::OnceLock;
+
+pub const GRAPHABLE_EXTENSIONS: &[&str] = &[
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".kts", ".swift", ".dart",
+];
+const JS_SUFFIXES: &[&str] = &[".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
+const JS_INDEX_NAMES: &[&str] = &[
+    "index.ts",
+    "index.tsx",
+    "index.js",
+    "index.jsx",
+    "index.mjs",
+    "index.cjs",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symbol {
+    pub kind: String,
+    pub name: String,
+    pub line: Option<usize>,
+}
+
+fn sym(kind: &str, name: impl Into<String>, line: usize) -> Symbol {
+    Symbol {
+        kind: kind.to_string(),
+        name: name.into(),
+        line: Some(line),
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FileFacts {
+    pub path: String,
+    pub symbols: Vec<Symbol>,
+    pub imports: Vec<String>,
+    pub engine: &'static str,
+    pub error: bool,
+}
+
+pub fn is_graphable(rel_path: &str) -> bool {
+    let suffix = crate::paths::suffix(crate::paths::name(rel_path)).to_lowercase();
+    GRAPHABLE_EXTENSIONS.contains(&suffix.as_str())
+}
+
+/// The text Python builds for a file: decoded lines joined with `\n`.
+fn source_text(file: &SourceFile) -> String {
+    match &file.bytes {
+        Some(bytes) => text::splitlines(&text::decode(bytes)).join("\n"),
+        None => String::new(),
+    }
+}
+
+fn keep_func_name(name: &str) -> bool {
+    static DUNDER: OnceLock<Regex> = OnceLock::new();
+    name == "__init__"
+        || !DUNDER
+            .get_or_init(|| Regex::new(r"^__\w+__$").unwrap())
+            .is_match(name)
+}
+
+fn unique(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .into_iter()
+        .filter(|v| !v.is_empty() && seen.insert(v.clone()))
+        .collect()
+}
+
+fn dedupe_symbols(symbols: Vec<Symbol>) -> Vec<Symbol> {
+    let mut seen = HashSet::new();
+    symbols
+        .into_iter()
+        .filter(|s| seen.insert((s.kind.clone(), s.name.clone())))
+        .collect()
+}
+
+/// `extract_file`.
+pub fn extract_file(file: &SourceFile) -> FileFacts {
+    let path = file.rel_path.clone();
+    let suffix = crate::paths::suffix(crate::paths::name(&path)).to_lowercase();
+    let text = source_text(file);
+    if suffix == ".py" {
+        return extract_python(path, &text);
+    }
+    extract_heuristic(path, &suffix, &text)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Python: the module's top level, as `ast.parse(text).body` gives it.
+
+fn node_text<'a>(node: tree_sitter::Node, src: &'a [u8]) -> &'a str {
+    std::str::from_utf8(&src[node.byte_range()]).unwrap_or_default()
+}
+
+/// A dotted name as `ast` normalizes it (`a . b` is `a.b`).
+fn dotted(node: tree_sitter::Node, src: &[u8]) -> String {
+    let mut cursor = node.walk();
+    let parts: Vec<&str> = node
+        .named_children(&mut cursor)
+        .filter(|c| c.kind() == "identifier")
+        .map(|c| node_text(c, src))
+        .collect();
+    if parts.is_empty() {
+        node_text(node, src).to_string()
+    } else {
+        parts.join(".")
+    }
+}
+
+fn line_of(node: tree_sitter::Node) -> usize {
+    node.start_position().row + 1
+}
+
+/// Unwrap `decorated_definition` to the class or function it decorates.
+fn definition(node: tree_sitter::Node) -> tree_sitter::Node {
+    if node.kind() == "decorated_definition" {
+        if let Some(inner) = node.child_by_field_name("definition") {
+            return inner;
+        }
+    }
+    node
+}
+
+fn extract_python(path: String, text: &str) -> FileFacts {
+    let error = || FileFacts {
+        path: path.clone(),
+        engine: "error",
+        error: true,
+        ..Default::default()
+    };
+    // CPython refuses a byte-order mark or a NUL inside a source string.
+    if text.starts_with('\u{feff}') || text.contains('\0') {
+        return error();
+    }
+    let mut parser = tree_sitter::Parser::new();
+    if parser
+        .set_language(&tree_sitter_python::LANGUAGE.into())
+        .is_err()
+    {
+        return error();
+    }
+    let src = text.as_bytes();
+    let Some(tree) = parser.parse(src, None) else {
+        return error();
+    };
+    let root = tree.root_node();
+    if root.has_error() {
+        return error();
+    }
+    let mut symbols = Vec::new();
+    let mut imports = Vec::new();
+    let mut cursor = root.walk();
+    for top in root.named_children(&mut cursor) {
+        let node = definition(top);
+        match node.kind() {
+            "class_definition" => {
+                let Some(name) = node.child_by_field_name("name") else {
+                    continue;
+                };
+                let class_name = node_text(name, src).to_string();
+                symbols.push(sym("class", class_name.clone(), line_of(node)));
+                if let Some(body) = node.child_by_field_name("body") {
+                    let mut inner = body.walk();
+                    for child in body.named_children(&mut inner) {
+                        let def = definition(child);
+                        if def.kind() != "function_definition" {
+                            continue;
+                        }
+                        if let Some(fname) = def.child_by_field_name("name") {
+                            let fname = node_text(fname, src);
+                            if keep_func_name(fname) {
+                                symbols.push(sym(
+                                    "method",
+                                    format!("{class_name}.{fname}"),
+                                    line_of(def),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            "function_definition" => {
+                if let Some(fname) = node.child_by_field_name("name") {
+                    let fname = node_text(fname, src);
+                    if keep_func_name(fname) {
+                        symbols.push(sym("fn", fname, line_of(node)));
+                    }
+                }
+            }
+            "import_statement" => {
+                let mut c = node.walk();
+                for name in node.children_by_field_name("name", &mut c) {
+                    let target = if name.kind() == "aliased_import" {
+                        name.child_by_field_name("name").map(|n| dotted(n, src))
+                    } else {
+                        Some(dotted(name, src))
+                    };
+                    if let Some(target) = target {
+                        if !target.is_empty() && target != "__future__" {
+                            imports.push(target);
+                        }
+                    }
+                }
+            }
+            "import_from_statement" => {
+                let Some(module) = node.child_by_field_name("module_name") else {
+                    continue;
+                };
+                if module.kind() == "relative_import" {
+                    let mut c = module.walk();
+                    let mut dots = String::new();
+                    let mut name = String::new();
+                    for part in module.named_children(&mut c) {
+                        match part.kind() {
+                            "import_prefix" => dots = node_text(part, src).replace(' ', ""),
+                            "dotted_name" => name = dotted(part, src),
+                            _ => {}
+                        }
+                    }
+                    imports.push(format!("{dots}{name}"));
+                } else {
+                    let name = dotted(module, src);
+                    if name != "__future__" {
+                        imports.push(name);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    FileFacts {
+        path,
+        symbols,
+        imports: unique(imports),
+        engine: "ast",
+        error: false,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Regex engines for the other languages.
+
+fn re(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("graph patterns compile")
+}
+
+macro_rules! cached {
+    ($pattern:expr) => {{
+        static CELL: OnceLock<Regex> = OnceLock::new();
+        CELL.get_or_init(|| re($pattern))
+    }};
+}
+
+fn line_at(text: &str, index: usize) -> usize {
+    text[..index].matches('\n').count() + 1
+}
+
+fn py_strip(line: &str) -> &str {
+    line.trim_matches(text::is_py_space)
+}
+
+fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
+    let mut symbols = Vec::new();
+    let mut imports = Vec::new();
+    match suffix {
+        ".js" | ".jsx" | ".mjs" | ".cjs" | ".ts" | ".tsx" => {
+            for m in cached!(
+                r#"(?:import|export)\s+(?:type\s+)?(?:[^'"\n]+?\s+from\s+)?['"]([^'"]+)['"]"#
+            )
+            .captures_iter(text)
+            {
+                imports.push(m[1].to_string());
+            }
+            for m in cached!(r#"require\s*\(\s*['"]([^'"]+)['"]\s*\)"#).captures_iter(text) {
+                imports.push(m[1].to_string());
+            }
+            let mut add = |pattern: &Regex, kind: &str| {
+                for m in pattern.captures_iter(text) {
+                    symbols.push(sym(kind, &m[1], line_at(text, m.get(0).unwrap().start())));
+                }
+            };
+            add(
+                cached!(
+                    r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)"
+                ),
+                "fn",
+            );
+            add(
+                cached!(r"(?m)^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"),
+                "class",
+            );
+            add(
+                cached!(
+                    r"(?m)^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"
+                ),
+                "fn",
+            );
+            add(
+                cached!(r"(?m)^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)"),
+                "interface",
+            );
+            add(
+                cached!(r"(?m)^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
+                "type",
+            );
+        }
+        ".kt" | ".kts" => {
+            imports.extend(import_lines(text, cached!(r"(?m)^import\s+([^\s;]+)")));
+            symbols.extend(kotlin_symbols(text));
+        }
+        ".swift" => {
+            imports.extend(import_lines(
+                text,
+                cached!(r"(?m)^import\s+([A-Za-z_][\w.]*)"),
+            ));
+            symbols.extend(swift_symbols(text));
+        }
+        ".java" => {
+            imports.extend(import_lines(
+                text,
+                cached!(r"(?m)^import\s+(?:static\s+)?([^\s;]+)"),
+            ));
+            symbols.extend(java_symbols(text));
+        }
+        ".dart" => {
+            imports.extend(import_lines(
+                text,
+                cached!(r#"(?m)^import\s+['"]([^'"]+)['"]"#),
+            ));
+            symbols.extend(dart_symbols(text));
+        }
+        _ => {}
+    }
+    FileFacts {
+        path,
+        symbols: dedupe_symbols(symbols),
+        imports: unique(imports),
+        engine: "heuristic",
+        error: false,
+    }
+}
+
+fn import_lines(text: &str, pattern: &Regex) -> Vec<String> {
+    pattern
+        .captures_iter(text)
+        .map(|m| m[1].trim_end_matches(';').to_string())
+        .collect()
+}
+
+fn kotlin_symbols(text: &str) -> Vec<Symbol> {
+    let class_re = cached!(
+        r"^(?:(?:public|private|internal|protected|open|data|sealed|abstract)\s+)*(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)"
+    );
+    let fn_re = cached!(
+        r"^(?:(?:public|private|internal|protected|override|suspend)\s+)*fun\s+([A-Za-z_][\w]*)\s*\("
+    );
+    let mut symbols = Vec::new();
+    let mut current: Option<String> = None;
+    let mut class_depth: Option<i64> = None;
+    let mut depth: i64 = 0;
+    for (index, raw) in text::splitlines(text).into_iter().enumerate() {
+        let lineno = index + 1;
+        let line = py_strip(raw);
+        let closing = line.matches('}').count() as i64;
+        if current.is_some() && class_depth.is_some_and(|d| depth - closing < d) {
+            current = None;
+            class_depth = None;
+        }
+        if let Some(m) = class_re.captures(line) {
+            let kind = if m[1].contains("enum") { "enum" } else { &m[1] };
+            current = Some(m[2].to_string());
+            class_depth = Some(depth);
+            symbols.push(sym(kind, &m[2], lineno));
+        } else if let Some(m) = fn_re.captures(line) {
+            match &current {
+                Some(class) => symbols.push(sym("method", format!("{class}.{}", &m[1]), lineno)),
+                None => symbols.push(sym("fn", &m[1], lineno)),
+            }
+        }
+        depth += line.matches('{').count() as i64 - closing;
+    }
+    symbols
+}
+
+fn swift_symbols(text: &str) -> Vec<Symbol> {
+    let type_re = cached!(
+        r"^(?:(?:public|private|internal|open|final|fileprivate)\s+)*(class|struct|enum|protocol|actor)\s+([A-Za-z_][\w]*)"
+    );
+    let fn_re = cached!(
+        r"^(?:(?:public|private|internal|open|override|static|mutating)\s+)*func\s+([A-Za-z_][\w]*)\s*\("
+    );
+    let mut symbols = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut type_depth: Option<i64> = None;
+    let mut depth: i64 = 0;
+    for (index, raw) in text::splitlines(text).into_iter().enumerate() {
+        let lineno = index + 1;
+        let line = py_strip(raw);
+        let closing = line.matches('}').count() as i64;
+        if current.is_some() && type_depth.is_some_and(|d| depth - closing < d) {
+            current = None;
+            type_depth = None;
+        }
+        if let Some(m) = type_re.captures(line) {
+            current = Some((m[1].to_string(), m[2].to_string()));
+            type_depth = Some(depth);
+            symbols.push(sym(&m[1], &m[2], lineno));
+        } else if let Some(m) = fn_re.captures(line) {
+            match &current {
+                Some((kind, name)) if kind != "protocol" => {
+                    symbols.push(sym("method", format!("{name}.{}", &m[1]), lineno))
+                }
+                _ => symbols.push(sym("fn", &m[1], lineno)),
+            }
+        }
+        depth += line.matches('{').count() as i64 - closing;
+    }
+    symbols
+}
+
+fn java_symbols(text: &str) -> Vec<Symbol> {
+    let type_re = cached!(
+        r"^(?:(?:public|private|protected|abstract|final|static)\s+)*(class|interface|enum)\s+([A-Za-z_][\w]*)"
+    );
+    let method_re = cached!(
+        r"^(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+(?:[\w.<>,\[\]?]+\s+)+([A-Za-z_][\w]*)\s*\("
+    );
+    let mut symbols = Vec::new();
+    let mut current: Option<String> = None;
+    for (index, raw) in text::splitlines(text).into_iter().enumerate() {
+        let lineno = index + 1;
+        let line = py_strip(raw);
+        if let Some(m) = type_re.captures(line) {
+            current = Some(m[2].to_string());
+            symbols.push(sym(&m[1], &m[2], lineno));
+            continue;
+        }
+        if let (Some(m), Some(class)) = (method_re.captures(line), &current) {
+            let name = &m[1];
+            if name != class && !["if", "for", "while", "switch"].contains(&name) {
+                symbols.push(sym("method", format!("{class}.{name}"), lineno));
+            }
+        }
+    }
+    symbols
+}
+
+fn dart_symbols(text: &str) -> Vec<Symbol> {
+    let mut symbols: Vec<Symbol> = Vec::new();
+    for m in cached!(r"(?m)^\s*(?:class|mixin)\s+([A-Za-z_][\w]*)").captures_iter(text) {
+        symbols.push(sym(
+            "class",
+            &m[1],
+            line_at(text, m.get(0).unwrap().start()),
+        ));
+    }
+    for m in cached!(
+        r"(?m)^\s*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
+    )
+    .captures_iter(text)
+    {
+        let name = &m[1];
+        if ["if", "for", "while", "switch", "catch"].contains(&name) {
+            continue;
+        }
+        if symbols.iter().any(|s| s.name == name && s.kind == "class") {
+            continue;
+        }
+        symbols.push(sym("fn", name, line_at(text, m.get(0).unwrap().start())));
+    }
+    symbols
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Import resolution, PageRank and layout.
+
+fn normalize_rel(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+fn suffix_lower(path: &str) -> String {
+    crate::paths::suffix(crate::paths::name(path)).to_lowercase()
+}
+
+fn suffixes_for(from_path: &str) -> Vec<&'static str> {
+    let preferred: &[&str] = match suffix_lower(from_path).as_str() {
+        ".py" => &[".py"],
+        ".js" | ".jsx" | ".mjs" | ".cjs" | ".ts" | ".tsx" => JS_SUFFIXES,
+        ".kt" | ".kts" => &[".kt", ".kts", ".java"],
+        ".java" => &[".java", ".kt", ".kts"],
+        ".swift" => &[".swift"],
+        ".dart" => &[".dart"],
+        _ => &[],
+    };
+    let fallback = [".py"]
+        .iter()
+        .chain(JS_SUFFIXES)
+        .chain(&[".kt", ".kts", ".swift", ".java", ".dart"]);
+    let mut ordered = Vec::new();
+    for s in preferred.iter().chain(fallback) {
+        if !ordered.contains(s) {
+            ordered.push(*s);
+        }
+    }
+    ordered
+}
+
+/// `PurePosixPath(path).parent` as text (`""` for the top level).
+fn parent(path: &str) -> String {
+    match path.rfind('/') {
+        Some(i) => path[..i].to_string(),
+        None => String::new(),
+    }
+}
+
+fn join(base: &str, rest: &str) -> String {
+    if base.is_empty() || base == "." {
+        rest.to_string()
+    } else {
+        format!("{base}/{rest}")
+    }
+}
+
+fn match_existing(candidate: &str, paths: &HashSet<String>, from_path: &str) -> Option<String> {
+    let normalized = normalize_rel(candidate);
+    if paths.contains(&normalized) {
+        return Some(normalized);
+    }
+    for suffix in suffixes_for(from_path) {
+        let with = normalize_rel(&format!("{normalized}{suffix}"));
+        if paths.contains(&with) {
+            return Some(with);
+        }
+    }
+    let from_suffix = suffix_lower(from_path);
+    if from_suffix == ".py" || from_path.is_empty() {
+        let init = normalize_rel(&format!("{normalized}/__init__.py"));
+        if paths.contains(&init) {
+            return Some(init);
+        }
+    }
+    if JS_SUFFIXES.contains(&from_suffix.as_str()) || from_path.is_empty() {
+        for index in JS_INDEX_NAMES {
+            let indexed = normalize_rel(&format!("{normalized}/{index}"));
+            if paths.contains(&indexed) {
+                return Some(indexed);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_import(
+    from_path: &str,
+    spec: &str,
+    paths: &HashSet<String>,
+    stems: &HashMap<String, Vec<String>>,
+) -> Option<String> {
+    if spec.is_empty() || spec == "__future__" {
+        return None;
+    }
+    let origin = parent(from_path);
+    if spec.starts_with('.') {
+        if spec.starts_with("./") || spec.starts_with("../") {
+            return match_existing(&join(&origin, spec), paths, from_path);
+        }
+        let dots = spec.len() - spec.trim_start_matches('.').len();
+        let remainder = &spec[dots..];
+        let mut dest = origin;
+        for _ in 0..dots.saturating_sub(1) {
+            dest = parent(&dest);
+        }
+        if !remainder.is_empty() {
+            dest = join(&dest, &remainder.replace('.', "/"));
+        }
+        return match_existing(&dest, paths, from_path);
+    }
+    let pathish_suffixes = [".dart", ".kt", ".swift", ".java"];
+    if spec.contains('/')
+        || JS_SUFFIXES
+            .iter()
+            .chain(&pathish_suffixes)
+            .any(|s| spec.ends_with(s))
+    {
+        if spec.starts_with("package:") {
+            return None;
+        }
+        let candidate = if spec.starts_with('/') {
+            spec.trim_start_matches('/').to_string()
+        } else {
+            join(&origin, spec)
+        };
+        return match_existing(&candidate, paths, from_path);
+    }
+    let cleaned = spec.trim_end_matches(['.', '*']);
+    if let Some(found) = match_existing(&cleaned.replace('.', "/"), paths, from_path) {
+        return Some(found);
+    }
+    let name = spec.rsplit('.').next().unwrap_or(spec);
+    match stems.get(name) {
+        Some(matches) if matches.len() == 1 => Some(matches[0].clone()),
+        _ => None,
+    }
+}
+
+/// CPython 3.12+ `sum()` of floats (Neumaier compensated summation).
+fn py_sum(values: impl Iterator<Item = f64>) -> f64 {
+    let mut total = 0.0f64;
+    let mut compensation = 0.0f64;
+    for x in values {
+        let t = total + x;
+        if total.abs() >= x.abs() {
+            compensation += (total - t) + x;
+        } else {
+            compensation += (x - t) + total;
+        }
+        total = t;
+    }
+    if compensation != 0.0 && compensation.is_finite() {
+        total += compensation;
+    }
+    total
+}
+
+fn pagerank(nodes: &[String], edges: &[(String, String)]) -> HashMap<String, f64> {
+    const DAMPING: f64 = 0.85;
+    let mut unique: Vec<&str> = Vec::new();
+    let mut seen = HashSet::new();
+    for node in nodes {
+        if seen.insert(node.as_str()) {
+            unique.push(node);
+        }
+    }
+    if unique.is_empty() {
+        return HashMap::new();
+    }
+    let n = unique.len() as f64;
+    let mut incoming: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut outdeg: HashMap<&str, usize> = HashMap::new();
+    for (src, dst) in edges {
+        if seen.contains(src.as_str()) && seen.contains(dst.as_str()) && src != dst {
+            incoming.entry(dst).or_default().push(src);
+            *outdeg.entry(src).or_default() += 1;
+        }
+    }
+    let mut rank: HashMap<&str, f64> = unique.iter().map(|&node| (node, 1.0 / n)).collect();
+    for _ in 0..20 {
+        let dangling = py_sum(
+            unique
+                .iter()
+                .filter(|node| outdeg.get(*node).copied().unwrap_or(0) == 0)
+                .map(|node| rank[node]),
+        );
+        let mut next = HashMap::new();
+        for &node in &unique {
+            let inbound = py_sum(
+                incoming
+                    .get(node)
+                    .into_iter()
+                    .flatten()
+                    .map(|src| rank[src] / outdeg[src] as f64),
+            );
+            next.insert(
+                node,
+                (1.0 - DAMPING) / n + DAMPING * (inbound + dangling / n),
+            );
+        }
+        rank = next;
+    }
+    rank.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+fn language_label(file: &SourceFile) -> String {
+    match suffix_lower(&file.rel_path).as_str() {
+        ".py" => "python",
+        ".ts" | ".tsx" => "typescript",
+        ".js" | ".jsx" | ".mjs" | ".cjs" => "javascript",
+        ".kt" | ".kts" => "kotlin",
+        ".java" => "java",
+        ".swift" => "swift",
+        ".dart" => "dart",
+        _ => return file.category.clone(),
+    }
+    .to_string()
+}
+
+struct GraphData {
+    root_name: String,
+    file_count: usize,
+    parsed: usize,
+    skipped: usize,
+    engines: String,
+    languages: BTreeMap<String, usize>,
+    catalog: Vec<FileFacts>,
+    ranks: HashMap<String, f64>,
+    imports: Vec<(String, String)>,
+}
+
+fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
+    use rayon::prelude::*;
+    let graphable: Vec<&SourceFile> = files.iter().filter(|f| is_graphable(&f.rel_path)).collect();
+    let facts: Vec<FileFacts> = graphable.par_iter().map(|f| extract_file(f)).collect();
+    let mut languages: BTreeMap<String, usize> = BTreeMap::new();
+    for file in &graphable {
+        *languages.entry(language_label(file)).or_default() += 1;
+    }
+    let parsed = facts.iter().filter(|f| !f.error).count();
+    let used: HashSet<&str> = facts
+        .iter()
+        .filter(|f| !f.error)
+        .map(|f| f.engine)
+        .collect();
+    let engines: Vec<&str> = ["ast", "tree-sitter", "heuristic"]
+        .into_iter()
+        .filter(|e| used.contains(e))
+        .collect();
+    let paths: HashSet<String> = files.iter().map(|f| f.rel_path.clone()).collect();
+    let mut stems: HashMap<String, Vec<String>> = HashMap::new();
+    for path in &paths {
+        stems
+            .entry(crate::paths::stem(crate::paths::name(path)).to_string())
+            .or_default()
+            .push(path.clone());
+    }
+    let mut sorted: Vec<&FileFacts> = facts.iter().collect();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut rows: Vec<(String, String, bool)> = Vec::new();
+    for item in sorted {
+        for raw in &item.imports {
+            match resolve_import(&item.path, raw, &paths, &stems) {
+                Some(found) => rows.push((item.path.clone(), found, true)),
+                None => rows.push((item.path.clone(), raw.clone(), false)),
+            }
+        }
+    }
+    let nodes: Vec<String> = facts.iter().map(|f| f.path.clone()).collect();
+    let edges: Vec<(String, String)> = rows
+        .iter()
+        .filter(|(_, _, resolved)| *resolved)
+        .map(|(s, d, _)| (s.clone(), d.clone()))
+        .collect();
+    let ranks = pagerank(&nodes, &edges);
+    let mut catalog: Vec<FileFacts> = facts
+        .into_iter()
+        .filter(|f| !f.symbols.is_empty())
+        .collect();
+    catalog.sort_by(|a, b| {
+        let ra = ranks.get(&a.path).copied().unwrap_or(0.0);
+        let rb = ranks.get(&b.path).copied().unwrap_or(0.0);
+        rb.partial_cmp(&ra)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    GraphData {
+        root_name: root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        file_count: files.len(),
+        parsed,
+        skipped: files.len() - graphable.len(),
+        engines: if engines.is_empty() {
+            "none".to_string()
+        } else {
+            engines.join(", ")
+        },
+        languages,
+        catalog,
+        ranks,
+        imports: rows.into_iter().map(|(s, d, _)| (s, d)).collect(),
+    }
+}
+
+fn symbol_line(symbol: &Symbol) -> String {
+    match symbol.line {
+        Some(line) if line > 0 => format!("{}: {} @{line},", symbol.kind, symbol.name),
+        _ => format!("{}: {},", symbol.kind, symbol.name),
+    }
+}
+
+fn txt_layout(data: &GraphData) -> (Vec<String>, Vec<Section>) {
+    let languages = if data.languages.is_empty() {
+        "-".to_string()
+    } else {
+        data.languages
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let header = vec![
+        format!("root: {}", data.root_name),
+        format!("file_count: {}", data.file_count),
+        format!("parsed: {}", data.parsed),
+        format!("skipped: {}", data.skipped),
+        format!("engine: {}", data.engines),
+        format!("languages: {languages}"),
+    ];
+    let catalog = data
+        .catalog
+        .iter()
+        .map(|item| {
+            let mut lines = vec![
+                format!("{}:", item.path),
+                format!(
+                    "  rank: {:.4},",
+                    data.ranks.get(&item.path).copied().unwrap_or(0.0)
+                ),
+            ];
+            lines.extend(item.symbols.iter().map(|s| format!("  {}", symbol_line(s))));
+            lines.join("\n")
+        })
+        .collect();
+    let imports = data
+        .imports
+        .iter()
+        .map(|(s, d)| format!("{s} --> {d},"))
+        .collect();
+    (
+        header,
+        vec![
+            ("catalog:".to_string(), catalog),
+            ("imports:".to_string(), imports),
+        ],
+    )
+}
+
+fn json_sections(data: &GraphData) -> (Map<String, Value>, Vec<JsonSection>) {
+    let mut header = Map::new();
+    header.insert("root".into(), json!(data.root_name));
+    header.insert("file_count".into(), json!(data.file_count));
+    header.insert("parsed".into(), json!(data.parsed));
+    header.insert("skipped".into(), json!(data.skipped));
+    header.insert("engine".into(), json!(data.engines));
+    let languages: Map<String, Value> = data
+        .languages
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
+    header.insert("languages".into(), Value::Object(languages));
+    let catalog = data
+        .catalog
+        .iter()
+        .map(|item| {
+            let symbols: Vec<Value> = item
+                .symbols
+                .iter()
+                .map(|s| {
+                    let mut entry = Map::new();
+                    entry.insert("kind".into(), json!(s.kind));
+                    entry.insert("name".into(), json!(s.name));
+                    if let Some(line) = s.line.filter(|&l| l > 0) {
+                        entry.insert("line".into(), json!(line));
+                    }
+                    Value::Object(entry)
+                })
+                .collect();
+            let rank = pyjson::round(data.ranks.get(&item.path).copied().unwrap_or(0.0), 6);
+            let mut entry = Map::new();
+            entry.insert("path".into(), json!(item.path));
+            entry.insert(
+                "rank".into(),
+                Value::Number(serde_json::Number::from_f64(rank).unwrap_or(0.into())),
+            );
+            entry.insert("symbols".into(), Value::Array(symbols));
+            Value::Object(entry)
+        })
+        .collect();
+    let imports = data
+        .imports
+        .iter()
+        .map(|(s, d)| json!({"from": s, "to": d}))
+        .collect();
+    (
+        header,
+        vec![
+            ("catalog".to_string(), catalog),
+            ("imports".to_string(), imports),
+        ],
+    )
+}
+
+/// `generate_graph_parts`: the graph as one string, or parts that each fit the size cap.
+pub fn generate_parts(
+    files: &[SourceFile],
+    root: &Path,
+    json_format: bool,
+    max_bytes: usize,
+) -> Vec<String> {
+    let data = graph_data(files, root);
+    if json_format {
+        let (header, sections) = json_sections(&data);
+        return sizecap::split_json(&header, &sections, Some(max_bytes), None);
+    }
+    let (header, sections) = txt_layout(&data);
+    sizecap::split_text(&header, &sections, Some(max_bytes), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(text: &str) -> FileFacts {
+        extract_python("m.py".to_string(), text)
+    }
+
+    #[test]
+    fn python_top_level_like_ast() {
+        let f = facts(
+            "import a . b as c, d\nfrom . import x\nfrom ..p.q import y\nfrom __future__ import annotations\n\
+             import __future__\n\nclass A:\n    @property\n    def p(self): pass\n    async def q(self): pass\n    \
+             def __repr__(self): pass\n    def __init__(self): pass\n    try:\n        def hidden(self): pass\n    \
+             except Exception:\n        pass\n\n@dec\ndef f(): pass\n\nif True:\n    def g(): pass\n\n\
+             type X = int\ndef h[T](a: T): pass\n",
+        );
+        assert_eq!(f.engine, "ast");
+        assert_eq!(f.imports, ["a.b", "d", ".", "..p.q"]);
+        let names: Vec<(String, usize)> = f
+            .symbols
+            .iter()
+            .map(|s| (s.name.clone(), s.line.unwrap()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("A".to_string(), 7),
+                ("A.p".to_string(), 9),
+                ("A.q".to_string(), 10),
+                ("A.__init__".to_string(), 12),
+                ("f".to_string(), 19),
+                ("h".to_string(), 25),
+            ]
+        );
+    }
+
+    #[test]
+    fn syntax_errors_and_bom_are_errors() {
+        assert!(facts("def f(:\n").error);
+        assert!(facts("\u{feff}x = 1\n").error);
+        assert!(!facts("x = 1\n").error);
+    }
+
+    #[test]
+    fn compensated_sum_matches_cpython() {
+        // math.fsum-like result that naive left-to-right addition misses.
+        assert_eq!(py_sum([1e16, 1.0, -1e16].into_iter()), 1.0);
+        assert_eq!(py_sum([0.1; 10].into_iter()), 1.0);
+    }
+
+    #[test]
+    fn imports_resolve_like_python() {
+        let paths: HashSet<String> = ["pkg/__init__.py", "pkg/mod.py", "web/index.ts", "web/a.ts"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let stems = HashMap::new();
+        assert_eq!(
+            resolve_import("pkg/x.py", ".mod", &paths, &stems).as_deref(),
+            Some("pkg/mod.py")
+        );
+        assert_eq!(
+            resolve_import("main.py", "pkg", &paths, &stems).as_deref(),
+            Some("pkg/__init__.py")
+        );
+        assert_eq!(
+            resolve_import("web/a.ts", "./", &paths, &stems).as_deref(),
+            Some("web/index.ts")
+        );
+        assert_eq!(resolve_import("web/a.ts", "react", &paths, &stems), None);
+    }
+}

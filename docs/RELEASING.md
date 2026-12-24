@@ -20,7 +20,7 @@ Platform IDEs from one build.
 Releases are automatic. Nobody uploads by hand and nobody pushes release tags.
 
 1. Open a pull request against `main`. `ide-hosts.yml` runs on every pull request:
-   Python tests, the TypeScript engine tests, VS Code compile and tests, VSIX
+   Python tests, the Rust core tests, VS Code compile and tests, VSIX
    packaging and archive check, the Kotlin engine tests, and the plugin ZIP build and
    archive check. Publish jobs are skipped on pull requests.
 2. Merge with a merge commit once every check passes.
@@ -89,7 +89,7 @@ sample is [Now in Android](https://github.com/android/nowinandroid).
 
 ```bash
 python -m pytest tests/ -q                       # also on Python 3.9
-npm --prefix ide/engine-ts test
+cargo test --workspace && npm --prefix ide/vscode run stage-engine
 npm --prefix ide/vscode test && npm --prefix ide/vscode run package
 python3 ide/scripts/check-package.py ide/vscode/baic-X.Y.Z.vsix X.Y.Z
 (cd ide/intellij && ./gradlew :engine:test :plugin:buildPlugin --no-daemon)
@@ -106,6 +106,7 @@ python -m build && python -m twine check --strict dist/*
 | Paths and task | `baic . --non-interactive --paths app core/data --task "smoke test" --output-dir OUT/paths` | only those paths exported |
 | Tree and graph | `baic . --tree --graph --output-dir OUT/tg` | both files in `OUT/tg`, no `.gen_files/` in the project |
 | Restore | `baic --restore OUT/gz --restore-output OUT/restored` | every restored file is byte-identical to the project (`cmp`) |
+| Wizard | `baic . --transport text --output-dir OUT/wizard`, then `2`, pick a category with Space and Enter, Enter again, `n` | only that category exported, "Goodbye!" printed |
 
 ### IDE flows (Android Studio, IntelliJ IDEA, VS Code)
 

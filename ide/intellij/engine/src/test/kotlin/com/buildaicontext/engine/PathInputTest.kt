@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import org.junit.jupiter.api.TestFactory
 import java.nio.file.Files
 
@@ -41,5 +42,32 @@ class PathInputTest {
     fun forcedScanPathsIsEmptyWhenUnticked() {
         assertEquals(emptyList<String>(), forcedScanPaths(false, "outputs/alpha", listOf("outputs/beta"), ws))
         assertEquals("", unmatchedPathsNote(emptyList(), false))
+    }
+
+    @Test
+    fun pathInsideRefusesPathsOutsideTheFolder() {
+        val root = Path.of("work", "app").toAbsolutePath().toString()
+        assertEquals("src/a.py", pathInside(root, Path.of(root, "src", "a.py").toString()))
+        assertEquals("..b/a.py", pathInside(root, Path.of(root, "..b", "a.py").toString()))
+        assertEquals(".", pathInside(root, root))
+        assertEquals(null, pathInside(root, Path.of("work", "app2", "a.py").toAbsolutePath().toString()))
+        assertEquals(null, pathInside(root, Path.of(root, "..", "x.py").toString()))
+    }
+
+    @Test
+    fun changingTheFolderKeepsOnlyExclusions() {
+        val state = HostState()
+        state.catalog = Catalog("/a", emptyList(), emptyMap())
+        state.checked.add("a.py")
+        state.searchQuery = "x"
+        state.formatFilter = ".py"
+        state.filters.paths.add("src")
+        state.filters.excludePaths.add("docs")
+        state.changeFolder()
+        assertEquals(null, state.catalog)
+        assertEquals(emptySet<String>(), state.checked)
+        assertEquals("", state.searchQuery + state.formatFilter)
+        assertEquals(emptyList<String>(), state.filters.paths)
+        assertEquals(listOf("docs"), state.filters.excludePaths)
     }
 }

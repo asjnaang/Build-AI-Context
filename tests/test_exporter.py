@@ -466,8 +466,6 @@ def test_prompt_templates_resolve_to_the_shared_prompts_directory():
         assert resolved == canonical
         assert writing.get_baic_prompt_md_content(transport=transport) == canonical.read_text(encoding="utf-8")
         assert not (root / "src" / "build_ai_context" / name).exists()
-        assert not (root / "ide" / "engine-ts" / name).exists()
-    assert not (root / "ide" / "engine-ts" / "prompt.md").exists()
 
 
 def test_large_pdf_in_tar_gz_is_preserved_and_reported(tmp_path, capsys):

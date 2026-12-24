@@ -15,13 +15,18 @@ private fun resolveOutputDir(root: String, outputDir: String?): Path {
         val requested = Path.of(outputDir)
         return if (requested.isAbsolute) requested else Path.of(root).resolve(requested)
     }
-    return Path.of(root).resolve(GENERATED_FILES_DIR).resolve(sanitizeOutputDirName(root))
+    return generatedPath(root, sanitizeOutputDirName(root))
 }
 
-private fun generatedFilesDir(root: String): Path {
+/** A file or export folder in .gen_files. A checkout can carry links with these names, so none is written through. */
+private fun generatedPath(root: String, name: String): Path {
     val output = Path.of(root).resolve(GENERATED_FILES_DIR)
+    require(!Files.isSymbolicLink(output)) { "$output is a link. Remove it, or set an output folder." }
     Files.createDirectories(output)
-    return output
+    val path = output.resolve(name)
+    val holdsLinks = Files.isDirectory(path) && Files.list(path).use { items -> items.anyMatch(Files::isSymbolicLink) }
+    require(!Files.isSymbolicLink(path) && !holdsLinks) { "$path is a link or holds links. Remove it and try again." }
+    return path
 }
 
 fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions): ExportResult {
@@ -64,7 +69,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         }
         val gzip = writeGzipExport(
             outDirEarly, folderNameEarly, timestampEarly, gzipSources,
-            split = options.split, isCanceled = options.isCanceled,
+            noSplit = options.noSplit, isCanceled = options.isCanceled,
         )
         val warnings = transportFiles.filter { maxFileLines > 0 && it.lineCount >= options.maxFileLines }.map {
             mapOf("path" to it.relPath, "reason" to "large_file_warning", "line_count" to it.lineCount, "threshold" to options.maxFileLines)
@@ -112,12 +117,19 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             "archive_entries" to gzip.archiveEntries,
             "transport" to linkedMapOf(
                 "format" to "tar+gzip+base64",
-                "split" to options.split,
+                "split" to gzip.autoSplit,
                 "payload_count" to gzip.payloadRecords.size,
                 "payloads" to gzip.payloadRecords,
                 "deterministic" to true,
                 "reassembly" to gzip.reassembly,
-            ) + firstPayload.filterKeys { it !in setOf("part", "part_count") },
+            ) + firstPayload.filterKeys { it !in setOf("part", "part_count") } +
+                if (gzip.autoSplit) {
+                    mapOf("auto_split" to linkedMapOf(
+                        "reason" to "single payload over the output cap", "max_output_bytes" to MAX_OUTPUT_BYTES,
+                    ))
+                } else {
+                    emptyMap()
+                },
         )
         val manifestPath = outDirEarly.resolve("${folderNameEarly}_manifest_$timestampEarly.json")
         Files.writeString(manifestPath, Json.stringifyManifest(manifest) + "\n")
@@ -132,24 +144,27 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
             bundlesCreated = gzip.payloadRecords.size,
             warnings = warnings,
             skippedDuringPack = emptyList(),
+            oversized = oversizedMessages(gzip.payloadPaths + manifestPath.toString()),
         )
     }
+    val maxBytes = if (options.noSplit) null else MAX_OUTPUT_BYTES
+    val (filetreeContent, filetreeParts) = filetreeForText(catalog.files, root, maxBytes)
     val (chunks, splitSkipped) = splitIntoChunks(
         transportFiles,
         maxLines,
         options.redact,
         maxFileLines,
+        maxBytes,
     )
     throwIfCanceled(options.isCanceled)
     val warnings = splitSkipped.filter { it["reason"] == "large_file_warning" } + binarySizeWarnings(transportFiles, transport)
     val skippedDuringSplit = splitSkipped.filter { it["reason"] != "large_file_warning" }
-    val (packedBundles, packedSkipped) = packChunks(chunks, maxLines, options.redact)
+    val (packedBundles, packedSkipped) = packChunks(chunks, maxLines, options.redact, maxBytes, embeddedBytes(filetreeContent))
     val skippedDuringPack = skippedDuringSplit + packedSkipped
 
     val outDir = resolveOutputDir(root, options.outputDir)
     Files.createDirectories(outDir)
     val timestamp = extractTimestampFromDirName(outDir.fileName.toString())
-    val filetreeContent = generateFiletree(catalog.files, root)
     val folderName = Path.of(root).fileName.toString().replace(" ", "_")
     val filetreeName = "${folderName}_file_tree_$timestamp.txt"
 
@@ -197,6 +212,9 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
     val promptPath = outDir.resolve("baic_prompt.md")
     Files.writeString(promptPath, loadPromptMd("text", options.task))
 
+    if (filetreeParts.isNotEmpty()) {
+        manifest["filetree_files"] = writeParts(outDir.resolve(filetreeName), filetreeParts).map { it.fileName.toString() }
+    }
     val bundlePaths = ArrayList<String>()
     val exportedRels = LinkedHashSet<String>()
     packedBundles.forEachIndexed { index0, bundle ->
@@ -209,16 +227,14 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         val bundleFiles = ArrayList<Map<String, Any?>>()
 
         if (index == 1 && filetreeContent.isNotEmpty()) {
-            val header = "${"=".repeat(60)}\n===== FILETREE: Project Structure =====\n${"=".repeat(60)}\n"
-            val footer = "\n${"=".repeat(60)}\n===== END FILETREE =====\n${"=".repeat(60)}\n"
-            val block = header + filetreeContent + footer
+            val block = filetreeBlock(filetreeContent)
             textParts.add(block)
             val filetreeLineCount = splitLines(block).size
             bundleFiles.add(
                 linkedMapOf(
                     "path" to filetreeName,
                     "category" to "filetree",
-                    "size_bytes" to filetreeContent.length.toLong(),
+                    "size_bytes" to utf8Size(filetreeContent).toLong(),
                     "sha256" to "",
                     "total_file_lines" to filetreeLineCount,
                     "chunk_index" to 1,
@@ -286,12 +302,13 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         )
     }
 
-    var graphPath: String? = null
+    var graphPaths = emptyList<String>()
     if (!options.writeGraph.isNullOrBlank()) {
         throwIfCanceled(options.isCanceled)
-        val content = generateGraph(catalog.files, root, options.writeGraph)
-        graphPath = outDir.resolve("${folderName}_code_graph_$timestamp.${options.writeGraph}").toString()
-        Files.writeString(Path.of(graphPath), content)
+        val target = outDir.resolve("${folderName}_code_graph_$timestamp.${options.writeGraph}")
+        val graph = writeParts(target, generateGraphParts(catalog.files, root, options.writeGraph, maxBytes))
+        writePartsPrompt(listOf("Code graph" to graph), outDir, folderName, timestamp, options.task)
+        graphPaths = graph.map { it.toString() }
     }
 
     throwIfCanceled(options.isCanceled)
@@ -301,33 +318,57 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
         outputDir = outDir.toString(),
         manifestPath = manifestPath.toString(),
         bundlePaths = bundlePaths,
-        filetreeEmbedded = true,
-        graphPath = graphPath,
+        filetreeEmbedded = filetreeParts.isEmpty(),
+        graphPaths = graphPaths,
         overviewPath = overviewPath,
         promptPath = promptPath.toString(),
         filesExported = exportedRels.size,
         bundlesCreated = packedBundles.size,
         warnings = warnings,
         skippedDuringPack = skippedDuringPack,
+        oversized = oversizedMessages(bundlePaths + graphPaths + manifestPath.toString()),
     )
 }
 
-fun writeStandaloneFiletree(catalog: Catalog, shouldUpdateGitignore: Boolean = true): String {
+private fun writeStandalone(
+    catalog: Catalog,
+    label: String,
+    fileName: (folder: String, timestamp: String) -> String,
+    parts: List<String>,
+    shouldUpdateGitignore: Boolean,
+): ArtifactResult {
     val timestamp = generateTimestamp()
     val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
-    val name = "${folderName}_file_tree_$timestamp.txt"
-    val path = generatedFilesDir(catalog.workspace).resolve(name)
-    Files.writeString(path, generateFiletree(catalog.files, catalog.workspace))
+    val name = fileName(folderName, timestamp)
+    val target = generatedPath(catalog.workspace, name)
+    val written = writeParts(target, parts)
+    val prompt = writePartsPrompt(listOf(label to written), target.parent, folderName, timestamp)
     if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
-    return path.toString()
+    val paths = written.map { it.toString() }
+    return ArtifactResult(paths, prompt?.toString(), oversizedMessages(paths))
 }
 
-fun writeStandaloneGraph(catalog: Catalog, format: String, shouldUpdateGitignore: Boolean = true): String {
-    val timestamp = generateTimestamp()
-    val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
-    val name = "${folderName}_code_graph_$timestamp.$format"
-    val path = generatedFilesDir(catalog.workspace).resolve(name)
-    Files.writeString(path, generateGraph(catalog.files, catalog.workspace, format))
-    if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
-    return path.toString()
-}
+fun writeStandaloneFiletree(
+    catalog: Catalog,
+    shouldUpdateGitignore: Boolean = true,
+    maxBytes: Int? = MAX_OUTPUT_BYTES,
+): ArtifactResult = writeStandalone(
+    catalog,
+    "File tree",
+    { folder, timestamp -> "${folder}_file_tree_$timestamp.txt" },
+    generateFiletreeParts(catalog.files, catalog.workspace, maxBytes),
+    shouldUpdateGitignore,
+)
+
+fun writeStandaloneGraph(
+    catalog: Catalog,
+    format: String,
+    shouldUpdateGitignore: Boolean = true,
+    maxBytes: Int? = MAX_OUTPUT_BYTES,
+): ArtifactResult = writeStandalone(
+    catalog,
+    "Code graph",
+    { folder, timestamp -> "${folder}_code_graph_$timestamp.$format" },
+    generateGraphParts(catalog.files, catalog.workspace, format, maxBytes),
+    shouldUpdateGitignore,
+)

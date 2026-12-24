@@ -68,3 +68,16 @@ uv.lock
 
 # Generated files created by repository utility scripts
 .gen_files/**
+
+# Local-only corpus for the parity harness
+tests/parity/corpus.local.txt
+
+# Rust build output
+/target/
+
+# maturin build output
+/dist-wheels/
+
+# Rust engine binaries staged into the plugins (ide/scripts/engine_layout.py)
+/ide/vscode/bin/
+/ide/intellij/plugin/bin/

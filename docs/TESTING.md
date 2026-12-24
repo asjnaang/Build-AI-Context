@@ -19,7 +19,7 @@ Build and install commands: [`ide/README.md`](../ide/README.md). Release mechani
 2. **Write a failing automated test** for the same input, at the lowest layer that
    owns the bug (engine for selection logic, host for UI events). It must fail on
    `main`.
-3. **Fix all three engines** if behaviour changes: Python CLI, `ide/engine-ts`,
+3. **Fix all three engines** if behaviour changes: Python CLI, `crates/`,
    `ide/intellij/engine`, plus the shared goldens in `ide/testdata/`.
 4. **Automated checks pass** (below).
 5. **Before/after on the real surface of every touched product**: the CLI command and its
@@ -38,7 +38,7 @@ Use `git diff --name-only main...HEAD`. If you are unsure, or the export format 
 | Changed | CLI | VS Code | JetBrains |
 | --- | --- | --- | --- |
 | `src/build_ai_context/`, `pyproject.toml`, README | yes | | |
-| `ide/engine-ts/`, `ide/vscode/` | | yes | |
+| `crates/`, `ide/vscode/` | | yes | |
 | `ide/intellij/` | | | yes |
 | Prompt templates (`baic_prompt_*.md`), `ide/policy/policy.json`, `ide/testdata/`, export format or selection rules | yes | yes | yes |
 | Docs, tests or workflows only | the tests for what they cover | | |
@@ -56,7 +56,9 @@ Run Python on 3.9 as well when `src/` changed.
 python -m pytest tests/ -q
 python -m build && python -m twine check --strict dist/*
 # VS Code
-npm --prefix ide/engine-ts test
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+python tests/parity/run.py --oracle PYTHON_BAIC --candidate target/release/baic --large
+npm --prefix ide/vscode run stage-engine         # builds this machine's engine into ide/vscode/bin
 npm --prefix ide/vscode test
 npx --prefix ide/vscode tsc --noEmit -p ide/vscode
 npm --prefix ide/vscode run package

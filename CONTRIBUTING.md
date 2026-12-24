@@ -10,8 +10,9 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]"
 ```
 
-The CLI supports Python 3.9 and later. The IDE plugins need Node.js (VS Code) and a JDK
-(JetBrains); run `npm ci` in `ide/engine-ts` and `ide/vscode` before their tests.
+The CLI supports Python 3.9 and later. The VS Code extension needs Node.js and
+Rust (its engine is in `crates/`), and the JetBrains plugin needs a JDK. Run `npm ci` in `ide/vscode` and
+`cargo build -p baic` before the extension tests.
 
 ## Checks
 
@@ -19,14 +20,14 @@ Run the checks for the parts you changed:
 
 ```bash
 .venv/bin/python -m pytest tests/ -q                       # Python CLI
-npm --prefix ide/engine-ts test                            # TypeScript engine
+cargo test --workspace                                     # Rust core
 npm --prefix ide/vscode test                               # VS Code plugin
 (cd ide/intellij && ./gradlew :engine:test --no-daemon)    # Kotlin engine
 ```
 
 ## What to know before changing behavior
 
-- The Python CLI (`src/build_ai_context/`), the TypeScript engine (`ide/engine-ts/`) and the
+- The Python CLI (`src/build_ai_context/`), the Rust core (`crates/`) and the
   Kotlin engine (`ide/intellij/engine/`) produce the same export format. A change to that
   format goes into all three, together with the shared golden fixtures in `ide/testdata/`.
   If you only know one of the languages, say so in the pull request and we will help.

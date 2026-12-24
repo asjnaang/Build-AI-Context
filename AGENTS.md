@@ -8,5 +8,5 @@ Project facts for any coding agent:
 - Releasing, version bumps, local CLI and IDE verification, and what "done" means: [`docs/RELEASING.md`](docs/RELEASING.md). Follow it for any change that ships.
 - Testing gate before any fix commit, merge or release: [`docs/TESTING.md`](docs/TESTING.md). Build and install the IDE plugins: [`ide/README.md`](ide/README.md).
 - Fix history is the git log: a fix commit's body states the problem, its cause, the fix and how it was verified.
-- The Python CLI (`src/build_ai_context/`), the TypeScript engine (`ide/engine-ts/`) and the Kotlin engine (`ide/intellij/engine/`) implement the same export format. A behavior change goes into all three with the shared golden fixtures in `ide/testdata/`.
+- The Python CLI (`src/build_ai_context/`), the Rust core (`crates/`, used by the VS Code extension) and the Kotlin engine (`ide/intellij/engine/`) implement the same export format. A behavior change goes into all three with the shared golden fixtures in `ide/testdata/`.
 - Commits, pull requests and merge commits carry the author's identity only: no co-author or tool trailers.

@@ -108,6 +108,16 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "baic.chooseFolder",
+        "title": "Build AI Context: Choose Folder…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "baic.useProjectFolder",
+        "title": "Build AI Context: Back to Current Project",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "baic.addCurrentFile",
         "title": "Build AI Context: Add Current File"
       },
@@ -182,8 +192,8 @@
         "title": "Build AI Context: Toggle ignored paths"
       },
       {
-        "command": "baic.toggleSplit",
-        "title": "Build AI Context: Toggle split gzip"
+        "command": "baic.toggleSingleFile",
+        "title": "Build AI Context: Toggle single file (no split)"
       },
       {
         "command": "baic.setExcludePaths",
@@ -299,10 +309,10 @@
           "default": "",
           "description": "Comma- or space-separated paths to add from ignored directories when Include ignored paths is enabled (CLI --all --paths)."
         },
-        "baic.split": {
+        "baic.singleFile": {
           "type": "boolean",
           "default": false,
-          "description": "Split gzip payloads to stay under 19.9 MB (CLI --split)."
+          "description": "Write each output as a single file, whatever its size (CLI --no-split). When off, an output over 19.9 MB is written as numbered parts."
         },
         "baic.excludePaths": {
           "type": "string",
@@ -379,7 +389,8 @@
     ]
   },
   "scripts": {
-    "compile": "mkdir -p resources && cp ../policy/policy.json ../../prompts/baic_prompt_gzip.md ../../prompts/baic_prompt_text.md resources/ && esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
+    "compile": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
+    "stage-engine": "RUSTFLAGS=\"--remap-path-prefix=$HOME=~\" cargo build --release --locked -p baic --manifest-path ../../Cargo.toml && python3 ../scripts/engine_layout.py stage-host ../../target/release bin",
     "package": "npm run compile && vsce package",
     "test": "npm run compile && node --import tsx --test test/*.test.ts"
   },

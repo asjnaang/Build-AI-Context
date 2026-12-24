@@ -422,6 +422,9 @@ def walk_and_update(root: Path, excludes: Iterable[str], dry_run: bool) -> int:
 
         for fn in filenames:
             path = current_dir / fn
+            if path.is_symlink():
+                stats["skipped"] += 1  # never write through a link: its target may be outside the project
+                continue
             if is_git_ignored(path, repo_root, gitignore_enabled, gitignore_cache):
                 stats["skipped"] += 1
                 print(f"{path}: ignored by .gitignore")

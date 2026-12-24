@@ -1,0 +1,22 @@
+[package]
+name = "baic"
+description = "Build AI Context CLI and the engine server the IDE plugins start"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "baic"
+path = "src/main.rs"
+
+[dependencies]
+baic-core = { path = "../baic-core" }
+serde.workspace = true
+serde_json.workspace = true
+crossterm = "0.28"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json.workspace = true

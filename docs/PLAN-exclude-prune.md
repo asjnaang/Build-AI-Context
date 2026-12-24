@@ -7,7 +7,7 @@ Branch: `fix/exclude-paths-scan-prune` from `main` (8d38b05) · Started: 2026-12
 the scan: it is never walked or read, also with `--force-ignored`. Same rule in all three engines.
 
 Non-goals: restructuring into one shared engine (options go to the owner first); gitignore pruning in the IDE
-walkers; changing the `--split` cap (19_900_000) or the 19.7 MB output cap.
+walkers; changing the output size limits.
 
 ## Done when
 - [x] Owner's command (`--all --exclude-paths modules/ --force-ignored --paths <graph> <tree>`) on a main app with

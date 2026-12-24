@@ -60,7 +60,7 @@ your project and write the export to disk, and you decide what to attach.
 
 | You want to | Copy-pasting by hand | With Build AI Context |
 | --- | --- | --- |
-| Share a whole project | Paste files one by one and hope nothing is cut off | Two attachments, the files and a manifest, plus a prompt you paste once; very large exports can be split into more parts |
+| Share a whole project | Paste files one by one and hope nothing is cut off | Two attachments, the files and a manifest, plus a prompt you paste once; very large exports are split into numbered parts |
 | Know which file the AI means | The AI guesses where a snippet came from | Every file keeps its path, and the manifest lets the AI check each file byte for byte |
 | Keep junk and secrets out | Dependencies, build output and `.env` files slip in | Those, known secret-like files and old exports are skipped automatically; an optional redaction mode replaces API keys, tokens and passwords |
 | Explain the project layout | You describe it in the chat | An optional file tree and code map (definitions and imports) go with the export |
@@ -122,7 +122,7 @@ real run on this repository by [`docs/assets/render_cli_demo.py`](docs/assets/re
 
 ## VS Code and JetBrains IDEs
 
-Each IDE shows one **Build AI Context** panel: search, file format, Export, a checkable file tree, Options and
+Each IDE shows one **Build AI Context** panel: the working folder, search, file format, Export, a checkable file tree, Options and
 Last export (Reveal output, Manifest, Open prompt). The panel uses the same compressed package as the CLI's
 default (`tar-gz`, labelled **gzip** in the IDE) and writes the same `baic_prompt.md`. No Python is needed.
 
@@ -144,9 +144,13 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 | File tree | A list of every exported path, so the AI sees the project layout | `--tree`, included in every export |
 | Code graph | The definitions in each file and which files import which, most-imported first | `--graph` |
 | Redaction | API keys, tokens and passwords replaced with `<REDACTED>` in the readable export | `--transport text --redact` |
-| Split | A very large export cut into parts of at most 19.9 MB for chats with upload limits | `--split` |
+| Split | Any output over 19.9 MB cut into numbered parts, for chats with upload limits | On by default; `--no-split` turns it off |
 | Restore | The exact files rebuilt from a compressed export | `--restore` |
 | Task prompt | Your question written into `baic_prompt.md`, ready to send | `--task`, `--tc` |
+
+The panels start on the open project. **…** at the top chooses any other folder on your computer, as `baic FOLDER`
+does in the terminal: search, export, file tree and code graph then use that folder and write to its own
+`.gen_files/`. **Back to current project** returns, and every launch starts on the open project again.
 
 The VS Code and JetBrains panels offer the same features through search, **File format** and **Options**.
 
@@ -168,8 +172,8 @@ export, and you can run several exports in one session.
 | Option | Description | Example |
 |--------|-------------|---------|
 | `project_root` | Directory to scan (default: current) | `baic /path/to/project` |
-| `--tree` | Generate filetree only, exit | `baic --tree .` |
-| `--graph` | Generate code graph only (catalog + imports), exit | `baic --graph .` |
+| `--tree` | Generate filetree only, exit; over 19.9 MB it becomes parts with a prompt | `baic --tree .` |
+| `--graph` | Generate code graph only (catalog + imports), exit; over 19.9 MB it becomes parts with a prompt | `baic --graph .` |
 | `--format` | Graph file format: `txt` (default) or `json` | `--graph --format json` |
 | `--categories` | Export by category | `--categories python typescript` |
 | `--all` | Export all normally discoverable files; explicit `--paths` remain additive | `--all --force-ignored --paths outputs/run` |
@@ -185,7 +189,7 @@ export, and you can run several exports in one session.
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
-| `--split` | Cut the compressed package into payload files of at most 19.9 MB each | `--split` |
+| `--no-split` | Write each output as one file, whatever its size. By default no payload, text bundle, file tree or code graph is over 19.9 MB | `--no-split` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
@@ -244,6 +248,19 @@ The default package (`tar-gz`) writes three files: one payload text file and one
 `baic_prompt.md` to paste as your first message. The payload holds your selected files, unchanged, in a compressed archive written out as text,
 because many AI chats accept text files but not archives. The manifest lets the AI check the payload and every
 file in it.
+
+No file is over 19.9 MB by default, because many chats refuse larger ones:
+
+| Output | When it would be over 19.9 MB |
+|--------|-------------------------------|
+| Compressed payload | Written as `*_payload_part_001_of_003_*.txt` and so on; the prompt explains how to join them |
+| Text bundle | Closed early, and the next file goes into a new bundle |
+| File tree inside a text export | Written beside the bundles as `*_file_tree_*_part01of02.txt`; the prompt says to read them |
+| `--tree` or `--graph` | Written as `*_part01of03` files, plus one `*_parts_prompt_*.md` that lists the parts in order |
+
+`--no-split` keeps each of these in one file. Text bundles still end after 8,000 lines. The manifest is always one
+file; baic warns if a very large project takes it over the limit. A text export leaves out a file that has a single
+line over the limit, and names it; the compressed export takes it.
 
 With `--transport text` you get a readable package instead: `*_bundle_*.txt` files of up to 8,000 lines each,
 with every file between a `BEGIN FILE` and an `END FILE` line, plus the manifest and `baic_prompt.md`.
@@ -454,7 +471,8 @@ baic . --non-interactive --paths src/components src/utils \
 The task replaces the placeholder under `## Task` in the transport-specific source template. Both transports
 still generate the same prompt file name, `baic_prompt.md`. The templates live once, in
 `prompts/baic_prompt_gzip.md` and `prompts/baic_prompt_text.md`. The CLI wheel and both IDE packages copy
-those files at build time. Omit `--task` to keep the placeholder.
+those files at build time. `prompts/baic_prompt_parts.md` is the prompt for a file tree or code graph in parts.
+Omit `--task` to keep the placeholder.
 
 For long multiline tasks, JSON, quotes, or other shell-sensitive content, copy the
 complete task and use `--tc` (or `--task-clipboard`). The CLI reads the clipboard
@@ -497,10 +515,10 @@ Example request for the `## Task` block:
 <details>
 <summary><b>Large exports and restore</b></summary>
 
-#### Large files with compressed split transport
+#### Large files in a compressed export
 
-With `--transport tar-gz --split`, one PDF, SQLite database or already compressed file can be bigger than a
-payload. Such a file is cut into parts across payloads, the manifest records how to join them
+One PDF, SQLite database or already compressed file can be bigger than a
+19.9 MB payload. Such a file is cut into parts across payloads, the manifest records how to join them
 (`transport.reassembly`), and the extractor in `baic_prompt.md` or `baic --restore` puts the original back byte for
 byte. Each payload can still be checked on its own.
 

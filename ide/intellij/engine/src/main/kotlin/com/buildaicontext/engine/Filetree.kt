@@ -28,23 +28,42 @@ fun sanitizeOutputDirName(root: String): String {
     return "${loadPolicy().defaultOutputDir}_${projectName}_$timestamp"
 }
 
-fun generateFiletree(files: List<SourceFile>, root: String): String {
+private fun filetreeLayout(files: List<SourceFile>, root: String): Pair<List<String>, List<TextSection>> {
     val paths = files.map { it.relPath }.sortedWith { a, b -> a.compareTo(b) }
     val typeCounts = LinkedHashMap<String, Int>()
     for (source in files) {
         typeCounts[source.category] = (typeCounts[source.category] ?: 0) + 1
     }
     val rootPath = Path.of(root).fileName.toString().replace(" ", "_").ifEmpty { "project" }
-    val lines = ArrayList<String>()
-    lines.add("root: $rootPath")
-    lines.add("file_count: ${paths.size}")
-    lines.add("")
-    lines.add("paths:")
-    for (p in paths) lines.add("$p,")
-    lines.add("")
-    lines.add("types:")
-    for (category in typeCounts.keys.sortedWith { a, b -> a.compareTo(b) }) {
-        lines.add("$category: ${typeCounts[category]}")
-    }
-    return lines.joinToString("\n")
+    return listOf("root: $rootPath", "file_count: ${paths.size}") to listOf(
+        TextSection("paths:", paths.map { "$it," }),
+        TextSection("types:", typeCounts.keys.sorted().map { "$it: ${typeCounts[it]}" }),
+    )
+}
+
+fun generateFiletree(files: List<SourceFile>, root: String): String {
+    val (header, sections) = filetreeLayout(files, root)
+    return renderUnsplit(header, sections)
+}
+
+/** The filetree whole, or as parts that each fit [maxBytes]. */
+internal fun generateFiletreeParts(files: List<SourceFile>, root: String, maxBytes: Int?): List<String> {
+    val (header, sections) = filetreeLayout(files, root)
+    return splitText(header, sections, maxBytes)
+}
+
+/** The filetree as the first text bundle embeds it. */
+internal fun filetreeBlock(content: String): String {
+    val rule = "=".repeat(60)
+    return "$rule\n===== FILETREE: Project Structure =====\n$rule\n$content\n$rule\n===== END FILETREE =====\n$rule\n"
+}
+
+/** Bytes the filetree takes in the first text bundle. */
+internal fun embeddedBytes(content: String): Int = if (content.isEmpty()) 0 else utf8Size(filetreeBlock(content))
+
+/** The filetree to embed, or the parts to write beside the bundles when it is too large for one; one is empty. */
+internal fun filetreeForText(files: List<SourceFile>, root: String, maxBytes: Int?): Pair<String, List<String>> {
+    val content = generateFiletree(files, root)
+    if (maxBytes == null || embeddedBytes(content) <= maxBytes) return content to emptyList()
+    return "" to generateFiletreeParts(files, root, maxBytes)
 }

@@ -57,6 +57,20 @@ def render_chunk_block(chunk: FileChunk, redact: bool = False) -> str:
     return "".join(parts)
 
 
+def chunk_frame_bytes(source: SourceFile) -> int:
+    """Bytes a chunk's header and footer can take, with room for the largest numbers."""
+    top = 999_999_999
+    frame = FileChunk(
+        rel_path=source.rel_path, category=source.category, chunk_index=top, chunk_count=top,
+        start_line=top, end_line=top, total_file_lines=top, lines=[], encoding=source.encoding,
+    )
+    return len(render_chunk_block(frame).encode("utf-8"))
+
+
+def _line_costs(lines: Sequence[str], redact: bool) -> List[int]:
+    return [len((redact_text(line) if redact else line).encode("utf-8", "replace")) + 1 for line in lines]
+
+
 def chunk_overhead_lines(redact: bool = False) -> int:
     """Calculate the overhead lines added by chunk headers and footers."""
     dummy = FileChunk(
@@ -210,6 +224,7 @@ def split_into_chunks(
     redact: bool = False,
     max_file_lines: Optional[int] = None,
     on_progress: Optional[Callable[[int, int, str], None]] = None,
+    max_bytes: Optional[int] = None,
 ) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
     """
     Split repo source files into chunks for packing.
@@ -222,6 +237,9 @@ def split_into_chunks(
         - None  → use LARGE_FILE_SKIP_LINES (default 3000)
         - 0     → never skip a file for size (still split across 8000-line bundles)
         - N > 0 → skip files with >= N lines
+    max_bytes:
+      Max UTF-8 bytes for one chunk with its header and footer; None means no byte limit.
+      A file with a single line over it cannot be cut and is skipped with a reason.
 
     Returns (chunks, skipped_files).
     """
@@ -256,6 +274,19 @@ def split_into_chunks(
             )
             continue
 
+        costs = _line_costs(lines, redact) if max_bytes is not None else []
+        room = max_bytes - chunk_frame_bytes(source) if max_bytes is not None else 0
+        if costs and max(costs) > room:
+            skipped.append(
+                {
+                    "path": source.rel_path.as_posix(),
+                    "reason": "line_exceeds_max_bytes",
+                    "line_count": total_lines,
+                    "max_bytes": max_bytes,
+                }
+            )
+            continue
+
         # Warn for large files that are still included
         if format_policy.line_limits_apply and total_lines >= LARGE_FILE_WARN_LINES:
             skipped.append(
@@ -272,40 +303,29 @@ def split_into_chunks(
         if effective_max <= 0:
             effective_max = max_lines
 
-        # Single chunk if fits
-        if total_lines <= effective_max:
+        ranges: List[Tuple[int, int]] = []
+        start = size = 0
+        for number in range(total_lines):
+            cost = costs[number] if costs else 0
+            if number > start and (number - start >= effective_max or (costs and size + cost > room)):
+                ranges.append((start, number))
+                start, size = number, 0
+            size += cost
+        ranges.append((start, total_lines))
+        for number, (start, end) in enumerate(ranges, start=1):
             chunks.append(
                 FileChunk(
                     rel_path=source.rel_path,
                     category=source.category,
-                    chunk_index=1,
-                    chunk_count=1,
-                    start_line=1,
-                    end_line=total_lines,
+                    chunk_index=number,
+                    chunk_count=len(ranges),
+                    start_line=start + 1,
+                    end_line=end,
                     total_file_lines=total_lines,
-                    lines=lines,
+                    lines=lines[start:end],
                     encoding=source.encoding,
                 )
             )
-        else:
-            # Split into multiple chunks
-            chunk_count = (total_lines + effective_max - 1) // effective_max
-            for i in range(chunk_count):
-                start = i * effective_max
-                end = min(start + effective_max, total_lines)
-                chunks.append(
-                    FileChunk(
-                        rel_path=source.rel_path,
-                        category=source.category,
-                        chunk_index=i + 1,
-                        chunk_count=chunk_count,
-                        start_line=start + 1,
-                        end_line=end,
-                        total_file_lines=total_lines,
-                        lines=lines[start:end],
-                        encoding=source.encoding,
-                    )
-                )
 
     if on_progress:
         on_progress(
@@ -321,9 +341,14 @@ def pack_chunks(
     max_lines: int,
     redact: bool = False,
     on_progress: Optional[Callable[[int, int, str], None]] = None,
+    max_bytes: Optional[int] = None,
+    first_bundle_bytes: int = 0,
 ) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
     """
-    Pack chunks into bundles respecting max_lines.
+    Pack chunks into bundles respecting max_lines and, when given, max_bytes.
+
+    first_bundle_bytes is taken in the first bundle before any chunk (the filetree); when no
+    chunk fits beside it, the first bundle is empty.
 
     Returns (bundles, skipped_chunks).
     """
@@ -331,6 +356,7 @@ def pack_chunks(
     skipped: List[Dict[str, object]] = []
     current_bundle: List[FileChunk] = []
     current_lines = 0
+    current_bytes = first_bundle_bytes
     overhead = chunk_overhead_lines(redact)
 
     total_chunks = len(chunks)
@@ -357,14 +383,24 @@ def pack_chunks(
             )
             continue
 
+        chunk_bytes = (
+            len(render_chunk_block(chunk, redact).encode("utf-8", "replace"))
+            if max_bytes is not None
+            else 0
+        )
         # Start new bundle if adding would exceed max
-        if current_lines + total_needed > max_lines and current_bundle:
+        over_lines = current_lines + total_needed > max_lines and bool(current_bundle)
+        over_bytes = (
+            max_bytes is not None and current_bytes > 0 and current_bytes + chunk_bytes > max_bytes
+        )
+        if over_lines or over_bytes:
             bundles.append(current_bundle)
             current_bundle = []
-            current_lines = 0
+            current_lines = current_bytes = 0
 
         current_bundle.append(chunk)
         current_lines += total_needed
+        current_bytes += chunk_bytes
 
     if current_bundle:
         bundles.append(current_bundle)

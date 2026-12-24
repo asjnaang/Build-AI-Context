@@ -5,7 +5,7 @@ Export a project into AI-readable text artifacts so a model can cite exact paths
 ## Language
 
 **Workspace**:
-The project directory the user pointed the tool at. In the CLI this is `project_root`. In an IDE it is the opened folder (VS Code) or the project base path (IntelliJ Platform).
+The project directory the user pointed the tool at. In the CLI this is `project_root`. In an IDE it is the opened folder (VS Code) or the project base path (IntelliJ Platform), unless the user chooses another folder in the panel.
 _Avoid_: repo, root, cwd, project_root
 
 **Catalog**:
@@ -21,7 +21,7 @@ The subset of the Catalog chosen for bundling, plus the filters that produced it
 _Avoid_: mode, picker, checkbox list
 
 **Bundle**:
-A numbered text file of packed file chunks, capped at 8000 rendered lines, with BEGIN/END headers so a model can recover path, Category, chunk index, and line range.
+A numbered text file of packed file chunks, capped at 8000 rendered lines and 19.9 MB, with BEGIN/END headers so a model can recover path, Category, chunk index, and line range.
 _Avoid_: dump, export file, context file, prompt pack
 
 **Manifest**:
@@ -31,6 +31,10 @@ _Avoid_: index.json, catalog.json, metadata
 **Chunk**:
 A contiguous slice of one source file that fits in a Bundle after header/footer overhead. One file may become several Chunks; Chunks from several files share a Bundle.
 _Avoid_: split, part, page
+
+**Part**:
+One of the numbered files an output over 19.9 MB is written as: a payload, Filetree or Code Graph. `--no-split` ("Single file" in the IDEs) turns parts off.
+_Avoid_: chunk, bundle, volume
 
 **Filetree**:
 A parseable path list of the Catalog (not the Selection): one relative path per line, trailing commas, plus type counts. Agents use it as a map of the Workspace.

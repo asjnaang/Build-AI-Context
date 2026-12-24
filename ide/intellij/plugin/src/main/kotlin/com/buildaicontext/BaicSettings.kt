@@ -22,7 +22,7 @@ class BaicSettings : PersistentStateComponent<BaicSettings.State> {
         var forceBundle: Boolean = false,
         var forceIgnored: Boolean = false,
         var forceIgnoredPaths: String = "",
-        var split: Boolean = false,
+        var singleFile: Boolean = false,
         var excludePaths: String = "",
         var excludeFormats: String = "",
         var forceIncludeFormats: String = "",

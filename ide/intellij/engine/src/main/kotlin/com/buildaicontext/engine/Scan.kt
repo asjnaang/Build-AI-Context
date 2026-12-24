@@ -158,6 +158,12 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("unsupported_type")
             continue
         }
+        // A link's name says nothing about its target, which may be private or outside the project.
+        // A target inside the project is scanned under its own path and rules.
+        if (Files.isSymbolicLink(abs)) {
+            bump("symbolic_link")
+            continue
+        }
         if (category == null) category = "config_docs"
         val snapshotBytes = try {
             Files.readAllBytes(abs)

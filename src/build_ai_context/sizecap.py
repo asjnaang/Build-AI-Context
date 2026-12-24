@@ -9,11 +9,14 @@ parts: each repeats the header, adds ``part: i/N`` (text) or ``"part": {"index",
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-MAX_OUTPUT_BYTES = 19_700_000
-MIN_PART_BYTES = 19_500_000
+MAX_OUTPUT_BYTES = 19_900_000
+MIN_PART_BYTES = 19_700_000
+# --no-split: no size limit, so every output stays whole.
+NO_LIMIT = sys.maxsize
 _PART_DIGITS = 999_999
 
 TextSections = Sequence[Tuple[str, Sequence[str]]]
@@ -202,5 +205,7 @@ def write_parts(path: Path, parts: Sequence[str]) -> List[Path]:
     """Write each part as UTF-8 and return the written paths in order."""
     paths = part_paths(path, len(parts))
     for target, content in zip(paths, parts):
+        if target.is_symlink():
+            raise ValueError(f"{target} is a link. Remove it and try again.")
         target.write_bytes(content.encode("utf-8"))
     return paths

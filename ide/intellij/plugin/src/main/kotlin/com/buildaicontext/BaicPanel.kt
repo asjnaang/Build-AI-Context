@@ -59,6 +59,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     private lateinit var oversizedLabel: JLabel
     private lateinit var pathsNoteLabel: JLabel
     private lateinit var resultPanel: JPanel
+    private lateinit var outputLabel: JLabel
+    private lateinit var folderLabel: JLabel
+    private lateinit var projectLink: ActionLink
     private lateinit var exportButton: JButton
     private lateinit var selectAllBox: ThreeStateCheckBox
     private lateinit var clearFiltersLink: ActionLink
@@ -213,9 +216,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             BaicSettings.getInstance().state.forceIgnoredPaths = ignoredPathsField.text.orEmpty()
             ignoredRescanTimer.restart()
         }
-        val splitBox = JCheckBox("Split gzip payloads").apply {
-            isSelected = settings.split
-            addActionListener { BaicSettings.getInstance().state.split = isSelected }
+        val singleFileBox = JCheckBox("Single file (no split)").apply {
+            isSelected = settings.singleFile
+            addActionListener { BaicSettings.getInstance().state.singleFile = isSelected }
         }
         val excludeField = JBTextField(settings.excludePaths).apply {
             emptyText.text = "history/,docs/,tests/"
@@ -256,7 +259,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             row { cell(forceBundleBox) }
             row { cell(forceIgnoredBox) }
             row("Ignored paths to add") { cell(ignoredPathsField).align(AlignX.FILL) }
-            row { cell(splitBox) }
+            row { cell(singleFileBox) }
             row("Exclude paths") { cell(excludeField).align(AlignX.FILL) }
             row("Exclude formats") { cell(excludeFormatsField).align(AlignX.FILL) }
             row("Extra formats") { cell(formatsField).align(AlignX.FILL) }
@@ -295,8 +298,25 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             accessibleContext.accessibleName = "Paths note"
         }
 
+        folderLabel = JLabel().apply { minimumSize = Dimension(0, preferredSize.height) }
+        val chooseButton = JButton("…").apply {
+            toolTipText = "Choose another folder"
+            accessibleContext.accessibleName = "Choose another folder"
+            margin = JBUI.insets(0, 6)
+            addActionListener { controller.chooseFolder() }
+        }
+        val folderRow = JPanel(java.awt.BorderLayout(6, 0)).apply {
+            isOpaque = false
+            add(folderLabel, java.awt.BorderLayout.CENTER)
+            add(chooseButton, java.awt.BorderLayout.EAST)
+        }
+        projectLink = ActionLink("Back to current project") { controller.useFolder(null) }
+
         val header = column().apply {
             border = JBUI.Borders.empty(10, 12, 4, 12)
+            add(hug(folderRow))
+            add(hug(projectLink))
+            add(Box.createVerticalStrut(6))
             add(hug(searchField))
             add(Box.createVerticalStrut(6))
             add(hug(optionRow("File format", formatBox)))
@@ -327,6 +347,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(ActionLink("Open prompt") { controller.openLastPrompt() })
             add(ActionLink("Reveal output") { controller.openLastExport() })
         }
+        outputLabel = JLabel("Output").apply { foreground = UIUtil.getContextHelpForeground() }
         val south = column().apply {
             border = JBUI.Borders.empty(6, 12, 10, 12)
             add(hug(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply {
@@ -337,6 +358,7 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             add(hug(filtersButton))
             add(filters)
             add(hug(resultPanel))
+            add(hug(outputLabel))
             add(hug(JLabel("Build AI Context v${pluginVersion()}").apply {
                 foreground = UIUtil.getContextHelpForeground()
                 font = JBUI.Fonts.smallFont()
@@ -554,12 +576,25 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         if (field.text != value) field.text = value
     }
 
+    private fun updateFolder() {
+        val root = controller.workspacePath()
+        val chosen = controller.chosenFolder != null
+        // A chosen folder shows its whole path, so it is clear where output goes.
+        folderLabel.text = if (chosen) root else root?.let { java.nio.file.Path.of(it).fileName?.toString() ?: it } ?: "No folder"
+        folderLabel.toolTipText = root
+        projectLink.isVisible = chosen && project.basePath != null
+        outputLabel.text = controller.lastExport?.let { "Output: ${it.outputDir}" }.orEmpty()
+        outputLabel.toolTipText = controller.lastExport?.outputDir
+        outputLabel.isVisible = controller.lastExport != null
+    }
+
     private fun updateSummary() {
+        updateFolder()
         val catalog = controller.state.catalog
         resultPanel.isVisible = controller.lastExport != null
         if (catalog == null) {
             val loading = controller.scanning
-            summaryLabel.text = if (loading) "Cataloging this project…" else "Catalog unavailable"
+            summaryLabel.text = if (loading) "Cataloging this folder…" else "Catalog unavailable"
             oversizedLabel.isVisible = false
             pathsNoteLabel.isVisible = false
             hug(summaryLabel)

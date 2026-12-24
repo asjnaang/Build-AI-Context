@@ -100,7 +100,7 @@ class GzipExportTest {
             sha256OfBytes(data), data, 420, "base64")
         val out = Files.createDirectory(root.resolve("export"))
         val result = writeGzipExport(out, "workspace", "test", listOf(source),
-            split = true, payloadLimit = 4096)
+            payloadLimit = 4096)
         assertTrue(result.payloadPaths.size > 1)
         assertTrue(result.payloadPaths.all { Files.size(Path.of(it)) <= 4096 })
 

@@ -478,6 +478,11 @@ def scan_supported_files(
             if not category and not force_format:
                 skipped_reasons["unsupported_type"] += 1
                 continue
+            # A link's name says nothing about its target, which may be private or outside the project.
+            # A target inside the project is scanned under its own path and rules.
+            if path.is_symlink():
+                skipped_reasons["symbolic_link"] += 1
+                continue
             if not category:
                 category = "config_docs"
             encoding = policy_for_path(path).scanner_encoding

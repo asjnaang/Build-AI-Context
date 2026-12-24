@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from build_ai_context import chunking, filetree, graph, scanner, writing
+from build_ai_context import chunking, filetree, graph, scanner, sizecap, writing
 from build_ai_context.constants import extract_timestamp_from_dir_name
 from build_ai_context.formats import policy_for_path
 from build_ai_context.models import ExportConfig, ExportResult, FileChunk, SourceFile
@@ -188,6 +188,7 @@ class CodeExporter:
         max_lines: int,
         max_file_lines: int | None = None,
         on_progress: Optional[Callable[[int, int, str], None]] = None,
+        max_bytes: int | None = None,
     ) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
         """Split files into chunks respecting max lines."""
         return chunking.split_into_chunks(
@@ -196,6 +197,7 @@ class CodeExporter:
             self.redact,
             max_file_lines=max_file_lines,
             on_progress=on_progress,
+            max_bytes=max_bytes,
         )
 
     def pack_chunks(
@@ -203,9 +205,18 @@ class CodeExporter:
         chunks: Sequence[FileChunk],
         max_lines: int,
         on_progress: Optional[Callable[[int, int, str], None]] = None,
+        max_bytes: int | None = None,
+        first_bundle_bytes: int = 0,
     ) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
         """Pack chunks into bundles respecting max lines."""
-        return chunking.pack_chunks(chunks, max_lines, self.redact, on_progress=on_progress)
+        return chunking.pack_chunks(
+            chunks,
+            max_lines,
+            self.redact,
+            on_progress=on_progress,
+            max_bytes=max_bytes,
+            first_bundle_bytes=first_bundle_bytes,
+        )
 
     # -------------------------------------------------------------------------
     # Delegated methods from filetree module
@@ -275,7 +286,9 @@ class CodeExporter:
         binary_policy: str = "include",
         policy_omissions: Sequence[Dict[str, object]] = (),
         split: bool = False,
-        split_payload_max_bytes: int = 19_900_000,
+        split_payload_max_bytes: int = sizecap.MAX_OUTPUT_BYTES,
+        no_split: bool = False,
+        filetree_parts: Sequence[str] = (),
         on_progress: Optional[Callable[[str, int, int, str], None]] = None,
     ) -> Path:
         """Write bundles and manifest to the output directory."""
@@ -302,6 +315,8 @@ class CodeExporter:
             policy_omissions=policy_omissions,
             split=split,
             split_payload_max_bytes=split_payload_max_bytes,
+            no_split=no_split,
+            filetree_parts=filetree_parts,
             on_progress=on_progress,
         )
 
@@ -329,6 +344,7 @@ class CodeExporter:
         exclude_formats: List[str] | None = None,
         force_include_formats: List[str] | None = None,
         split: bool = False,
+        no_split: bool = False,
     ) -> ExportResult:
         """Run the full export process."""
         root = Path(project_root or Path.cwd()).expanduser().resolve()
@@ -421,6 +437,10 @@ class CodeExporter:
             )
         export_plan = build_export_plan(selected_files, transport, binary_policy)
         transport_files = list(export_plan.transport_files)
+        max_bytes = None if no_split else sizecap.MAX_OUTPUT_BYTES
+        filetree_content, filetree_parts = filetree.filetree_for_text(
+            all_files, root, max_bytes if transport == "text" else None
+        )
         if transport == "tar-gz":
             bundles = []
             skipped_during_split = []
@@ -438,7 +458,10 @@ class CodeExporter:
         else:
             effective_max_file_lines = 0 if force_bundle else max_file_lines
             chunks, split_items = self.split_into_chunks(
-                transport_files, max_lines, max_file_lines=effective_max_file_lines
+                transport_files,
+                max_lines,
+                max_file_lines=effective_max_file_lines,
+                max_bytes=max_bytes,
             )
             warnings = [
                 item for item in split_items if item.get("reason") == "large_file_warning"
@@ -446,7 +469,12 @@ class CodeExporter:
             skipped_during_split = [
                 item for item in split_items if item.get("reason") != "large_file_warning"
             ]
-            bundles, skipped_during_pack = self.pack_chunks(chunks, max_lines)
+            bundles, skipped_during_pack = self.pack_chunks(
+                chunks,
+                max_lines,
+                max_bytes=max_bytes,
+                first_bundle_bytes=filetree.embedded_bytes(filetree_content),
+            )
             skipped_during_processing = skipped_during_split + skipped_during_pack
             warnings.extend(force_bundle_events)
         oversized_binaries = [
@@ -479,7 +507,7 @@ class CodeExporter:
         out_dir = (
             Path(output_dir).expanduser().resolve()
             if output_dir
-            else self.generated_files_dir(root) / self.sanitize_output_dir_name(root)
+            else self.generated_files_dir(root, self.sanitize_output_dir_name(root))
         )
 
         # Extract timestamp from output_dir name for consistency
@@ -488,7 +516,6 @@ class CodeExporter:
 
         # The filetree covers every scanned file: the whole project, or just the listed paths
         out_dir.mkdir(parents=True, exist_ok=True)
-        filetree_content = self.generate_filetree(all_files, root)
         folder_name = root.name.replace(" ", "_")
         filetree_name = f"{folder_name}_file_tree_{timestamp}.txt"
         self.update_gitignore(root, filetree_name)
@@ -514,6 +541,8 @@ class CodeExporter:
             binary_policy=binary_policy,
             policy_omissions=export_plan.omitted_files,
             split=split,
+            no_split=no_split,
+            filetree_parts=filetree_parts,
         )
 
         overview_path = None
