@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { renderPanelPage } from "../src/panel.ts";
 import { pathInside, WorkspaceSession } from "../src/session.ts";
 import { panelMarkup, panelSnapshot, rowsMarkup, type PanelSettings } from "../src/panelModel.ts";
 import { openSession, scanDefaults, startEngine, workspaces } from "./support.ts";
@@ -169,4 +171,42 @@ test("only paths inside the working folder can be added", () => {
   assert.equal(pathInside(base, base), ".");
   assert.equal(pathInside(base, path.resolve("work", "app2", "a.py")), undefined);
   assert.equal(pathInside(base, path.resolve("work")), undefined);
+});
+
+/** The panel page's own script, run against stand-in elements: enough to press, redraw and release. */
+function runPanelPage() {
+  const page = renderPanelPage({ cspSource: "x" } as never, panelSnapshot(undefined, settings));
+  const script = /<script nonce="[^"]+">([\s\S]*)<\/script>/.exec(page)![1];
+  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const element = (): Record<string, unknown> => ({
+    value: "", dataset: {}, style: {}, children: [], scrollTop: 0, addEventListener() {}, focus() {}, setSelectionRange() {}, hasAttribute: () => false,
+    querySelector: () => element(), querySelectorAll: () => [], closest: () => null
+  });
+  const drawn: string[] = [];
+  const root = Object.defineProperty(element(), "innerHTML", { set: (markup: string) => drawn.push(markup) });
+  runInNewContext(script, {
+    acquireVsCodeApi: () => ({ postMessage() {} }), setTimeout, CSS: { escape: String },
+    document: { activeElement: null, getElementById: (id: string) => (id === "root" ? root : element()) },
+    window: { addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] ??= []).push(listener) }
+  });
+  const fire = (type: string, event: unknown = {}) => (listeners[type] ?? []).forEach((listener) => listener(event));
+  return { drawn, fire, snapshot: (markup: string) =>
+    fire("message", { data: { type: "snapshot", markup, snapshot: { searchQuery: "", formatFilter: "" } } }) };
+}
+
+test("a redraw during a mouse press waits for the click, so the pressed button is not replaced", async () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+  for (const end of ["pointerup", "pointercancel", "contextmenu", "blur"]) {
+    const page = runPanelPage();
+    page.snapshot("before");
+    assert.deepEqual(page.drawn, ["before"], "no press: drawn at once");
+    page.fire("pointerdown", { button: 0 });
+    page.snapshot("older");
+    page.snapshot("newest");
+    assert.deepEqual(page.drawn, ["before"], "pressed: held");
+    page.fire(end);
+    assert.deepEqual(page.drawn, ["before"], "the click comes right after the release");
+    await settled();
+    assert.deepEqual(page.drawn, ["before", "newest"], `${end}: only the newest is drawn`);
+  }
 });

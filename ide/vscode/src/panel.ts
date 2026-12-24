@@ -257,6 +257,21 @@ function bind() {
 }
 bind();
 let filterKey = JSON.stringify([document.getElementById('search').value, document.getElementById('format').value]);
+// Pressing a button first takes focus from a text field. The field then applies its text and the
+// host answers with a redraw, which would replace the button before the release and lose the click.
+// So while the mouse is down, keep the newest snapshot and draw it once the click has fired.
+let pressed = false;
+let held = null;
+function release() {
+  setTimeout(() => {
+    pressed = false;
+    if (held) { const data = held; held = null; draw(data); }
+  }, 0);
+}
+window.addEventListener('pointerdown', (e) => { pressed = e.button === 0; }, true);
+for (const end of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) window.addEventListener(end, (e) => {
+  if (end !== 'blur' || !e.target || e.target === window) release(); // not a field's own blur
+}, true);
 window.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type === 'rows') {
@@ -279,6 +294,9 @@ window.addEventListener('message', (event) => {
     return;
   }
   if (data?.type !== 'snapshot') return;
+  if (pressed) held = data; else draw(data);
+});
+function draw(data) {
   asked = -1;
   const active = document.activeElement;
   const keep = active && ['search', 'keywords', 'paths', 'task', 'filename', 'excludePaths', 'excludeFormats', 'extraFormats'].includes(active.id) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, value: active.value } : null;
@@ -314,7 +332,7 @@ window.addEventListener('message', (event) => {
     if (el) { el.value = keep.value; el.focus(); try { el.setSelectionRange(keep.start, keep.end); } catch (_) {} }
   }
   askForRows();
-});
+}
 </script>
 </body>
 </html>`;
