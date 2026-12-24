@@ -160,7 +160,7 @@ fn a_client_with_the_handshake_reads_a_project() {
     for (id, tool, arguments) in [
         (7, "nothing", json!({})),
         (8, "get_context", json!({"path": "src"})),
-        (9, "get_context", json!({"paths": "src"})),
+        (9, "get_context", json!({"paths": {"src": true}})),
     ] {
         let reply = server.call(id, tool, arguments);
         let failed = reply.get("error").is_some() || reply["result"]["isError"] == true;
@@ -217,6 +217,58 @@ fn an_absolute_path_is_found_however_the_client_spells_it() {
     assert_eq!(server.end(), 0);
 }
 
+/// Clients send `null` for what is not set, one text for a list, a list as JSON text, or 5000.0 for 5000.
+#[test]
+fn arguments_as_real_clients_send_them() {
+    let dir = project();
+    let mut server = Server::start(&[dir.path()]);
+    server.handshake();
+    let name = dir.path().file_name().unwrap().to_str().unwrap();
+    for (id, arguments) in [
+        json!({"paths": "src/login.py"}),
+        json!({"paths": "[\"src/login.py\"]"}),
+        json!({"paths": ["src/login.py"], "keywords": null, "max_tokens": null, "exclude_paths": null,
+            "include_formats": null, "redact": null, "project": null}),
+        json!({"paths": ["src/login.py"], "max_tokens": 5000.0, "project": ""}),
+        json!({"paths": ["src/login.py"], "max_tokens": "5000", "project": name}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let reply = server.call(id as u64 + 1, "get_context", arguments.clone());
+        assert_eq!(reply["result"]["isError"], json!(false), "{arguments}: {reply}");
+        assert!(text(&reply).contains("1 complete"), "{arguments}: {reply}");
+    }
+    for (id, arguments, why) in [
+        (20, json!({"max_tokens": -1}), "max_tokens must be"),
+        (21, json!({"max_tokens": 99.5}), "max_tokens must be"),
+        (22, json!({"paths": [1]}), "list of texts"),
+    ] {
+        let reply = server.call(id, "get_context", arguments);
+        assert_eq!(reply["result"]["isError"], json!(true));
+        assert!(text(&reply).contains(why), "{reply}");
+    }
+    server.end();
+}
+
+/// Some clients refuse a schema with a number format or a list of types.
+#[test]
+fn the_tool_schemas_are_plain() {
+    let dir = project();
+    let mut server = Server::start(&[dir.path()]);
+    server.handshake();
+    server.send(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    let reply = server.reply();
+    for tool in reply["result"]["tools"].as_array().unwrap() {
+        assert_eq!(tool["_meta"]["anthropic/maxResultSizeChars"], 500_000);
+        for (name, value) in tool["inputSchema"]["properties"].as_object().unwrap() {
+            assert!(value["type"].is_string(), "{name}: {value}");
+            assert!(value.get("format").is_none(), "{name}: {value}");
+        }
+    }
+    server.end();
+}
+
 #[test]
 fn a_canceled_call_and_a_closed_client_end_the_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -226,17 +278,30 @@ fn a_canceled_call_and_a_closed_client_end_the_work() {
     }
     let mut server = Server::start(&[dir.path()]);
     server.handshake();
+    let started = Instant::now();
+    server.call(10, "project_map", json!({}));
+    let whole = started.elapsed();
     server.send(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "project_map", "arguments": {}}}));
+    std::thread::sleep(whole / 10);
     server.send(
         json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}),
+    );
+    // One call runs at a time, so a request that is refused at once shows how long the canceled one held on.
+    let started = Instant::now();
+    let refused = server.call(11, "get_context", json!({"max_tokens": 5}));
+    assert!(text(&refused).contains("between 500"));
+    assert!(
+        started.elapsed() < whole / 2,
+        "{:?} of {whole:?}",
+        started.elapsed()
     );
     // Nothing more is said about the canceled call, and the next one works.
     let reply = server.call(2, "get_context", json!({"paths": ["m1.py"]}));
     assert!(text(&reply).contains("def f1()"));
     server.send(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
         "params": {"name": "project_map", "arguments": {}}}));
-    server.end();
+    assert_eq!(server.end(), 0);
 }
 
 #[test]

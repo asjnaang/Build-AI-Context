@@ -263,8 +263,17 @@ macro_rules! cached {
     }};
 }
 
-fn line_at(text: &str, index: usize) -> usize {
-    text[..index].matches('\n').count() + 1
+/// Line numbers of byte positions. Counting from the start for every symbol took a minute on a 2 MB bundle.
+struct Lines(Vec<usize>);
+
+impl Lines {
+    fn of(text: &str) -> Self {
+        Lines(text.match_indices('\n').map(|(at, _)| at).collect())
+    }
+
+    fn at(&self, index: usize) -> usize {
+        self.0.partition_point(|&newline| newline < index) + 1
+    }
 }
 
 fn py_strip(line: &str) -> &str {
@@ -286,9 +295,10 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
             for m in cached!(r#"require\s*\(\s*['"]([^'"]+)['"]\s*\)"#).captures_iter(text) {
                 imports.push(m[1].to_string());
             }
+            let lines = Lines::of(text);
             let mut add = |pattern: &Regex, kind: &str| {
                 for m in pattern.captures_iter(text) {
-                    symbols.push(sym(kind, &m[1], line_at(text, m.get(0).unwrap().start())));
+                    symbols.push(sym(kind, &m[1], lines.at(m.get(0).unwrap().start())));
                 }
             };
             add(
@@ -458,13 +468,10 @@ fn java_symbols(text: &str) -> Vec<Symbol> {
 }
 
 fn dart_symbols(text: &str) -> Vec<Symbol> {
+    let lines = Lines::of(text);
     let mut symbols: Vec<Symbol> = Vec::new();
     for m in cached!(r"(?m)^\s*(?:class|mixin)\s+([A-Za-z_][\w]*)").captures_iter(text) {
-        symbols.push(sym(
-            "class",
-            &m[1],
-            line_at(text, m.get(0).unwrap().start()),
-        ));
+        symbols.push(sym("class", &m[1], lines.at(m.get(0).unwrap().start())));
     }
     for m in cached!(
         r"(?m)^\s*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
@@ -478,7 +485,7 @@ fn dart_symbols(text: &str) -> Vec<Symbol> {
         if symbols.iter().any(|s| s.name == name && s.kind == "class") {
             continue;
         }
-        symbols.push(sym("fn", name, line_at(text, m.get(0).unwrap().start())));
+        symbols.push(sym("fn", name, lines.at(m.get(0).unwrap().start())));
     }
     symbols
 }

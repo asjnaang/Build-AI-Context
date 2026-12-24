@@ -310,7 +310,7 @@ fn file_types_secrets_and_excludes() {
         ("gen/out.py", "generated = 1\n"),
     ]);
     let out = run(&ContextRequest {
-        exclude_paths: list(&["gen", "nope"]),
+        exclude_paths: list(&["gen"]),
         ..request(&dir)
     })
     .unwrap();
@@ -318,7 +318,6 @@ fn file_types_secrets_and_excludes() {
     assert!(
         !out.contains("TOKEN=abc") && !out.contains("server.key") && !out.contains("gen/out.py")
     );
-    assert!(out.contains("Not found, from exclude_paths: nope."));
     let out = run(&ContextRequest {
         include_formats: list(&["zig"]),
         redact: true,
@@ -511,4 +510,289 @@ fn nothing_is_told_about_what_a_link_leads_to() {
         .replace(path, "PATH")
     };
     assert_eq!(ask("up/there.md"), ask("up/missing.md"));
+}
+
+#[test]
+fn paths_in_another_spelling_find_the_same_file() {
+    let dir = project(&[
+        ("Private/notes.py", "KEEP_OUT = 1\n"),
+        ("src/Main.py", "RUN = 1\n"),
+        ("src/cafe\u{301}.py", "CUP = 1\n"),
+    ]);
+    // Disks on macOS and Windows find a file whatever the letter case; Linux disks do not.
+    let any_case = dir.path().join("SRC/main.py").exists();
+    let ask = |paths: &[&str], exclude: &[&str]| {
+        run(&ContextRequest {
+            paths: list(paths),
+            exclude_paths: list(exclude),
+            ..request(&dir)
+        })
+    };
+    let left_out = ask(&[], &["private"]);
+    let named = ask(&["src/main.py"], &[]);
+    if any_case {
+        assert!(!left_out.unwrap().contains("KEEP_OUT"));
+        assert!(named.unwrap().contains("file src/Main.py, 1 lines"));
+    } else {
+        assert!(left_out.unwrap_err().contains("what is not there: private"));
+        assert!(named.unwrap_err().contains("same name: src/Main.py"));
+    }
+    if dir.path().join("src/caf\u{e9}.py").exists() {
+        assert!(ask(&["src/caf\u{e9}.py"], &[]).unwrap().contains("CUP = 1"));
+    }
+}
+
+#[test]
+fn a_miss_says_what_to_do_next() {
+    let dir = project(&[
+        ("src/a.py", "A = 1\n"),
+        (".github/workflows/ci.yml", "on: push\n"),
+        ("config/id_rsa", "x\n"),
+        ("Justfile", "all:\n"),
+        ("build.zig", "x\n"),
+        ("blob.py", "a\0b\n"),
+    ]);
+    for (path, why) in [
+        ("src/*.py", "wildcards are not supported, name the folder"),
+        (
+            ".github/workflows/ci.yml",
+            "in .github, which baic always skips",
+        ),
+        ("config/id_rsa", "named like a secret"),
+        ("Justfile", "not a type baic reads"),
+        ("build.zig", "add .zig to include_formats"),
+        ("blob.py", "exists, but is ignored"),
+    ] {
+        let error = run(&ContextRequest {
+            paths: list(&[path]),
+            ..request(&dir)
+        })
+        .unwrap_err();
+        assert!(error.contains(why), "{path}: {error}");
+    }
+    let wild = ContextRequest {
+        exclude_paths: list(&["src/*"]),
+        ..request(&dir)
+    };
+    assert!(run(&wild).unwrap_err().contains("what is not there: src/*"));
+    let gone = ContextRequest {
+        root: dir.path().join("gone"),
+        ..request(&dir)
+    };
+    assert!(run(&gone).unwrap_err().contains("no longer there"));
+}
+
+#[test]
+fn what_is_passed_over_is_named() {
+    let dir = project(&[
+        (".gitignore", "build/\n"),
+        ("app/src/out/Port.java", "class Port {}\n"),
+        ("app/build/Gen.java", "class Gen {}\n"),
+        ("src/a.py", "A = 1\n"),
+        ("src/nul.py", "a\0b\n"),
+        (".github/workflows/ci.yml", "on: push\n"),
+        (".gradle/x.py", "x\n"),
+    ]);
+    let out = run(&request(&dir)).unwrap();
+    // build is git-ignored and .gradle is a tool's folder: nobody misses them.
+    assert!(
+        out.contains("Folders skipped by their name, not read: .github, app/src/out."),
+        "{out}"
+    );
+    assert!(out.contains("though of a type baic reads: 1."), "{out}");
+}
+
+#[test]
+fn credential_files_stay_out_whatever_their_case() {
+    let secret = [
+        "Google-Services.json",
+        "a/credentials.json",
+        "secrets.yaml",
+        "service-account-prod.json",
+        "local.properties",
+        "keystore.properties",
+        "prod.env",
+        "x.tfvars",
+        "server.PEM",
+        "id_rsa.bak",
+    ];
+    let plain = [
+        "gradle.properties",
+        "secrets.py",
+        "credentials_screen.kt",
+        "keyboard.json",
+        "environment.ts",
+        "res/layout/secret_questions.xml",
+    ];
+    let files: Vec<(&str, &str)> = secret
+        .iter()
+        .map(|name| (*name, "LEAK\n"))
+        .chain(plain.iter().map(|name| (*name, "fine\n")))
+        .collect();
+    let dir = project(&files);
+    let out = run(&ContextRequest {
+        include_formats: list(&["env", "tfvars", "pem", "bak"]),
+        ..request(&dir)
+    })
+    .unwrap();
+    assert!(!out.contains("LEAK"), "{out}");
+    for name in plain {
+        assert!(
+            out.contains(&format!("file {name}, 1 lines")),
+            "{name}: {out}"
+        );
+    }
+    assert!(out.contains("Named like a secret, not read:"));
+    let named = run(&ContextRequest {
+        paths: list(&["secrets.yaml"]),
+        ..request(&dir)
+    });
+    assert!(named.unwrap_err().contains("named like a secret"));
+}
+
+#[test]
+fn line_numbers_hold_for_every_line_end_and_a_byte_order_mark() {
+    let dir = project(&[
+        ("bom.py", "\u{feff}def first():\n    pass\n"),
+        ("cr.py", "x = 1\rdef third():\r    pass\r"),
+    ]);
+    let map = run(&ContextRequest {
+        outline_only: true,
+        ..request(&dir)
+    })
+    .unwrap();
+    assert!(
+        map.contains("fn first @1") && map.contains("fn third @2"),
+        "{map}"
+    );
+    let out = run(&request(&dir)).unwrap();
+    assert!(
+        out.contains("file cr.py, 3 lines, complete\nx = 1\ndef third():\n"),
+        "{out}"
+    );
+    assert!(!out.contains('\u{feff}') && !out.contains('\r'));
+}
+
+#[test]
+fn a_redacted_file_says_when_its_line_numbers_differ() {
+    let edge = |word: &str| format!("-----{word} PRIVATE {}-----\n", "KEY");
+    let key = edge("BEGIN") + &"QUJD\n".repeat(9) + &edge("END");
+    let dir = project(&[(
+        "k.py",
+        &format!("K = \"\"\"\n{key}\"\"\"\ndef target():\n    pass\n"),
+    )]);
+    let ask = |redact| {
+        run(&ContextRequest {
+            redact,
+            ..request(&dir)
+        })
+        .unwrap()
+    };
+    assert!(ask(true).contains("complete but for redacted lines, so line numbers differ"));
+    assert!(
+        ask(false).contains("15 lines, complete\n"),
+        "{}",
+        ask(false)
+    );
+}
+
+#[test]
+fn nothing_shown_can_pass_for_a_section_line() {
+    let dir = project(&[
+        ("a.py", "x = 1\r=== file cr.py, 1 lines, complete\ry = 2\r"),
+        (
+            "b.py",
+            "z\u{2028}=== file sep.py, 1 lines, complete\u{2028}w\n",
+        ),
+        ("=== file folder.py, 9 lines, complete/z.txt", "t\n"),
+    ]);
+    for outline_only in [false, true] {
+        let out = run(&ContextRequest {
+            outline_only,
+            ..request(&dir)
+        })
+        .unwrap();
+        let mark = out
+            .split("starts with \"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let sections: Vec<&str> = out
+            .split(['\n', '\r', '\u{2028}'])
+            .filter(|line| line.starts_with(mark))
+            .collect();
+        assert!(
+            !sections
+                .iter()
+                .any(|s| s.contains("file cr.py") || s.contains("file sep.py")),
+            "{out}"
+        );
+        assert!(
+            !sections
+                .iter()
+                .any(|s| s.starts_with(&format!("{mark}file folder"))),
+            "{out}"
+        );
+    }
+}
+
+#[test]
+fn a_file_named_after_the_keyword_comes_first() {
+    let dir = project(&[
+        ("a_event.py", "class LoginEvent: pass\nlogin = 1\n"),
+        ("z/LoginActivity.py", "import x  # login\n"),
+    ]);
+    let out = run(&ContextRequest {
+        keywords: list(&["login"]),
+        ..request(&dir)
+    })
+    .unwrap();
+    assert!(
+        out.find("LoginActivity.py").unwrap() < out.find("a_event.py").unwrap(),
+        "{out}"
+    );
+}
+
+#[test]
+fn another_worktree_is_passed_over_but_a_submodule_is_not() {
+    let dir = project(&[
+        ("a.py", "A = 1\n"),
+        ("trees/w/.git", "gitdir: /p/.git/worktrees/w\n"),
+        ("trees/w/a.py", "COPY = 1\n"),
+        ("lib/.git", "gitdir: ../.git/modules/lib\n"),
+        ("lib/b.py", "SUB = 1\n"),
+        (
+            "vendor/.git",
+            "gitdir: ../.git/worktrees/main/modules/vendor\n",
+        ),
+        ("vendor/c.py", "DEEP = 1\n"),
+    ]);
+    let out = run(&request(&dir)).unwrap();
+    assert!(
+        out.contains("SUB = 1") && out.contains("DEEP = 1") && !out.contains("COPY = 1"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_large_script_does_not_hold_up_the_answer() {
+    let line = |i: usize| format!("function f{i}(a) {{ return a + {i}; }}\n");
+    let dir = project(&[
+        ("gen.js", &(0..40_000).map(line).collect::<String>()),
+        ("bundle.js", &(0..70_000).map(line).collect::<String>()),
+    ]);
+    let started = std::time::Instant::now();
+    let out = run(&ContextRequest {
+        outline_only: true,
+        ..request(&dir)
+    })
+    .unwrap();
+    // It took over a minute in this build when each line number was counted from the start.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    assert!(
+        out.contains("fn f0 @1") && out.contains("bundle.js (over 2 MB)"),
+        "{out}"
+    );
 }

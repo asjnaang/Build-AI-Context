@@ -57,12 +57,21 @@ pub struct ScanOptions {
     /// Root-relative POSIX paths (from `select::resolve_scan_scope`) the walk is limited to, with the
     /// folders leading to them. `None` walks the whole root.
     pub only_paths: Option<Vec<String>>,
+    /// Pass over other git worktrees of the project that lie inside it: they hold the same files again.
+    pub skip_worktrees: bool,
     pub cancel: crate::cancel::Cancel,
 }
 
 pub type Skipped = BTreeMap<String, u64>;
-/// The catalog, the skip counts and the unsupported extensions with their counts.
-pub type CountedScan = (Vec<SourceFile>, Skipped, BTreeMap<String, u64>);
+/// The catalog and what was left out of it.
+pub struct CountedScan {
+    pub files: Vec<SourceFile>,
+    pub skipped: Skipped,
+    /// Files of unsupported types, by extension.
+    pub unsupported: BTreeMap<String, u64>,
+    /// Folders skipped by their name alone, such as `out`, that no `.gitignore` names.
+    pub skipped_folders: Vec<String>,
+}
 
 /// Binary formats with a registered policy (`formats.py`).
 fn is_binary_format(suffix_lower: &str) -> bool {
@@ -216,6 +225,7 @@ struct Walker<'a> {
     skipped: Skipped,
     /// Files skipped as `unsupported_type`, by extension.
     unsupported: BTreeMap<String, u64>,
+    skipped_folders: Vec<String>,
     pending: Vec<Pending>,
 }
 
@@ -315,7 +325,13 @@ impl Walker<'_> {
             }
             let forced = self.can_force_include(&rel, &spec);
             match ignore_reason(&rel, &spec, self.options.skip_secret_files) {
-                Some(reason) if !forced => self.skip(reason),
+                Some(reason) if !forced => {
+                    if reason == "default_excluded_dir" && !spec.matches(&format!("{rel}/")) {
+                        self.skipped_folders.push(rel);
+                    }
+                    self.skip(reason)
+                }
+                _ if self.options.skip_worktrees && is_worktree(&path) => self.skip("worktree"),
                 // os.walk lists a symlinked folder but does not enter it.
                 _ if is_link => {}
                 _ => kept.push((path, rel, lines.clone())),
@@ -379,6 +395,18 @@ impl Walker<'_> {
         }
         Ok(kept)
     }
+}
+
+/// Whether git keeps this folder as another worktree of a repository: its `.git` file names `.../worktrees/NAME`.
+/// A submodule's names `.../modules/NAME`, also when it lies in a worktree.
+fn is_worktree(folder: &Path) -> bool {
+    let link = folder.join(".git");
+    if !link.is_file() {
+        return false;
+    }
+    let text = std::fs::read_to_string(link).unwrap_or_default();
+    let target = text.trim().trim_end_matches(['/', '\\']);
+    target.rsplit(['/', '\\']).nth(1) == Some("worktrees")
 }
 
 fn read_snapshot(path: &Path) -> Option<(u32, Vec<u8>)> {
@@ -480,7 +508,7 @@ pub fn scan(
     options: &ScanOptions,
     read_mode: ReadMode,
 ) -> Result<(Vec<SourceFile>, Skipped), PatternError> {
-    scan_counting_types(root, options, read_mode).map(|(files, skipped, _)| (files, skipped))
+    scan_counting_types(root, options, read_mode).map(|scan| (scan.files, scan.skipped))
 }
 
 /// [`scan`], and how many files of each unsupported extension (lower case, with its dot) it passed over.
@@ -514,6 +542,7 @@ pub fn scan_counting_types(
             .collect(),
         skipped: Skipped::new(),
         unsupported: BTreeMap::new(),
+        skipped_folders: Vec::new(),
         pending: Vec::new(),
     };
     let root_lines = gitignore::read_lines(&root.join(".gitignore"));
@@ -539,7 +568,12 @@ pub fn scan_counting_types(
         }
     }
     files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-    Ok((files, walker.skipped, walker.unsupported))
+    Ok(CountedScan {
+        files,
+        skipped: walker.skipped,
+        unsupported: walker.unsupported,
+        skipped_folders: walker.skipped_folders,
+    })
 }
 
 /// Root-relative POSIX text of a path under `root`.
