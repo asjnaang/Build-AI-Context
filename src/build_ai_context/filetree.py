@@ -50,18 +50,28 @@ def generate_filetree_parts(
     return sizecap.split_text(header, sections, max_bytes=max_bytes)
 
 
-def generated_files_dir(root: Path) -> Path:
-    """Create and return the repository-local generated-files directory."""
+def generated_files_dir(root: Path, export_name: str = "") -> Path:
+    """Create the repository-local generated-files directory; return it, or an export folder in it.
+
+    A checkout can carry links with the names used here, so none is written through.
+    """
     output = root / GENERATED_FILES_DIR
+    if output.is_symlink():
+        raise ValueError(f"{output} is a link. Remove it, or choose a folder with --output-dir.")
     output.mkdir(parents=True, exist_ok=True)
-    return output
+    if not export_name:
+        return output
+    export = output / export_name
+    if export.is_symlink() or (export.is_dir() and any(p.is_symlink() for p in export.iterdir())):
+        raise ValueError(f"{export} is a link or holds links. Remove it and try again.")
+    return export
 
 
 def update_gitignore(root: Path, _generated_name: str = "") -> None:
     """Consolidate legacy generated-output ignores into one .gen_files rule."""
     gitignore_path = root / ".gitignore"
-    if not gitignore_path.is_file():
-        return
+    if gitignore_path.is_symlink() or not gitignore_path.is_file():
+        return  # never write through a link: its target may be outside the project
 
     legacy_patterns = {
         "exported_sources**",

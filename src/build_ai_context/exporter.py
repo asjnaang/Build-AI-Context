@@ -479,7 +479,7 @@ class CodeExporter:
         out_dir = (
             Path(output_dir).expanduser().resolve()
             if output_dir
-            else self.generated_files_dir(root) / self.sanitize_output_dir_name(root)
+            else self.generated_files_dir(root, self.sanitize_output_dir_name(root))
         )
 
         # Extract timestamp from output_dir name for consistency

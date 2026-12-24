@@ -773,7 +773,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         output_dir = (
             Path(args.output_dir).expanduser().resolve()
             if args.output_dir
-            else exporter.generated_files_dir(root) / exporter.sanitize_output_dir_name(root)
+            else exporter.generated_files_dir(root, exporter.sanitize_output_dir_name(root))
         )
 
         # Extract timestamp from output_dir name for consistency

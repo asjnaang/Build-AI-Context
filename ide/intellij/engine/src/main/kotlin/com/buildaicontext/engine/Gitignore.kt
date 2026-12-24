@@ -20,7 +20,8 @@ private val LEGACY_PATTERNS = setOf(
 @Suppress("UNUSED_PARAMETER")
 fun updateGitignore(root: String, filetreeName: String = "") {
     val gitignorePath = Path.of(root).resolve(".gitignore")
-    if (!Files.isRegularFile(gitignorePath)) return
+    // Never write through a link: its target may be outside the project.
+    if (Files.isSymbolicLink(gitignorePath) || !Files.isRegularFile(gitignorePath)) return
 
     val original = Files.readString(gitignorePath)
     val lines = splitLines(original).filter { it.trim() !in LEGACY_PATTERNS }.toMutableList()

@@ -202,5 +202,7 @@ def write_parts(path: Path, parts: Sequence[str]) -> List[Path]:
     """Write each part as UTF-8 and return the written paths in order."""
     paths = part_paths(path, len(parts))
     for target, content in zip(paths, parts):
+        if target.is_symlink():
+            raise ValueError(f"{target} is a link. Remove it and try again.")
         target.write_bytes(content.encode("utf-8"))
     return paths

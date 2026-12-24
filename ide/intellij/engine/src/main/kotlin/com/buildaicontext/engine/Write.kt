@@ -15,13 +15,18 @@ private fun resolveOutputDir(root: String, outputDir: String?): Path {
         val requested = Path.of(outputDir)
         return if (requested.isAbsolute) requested else Path.of(root).resolve(requested)
     }
-    return Path.of(root).resolve(GENERATED_FILES_DIR).resolve(sanitizeOutputDirName(root))
+    return generatedPath(root, sanitizeOutputDirName(root))
 }
 
-private fun generatedFilesDir(root: String): Path {
+/** A file or export folder in .gen_files. A checkout can carry links with these names, so none is written through. */
+private fun generatedPath(root: String, name: String): Path {
     val output = Path.of(root).resolve(GENERATED_FILES_DIR)
+    require(!Files.isSymbolicLink(output)) { "$output is a link. Remove it, or set an output folder." }
     Files.createDirectories(output)
-    return output
+    val path = output.resolve(name)
+    val holdsLinks = Files.isDirectory(path) && Files.list(path).use { items -> items.anyMatch(Files::isSymbolicLink) }
+    require(!Files.isSymbolicLink(path) && !holdsLinks) { "$path is a link or holds links. Remove it and try again." }
+    return path
 }
 
 fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions): ExportResult {
@@ -323,7 +328,7 @@ fun writeStandaloneFiletree(catalog: Catalog, shouldUpdateGitignore: Boolean = t
     val timestamp = generateTimestamp()
     val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
     val name = "${folderName}_file_tree_$timestamp.txt"
-    val path = generatedFilesDir(catalog.workspace).resolve(name)
+    val path = generatedPath(catalog.workspace, name)
     Files.writeString(path, generateFiletree(catalog.files, catalog.workspace))
     if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
     return path.toString()
@@ -333,7 +338,7 @@ fun writeStandaloneGraph(catalog: Catalog, format: String, shouldUpdateGitignore
     val timestamp = generateTimestamp()
     val folderName = Path.of(catalog.workspace).fileName.toString().replace(" ", "_")
     val name = "${folderName}_code_graph_$timestamp.$format"
-    val path = generatedFilesDir(catalog.workspace).resolve(name)
+    val path = generatedPath(catalog.workspace, name)
     Files.writeString(path, generateGraph(catalog.files, catalog.workspace, format))
     if (shouldUpdateGitignore) updateGitignore(catalog.workspace, name)
     return path.toString()
