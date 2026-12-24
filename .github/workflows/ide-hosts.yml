@@ -251,6 +251,13 @@ jobs:
           JETBRAINS: ${{ (needs.publish-jetbrains.result == 'success' || needs.decide.outputs.jetbrains_tag_only == 'true') && needs.decide.outputs.jetbrains_tag || '' }}
         run: |
           for tag in $VSCODE $JETBRAINS; do
+            # A rerun of a failed job keeps the tags its first attempt made.
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+              --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+            if [[ "$tagged" == "$GITHUB_SHA" ]]; then
+              echo "$tag already marks $GITHUB_SHA"
+              continue
+            fi
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
             echo "Tagged $tag at $GITHUB_SHA"
           done
