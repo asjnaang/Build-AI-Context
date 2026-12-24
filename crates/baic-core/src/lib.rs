@@ -5,6 +5,7 @@
 
 pub mod cancel;
 pub mod chunking;
+pub mod context;
 pub mod filetree;
 pub mod gitignore;
 pub mod glob;
@@ -26,6 +27,7 @@ pub mod session;
 pub mod sizecap;
 pub mod targz;
 pub mod text;
+pub mod tokens;
 pub mod writer;
 
 /// Engine version, shared by the CLI and `baic serve`.

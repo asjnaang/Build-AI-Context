@@ -61,6 +61,8 @@ pub struct ScanOptions {
 }
 
 pub type Skipped = BTreeMap<String, u64>;
+/// The catalog, the skip counts and the unsupported extensions with their counts.
+pub type CountedScan = (Vec<SourceFile>, Skipped, BTreeMap<String, u64>);
 
 /// Binary formats with a registered policy (`formats.py`).
 fn is_binary_format(suffix_lower: &str) -> bool {
@@ -212,6 +214,8 @@ struct Walker<'a> {
     excluded_formats: Vec<String>,
     pruned: HashSet<String>,
     skipped: Skipped,
+    /// Files skipped as `unsupported_type`, by extension.
+    unsupported: BTreeMap<String, u64>,
     pending: Vec<Pending>,
 }
 
@@ -342,15 +346,23 @@ impl Walker<'_> {
                 Some(category) => category,
                 None if force_format => "config_docs",
                 None => {
+                    *self.unsupported.entry(suffix).or_default() += 1;
                     self.skip("unsupported_type");
                     continue;
                 }
             };
             // A link's name says nothing about its target, which may be private or outside the project.
             // A target inside the project is scanned under its own path and rules.
-            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-                self.skip("symbolic_link");
-                continue;
+            if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                if meta.file_type().is_symlink() {
+                    self.skip("symbolic_link");
+                    continue;
+                }
+                // Opening a named pipe waits for a writer, so only regular files are read.
+                if !meta.is_file() {
+                    self.skip("special_file");
+                    continue;
+                }
             }
             let encoding = if is_binary_format(&suffix) {
                 "base64"
@@ -468,6 +480,15 @@ pub fn scan(
     options: &ScanOptions,
     read_mode: ReadMode,
 ) -> Result<(Vec<SourceFile>, Skipped), PatternError> {
+    scan_counting_types(root, options, read_mode).map(|(files, skipped, _)| (files, skipped))
+}
+
+/// [`scan`], and how many files of each unsupported extension (lower case, with its dot) it passed over.
+pub fn scan_counting_types(
+    root: &Path,
+    options: &ScanOptions,
+    read_mode: ReadMode,
+) -> Result<CountedScan, PatternError> {
     let forced: HashSet<String> =
         crate::select::normalize_selection_paths(&options.force_ignored_paths, root)
             .into_iter()
@@ -492,6 +513,7 @@ pub fn scan(
             .map(|p| p.trim_end_matches('/').to_string())
             .collect(),
         skipped: Skipped::new(),
+        unsupported: BTreeMap::new(),
         pending: Vec::new(),
     };
     let root_lines = gitignore::read_lines(&root.join(".gitignore"));
@@ -517,7 +539,7 @@ pub fn scan(
         }
     }
     files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-    Ok((files, walker.skipped))
+    Ok((files, walker.skipped, walker.unsupported))
 }
 
 /// Root-relative POSIX text of a path under `root`.
