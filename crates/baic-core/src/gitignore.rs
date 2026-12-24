@@ -240,6 +240,10 @@ impl Spec {
 
 /// `_read_gitignore_lines`: UTF-8 lines, or the bytes that decode when the file is not UTF-8.
 pub fn read_lines(path: &Path) -> Vec<String> {
+    // Opening a named pipe waits for a writer.
+    if !path.is_file() {
+        return Vec::new();
+    }
     let Ok(data) = std::fs::read(path) else {
         return Vec::new();
     };

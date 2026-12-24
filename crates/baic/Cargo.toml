@@ -5,8 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# rmcp needs more than the core does.
-rust-version = "1.88"
+# What the locked dependencies need.
+rust-version = "1.90"
 
 [[bin]]
 name = "baic"

@@ -9,7 +9,7 @@ The server reads the folders you name and nothing else. It writes no files and o
 ## Install
 
 The server is part of the Rust `baic`. The `baic` that `pip install build-ai-context` installs today is the Python
-CLI, which has no `mcp` command. Until the Rust CLI is on PyPI, build it with Rust 1.88 or newer and a C compiler, into
+CLI, which has no `mcp` command. Until the Rust CLI is on PyPI, build it with Rust 1.90 or newer and a C compiler, into
 a folder of its own so that it does not replace the `baic` from pip:
 
 ```bash
@@ -60,7 +60,8 @@ Both only read, and both rescan on every call, so an answer has the files as the
 Files come in this order: files named in `paths`, files with the most of your keywords, files that define something
 named after a keyword, files that the most other files import, then by path.
 
-A file is complete, or it is marked as cut with its line range. The first lines of an answer count what is complete, cut,
+A file is complete, or it is marked as cut with its line range: a file named in `paths` that does not fit, or the first file
+when none fits. The first lines of an answer count what is complete, cut,
 outlined, listed by path and not shown, and name the paths and keywords that matched nothing.
 
 ## Limits
@@ -72,5 +73,5 @@ outlined, listed by path and not shown, and name the paths and keywords that mat
   listed by path and ordered by path.
 - **What is left out.** The project's `.gitignore` files, the folders baic always skips, links, binary files, and names that
   look like keys or `.env` files. A secret inside an ordinary file is not detected. A `.gitignore` above the served folder
-  is not read, so serve the top folder of a repository.
-- **Size.** Files over 2 MB are listed, not searched or shown.
+  is not read, so serve the top folder of a repository. A `.gitignore` that is a link is followed for its rules.
+- **Size.** Files over 2 MB are listed and marked, not searched or shown.

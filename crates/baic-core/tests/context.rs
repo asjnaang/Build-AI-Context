@@ -208,17 +208,17 @@ fn paths_are_literal_and_misses_are_explained() {
         error.starts_with("No readable file matches the request."),
         "{error}"
     );
-    // Notes alone cannot overrun a small budget.
+    // Notes alone cannot overrun a small budget, and are not lost either.
     let many: Vec<String> = (0..2_000)
         .map(|i| format!("missing/{i}/{}", "x".repeat(150)))
         .collect();
-    let paths = many.into_iter().chain(["web".to_string()]).collect();
-    run(&ContextRequest {
-        paths,
+    let out = run(&ContextRequest {
+        paths: many.into_iter().chain(["web".to_string()]).collect(),
         max_tokens: MIN_TOKENS,
         ..request(&dir)
     })
     .unwrap();
+    assert!(out.contains("Not included from paths: 2000.\n"), "{out}");
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn keywords_keep_matching_files_and_named_files() {
         .collect();
     assert_eq!(order, ["e.py", "a.py", "b.py", "c.py", "d.md"]);
     assert!(out.contains("Keywords found nowhere: absent words."));
-    assert!(!out.contains("doc.pdf"));
+    assert!(!out.contains("file doc.pdf") && out.contains("over 2 MB): doc.pdf."));
     let error = run(&ContextRequest {
         keywords: list(&["zzz"]),
         ..request(&dir)
@@ -376,10 +376,13 @@ fn a_canceled_request_stops() {
 #[test]
 fn a_named_pipe_does_not_hang_the_scan() {
     let dir = project(&[("a.md", "text\n")]);
-    let made = std::process::Command::new("mkfifo")
-        .arg(dir.path().join("pipe.md"))
-        .status();
-    assert!(made.unwrap().success());
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    for pipe in ["pipe.md", "sub/.gitignore"] {
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.path().join(pipe))
+            .status();
+        assert!(made.unwrap().success());
+    }
     let request = request(&dir);
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(run(&request)));
@@ -387,4 +390,125 @@ fn a_named_pipe_does_not_hang_the_scan() {
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the scan returns");
     assert!(out.unwrap().contains("file a.md"));
+}
+
+#[test]
+fn a_large_outline_is_shortened_not_dropped() {
+    let body: String = (0..900)
+        .map(|i| format!("def function_{i}(): pass\n"))
+        .collect();
+    let dir = project(&[("big.py", &body)]);
+    for max_tokens in [MIN_TOKENS, 4_000] {
+        let out = run(&ContextRequest {
+            paths: list(&["big.py"]),
+            outline_only: true,
+            max_tokens,
+            ..request(&dir)
+        })
+        .unwrap();
+        assert!(
+            out.contains("=== outline big.py\nfn function_0 @1; ") && out.contains(" more\n"),
+            "{out}"
+        );
+        let shown = out.matches("fn function_").count();
+        assert!(out.contains(&format!("; {} more", 900 - shown)), "{out}");
+    }
+}
+
+#[test]
+fn a_named_file_is_cut_in_its_place() {
+    let main = long("main", 6_000);
+    let small: Vec<(String, String)> = (0..30)
+        .map(|i| (format!("src/s{i}.py"), long(&format!("s{i}"), 60)))
+        .collect();
+    let mut files: Vec<(&str, &str)> = small
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    files.push(("main.py", &main));
+    files.push(("other.py", &main));
+    let dir = project(&files);
+    let sections = |paths: &[&str]| {
+        let out = run(&ContextRequest {
+            paths: list(paths),
+            max_tokens: 10_000,
+            ..request(&dir)
+        })
+        .unwrap();
+        let lines = out.lines().filter(|l| l.starts_with("=== file "));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+    let lines_shown = |head: &str| -> usize {
+        head.split("1-")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let with_folder = sections(&["main.py", "src"]);
+    assert!(with_folder[0].starts_with("=== file main.py, lines 1-"));
+    assert!(
+        lines_shown(&with_folder[0]) > 200 && with_folder.len() > 3,
+        "{with_folder:?}"
+    );
+    // Two named files share the budget.
+    let two = sections(&["other.py", "main.py"]);
+    assert_eq!(two.len(), 2);
+    assert!(
+        lines_shown(&two[0]) > 200 && lines_shown(&two[1]) > 200,
+        "{two:?}"
+    );
+}
+
+#[test]
+fn files_that_cannot_be_shown_say_why() {
+    let huge = "[1]\n".repeat(700_000);
+    let late_nul = format!("{}\0needle\n", "x\n".repeat(3_000));
+    let code = long("code", 3_000);
+    let dir = project(&[
+        ("a.json", &huge),
+        ("b.json", &format!("[{}]", "1,".repeat(50_000))),
+        ("c.json", &late_nul),
+        ("d.py", &code),
+    ]);
+    let out = run(&ContextRequest {
+        paths: list(&["a.json", "b.json", "c.json", "d.py"]),
+        ..request(&dir)
+    })
+    .unwrap();
+    assert!(out.contains("=== file d.py, lines 1-"), "{out}");
+    assert!(
+        out.contains("a.json (over 2 MB)") && out.contains("b.json (no line fits, or unreadable)")
+    );
+    let error = run(&ContextRequest {
+        keywords: list(&["needle"]),
+        ..request(&dir)
+    })
+    .unwrap_err();
+    assert!(
+        error.contains("Not searched (binary, unreadable or over 2 MB): a.json, c.json."),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_told_about_what_a_link_leads_to() {
+    let outer = project(&[("there.md", "x\n"), ("in/a.md", "y\n")]);
+    let root = outer.path().join("in").canonicalize().unwrap();
+    std::os::unix::fs::symlink(outer.path(), root.join("up")).unwrap();
+    let ask = |path: &str| {
+        run(&ContextRequest {
+            root: root.clone(),
+            paths: list(&[path]),
+            max_tokens: 1_000,
+            ..Default::default()
+        })
+        .unwrap_err()
+        .replace(path, "PATH")
+    };
+    assert_eq!(ask("up/there.md"), ask("up/missing.md"));
 }

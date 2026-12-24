@@ -103,7 +103,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         })?;
     cancel.check()?;
 
-    let mut notes = Vec::new();
+    let mut notes: Vec<Note> = Vec::new();
     let mut unmatched = Vec::new();
     for path in &wanted {
         if path != "." && !files.iter().any(|f| within(&f.rel_path, path)) {
@@ -129,7 +129,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
             .collect();
         add_note(
             &mut notes,
-            "Types not read (add text types with include_formats)",
+            "Types not read (the extension of a text type can be added with include_formats)",
             &types,
         );
     }
@@ -139,8 +139,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         .filter(|f| wanted.is_empty() || wanted.iter().any(|path| within(&f.rel_path, path)))
         .collect();
     if selected.is_empty() {
-        notes.insert(0, "No readable file matches the request.".into());
-        return Err(notes.join("\n"));
+        return Err(refusal("No readable file matches the request.", &notes));
     }
     // Ranked over the whole project, so imports from outside the selection count.
     let graph = graph::graph_data(&files, root);
@@ -166,10 +165,14 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
     let unsearched: Vec<String> = selected
         .iter()
         .zip(&found)
-        .filter(|(_, (_, _, too_large))| *too_large)
+        .filter(|(_, (_, _, unread))| *unread)
         .map(|(file, _)| clean(&file.rel_path))
         .collect();
-    add_note(&mut notes, "Too large to search", &unsearched);
+    add_note(
+        &mut notes,
+        "Not searched (binary, unreadable or over 2 MB)",
+        &unsearched,
+    );
 
     let mut candidates: Vec<Candidate> = selected
         .iter()
@@ -184,8 +187,10 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         .filter(|c| keywords.is_empty() || c.named || c.hits > 0)
         .collect();
     if candidates.is_empty() {
-        notes.insert(0, "No selected file contains any of the keywords.".into());
-        return Err(notes.join("\n"));
+        return Err(refusal(
+            "No selected file contains any of the keywords.",
+            &notes,
+        ));
     }
     candidates.sort_by(|a, b| {
         b.named
@@ -219,12 +224,17 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
             ));
             let mut room = target / 4;
             for note in &notes {
-                let cost = estimate(note) + 1;
-                if cost <= room {
-                    room -= cost;
-                    head.push_str(note);
-                    head.push('\n');
-                }
+                let cost = estimate(&note.full) + 1;
+                // A note is never dropped: when there is no room for the names, the count stays.
+                let line = match cost <= room {
+                    true => {
+                        room -= cost;
+                        &note.full
+                    }
+                    false => &note.short,
+                };
+                head.push_str(line);
+                head.push('\n');
             }
             head
         };
@@ -303,9 +313,17 @@ fn within(rel: &str, path: &str) -> bool {
 
 fn explain_unmatched(path: &str, root: &Path, files: &[SourceFile]) -> String {
     let shown = clean(path);
-    if root.join(path).symlink_metadata().is_ok() {
+    // What lies behind a link is outside the project, so not even its existence is told.
+    let mut place = root.to_path_buf();
+    for part in path.split('/') {
+        place.push(part);
+        if place.is_symlink() {
+            return format!("{shown} (is or goes through a link)");
+        }
+    }
+    if place.exists() {
         return format!(
-            "{shown} (exists, but is ignored, a link, binary, secret-like or of a type not read)"
+            "{shown} (exists, but is ignored, binary, secret-like or of a type not read)"
         );
     }
     let name = paths::name(path);
@@ -321,7 +339,13 @@ fn explain_unmatched(path: &str, root: &Path, files: &[SourceFile]) -> String {
     }
 }
 
-fn add_note(notes: &mut Vec<String>, label: &str, items: &[String]) {
+/// Something the caller has to know about its request, in full and as a count.
+struct Note {
+    full: String,
+    short: String,
+}
+
+fn add_note(notes: &mut Vec<Note>, label: &str, items: &[String]) {
     if items.is_empty() {
         return;
     }
@@ -330,7 +354,18 @@ fn add_note(notes: &mut Vec<String>, label: &str, items: &[String]) {
         n => format!(" and {n} more"),
     };
     let shown = items[..items.len().min(LISTED)].join(", ");
-    notes.push(format!("{label}: {shown}{more}."));
+    notes.push(Note {
+        full: format!("{label}: {shown}{more}."),
+        short: format!("{label}: {}.", items.len()),
+    });
+}
+
+fn refusal(message: &str, notes: &[Note]) -> String {
+    let lines = notes.iter().map(|note| note.full.as_str());
+    std::iter::once(message)
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A name on one line of its own text: no control characters, at most 200 characters.
@@ -362,8 +397,8 @@ fn content(file: &SourceFile) -> Option<std::borrow::Cow<'_, [u8]>> {
     (!bytes.contains(&0)).then(|| bytes.into())
 }
 
-/// Which keywords the file holds, how many of them a definition is named after, and whether it was too
-/// large to search.
+/// Which keywords the file holds, how many of them a definition is named after, and whether its text could
+/// not be searched.
 fn search(
     file: &SourceFile,
     keywords: &[String],
@@ -373,9 +408,9 @@ fn search(
         return (Vec::new(), 0, false);
     }
     let path = file.rel_path.to_lowercase();
-    let body = content(file)
-        .map(|bytes| text::decode(&bytes).to_lowercase())
-        .unwrap_or_default();
+    let body = content(file).map(|bytes| text::decode(&bytes).to_lowercase());
+    let unread = body.is_none();
+    let body = body.unwrap_or_default();
     let hits = keywords
         .iter()
         .map(|k| body.contains(k.as_str()) || path.contains(k.as_str()))
@@ -389,8 +424,7 @@ fn search(
         .iter()
         .filter(|k| names.iter().any(|name| name.contains(k.as_str())))
         .count();
-    let too_large = file.encoding != "base64" && file.size_bytes > MAX_FILE_BYTES;
-    (hits, defined, too_large)
+    (hits, defined, unread)
 }
 
 /// Fill `budget` tokens: whole files in order, then outlines, then paths.
@@ -430,29 +464,30 @@ fn pack(
     let mut spent = 0;
     let mut unlisted = Vec::new();
     for candidate in rest {
-        let facts = outlines.get(candidate.file.rel_path.as_str());
-        let section = match facts {
-            Some(facts) if spent < for_outlines => outline(facts, mark, limit, request.redact),
-            _ => {
-                unlisted.push(candidate);
-                continue;
+        let section = outlines
+            .get(candidate.file.rel_path.as_str())
+            .and_then(|facts| outline(facts, mark, limit, for_outlines - spent, request.redact));
+        match section {
+            Some(section) => {
+                spent += estimate(&section);
+                packed.body.push_str(&section);
+                packed.outlined += 1;
             }
-        };
-        let cost = estimate(&section);
-        if spent + cost <= for_outlines {
-            spent += cost;
-            packed.body.push_str(&section);
-            packed.outlined += 1;
-        } else {
-            unlisted.push(candidate);
+            None => unlisted.push(candidate),
         }
     }
-    add_paths(&mut packed, &unlisted, mark, left - spent);
+    add_paths(
+        &mut packed,
+        &unlisted,
+        mark,
+        left - spent,
+        request.outline_only,
+    );
     Ok(packed)
 }
 
-/// Add whole files while they fit `budget`, and return the candidates left over. A file that is named in the
-/// request, or the first when none fits, is cut at a line instead.
+/// Add whole files while they fit `budget`, and return the candidates left over. A file named in the request
+/// that does not fit is cut at a line in its place; so is the first possible file when nothing fits.
 fn add_files<'a, 'b>(
     packed: &mut Packed,
     candidates: &'b [Candidate<'a>],
@@ -463,47 +498,71 @@ fn add_files<'a, 'b>(
 ) -> Result<Vec<&'b Candidate<'a>>, String> {
     let mut left = budget;
     let mut rest = Vec::new();
-    let mut to_cut: Option<usize> = None;
+    let named = candidates.iter().filter(|c| c.named).count();
     for (index, candidate) in candidates.iter().enumerate() {
         cancel.check()?;
         let file = candidate.file;
-        if file.size_bytes as usize <= left * MAX_BYTES_PER_TOKEN {
-            if let Some(body) = shown_text(file, request.redact) {
-                let lines = body.lines().count();
-                let head = format!(
-                    "{mark} file {}, {lines} lines, complete\n",
-                    clean(&file.rel_path)
-                );
-                let cost = estimate(&head) + estimate(&body);
-                if cost <= left {
-                    left -= cost;
-                    note_marks(&mut packed.marks, &body);
-                    packed.body.push_str(&head);
-                    packed.body.push_str(&body);
-                    packed.full += 1;
-                    continue;
-                }
+        let may_fit = file.size_bytes as usize <= left * MAX_BYTES_PER_TOKEN;
+        if !may_fit && !candidate.named {
+            rest.push(candidate);
+            continue;
+        }
+        let Some(body) = shown_text(file, request.redact) else {
+            rest.push(candidate);
+            continue;
+        };
+        let lines = body.lines().count();
+        let head = format!(
+            "{mark} file {}, {lines} lines, complete\n",
+            clean(&file.rel_path)
+        );
+        let cost = estimate(&head) + estimate(&body);
+        if cost <= left {
+            left -= cost;
+            note_marks(&mut packed.marks, &body);
+            packed.body.push_str(&head);
+            packed.body.push_str(&body);
+            packed.full += 1;
+            continue;
+        }
+        // Named files share what is left, and leave half of it when other files were asked for too.
+        let share = match candidate.named {
+            true if named < candidates.len() => left / (named - index) / 2,
+            true => left / (named - index),
+            false => 0,
+        };
+        match cut_file(file, &body, mark, share) {
+            Some(section) => left -= packed.add_cut(&section),
+            None => rest.push(candidate),
+        }
+    }
+    if packed.full + packed.cut == 0 {
+        // The first few are enough: a project where none of them has a line that fits is not text to read.
+        for at in 0..rest.len().min(20) {
+            let file = rest[at].file;
+            let section =
+                shown_text(file, request.redact).and_then(|body| cut_file(file, &body, mark, left));
+            if let Some(section) = section {
+                packed.add_cut(&section);
+                rest.remove(at);
+                break;
             }
         }
-        if to_cut.is_none() && (candidate.named || index == 0) {
-            to_cut = Some(rest.len());
-        }
-        rest.push(candidate);
-    }
-    let cut = to_cut.filter(|&i| packed.full == 0 || rest[i].named);
-    if let Some((i, section)) = cut.and_then(|i| {
-        let body = shown_text(rest[i].file, request.redact)?;
-        Some((i, cut_file(rest[i].file, &body, mark, left)?))
-    }) {
-        note_marks(
-            &mut packed.marks,
-            section.split_once('\n').map_or("", |s| s.1),
-        );
-        packed.body.push_str(&section);
-        packed.cut = 1;
-        rest.remove(i);
     }
     Ok(rest)
+}
+
+impl Packed {
+    /// Adds a cut file's section and returns its cost.
+    fn add_cut(&mut self, section: &str) -> usize {
+        note_marks(
+            &mut self.marks,
+            section.split_once('\n').map_or("", |s| s.1),
+        );
+        self.body.push_str(section);
+        self.cut += 1;
+        estimate(section)
+    }
 }
 
 /// The file's text with `\n` line ends and a final newline.
@@ -552,25 +611,56 @@ fn cut_file(file: &SourceFile, body: &str, mark: &str, budget: usize) -> Option<
     (last > 0).then(|| head(last) + &body[..end])
 }
 
-fn outline(facts: &FileFacts, mark: &str, limit: usize, redact: bool) -> String {
-    let shown = facts.symbols.len().min(limit);
-    let mut symbols: Vec<String> = facts.symbols[..shown]
-        .iter()
-        .map(|s| match s.line {
-            Some(line) => format!("{} {} @{line}", s.kind, clean(&s.name)),
-            None => format!("{} {}", s.kind, clean(&s.name)),
-        })
-        .collect();
-    if facts.symbols.len() > shown {
-        symbols.push(format!("{} more", facts.symbols.len() - shown));
+/// The definitions that fit `budget`, at most `limit`, and how many more there are.
+fn outline(
+    facts: &FileFacts,
+    mark: &str,
+    limit: usize,
+    budget: usize,
+    redact: bool,
+) -> Option<String> {
+    let head = format!("{mark} outline {}\n", clean(&facts.path));
+    let total = facts.symbols.len();
+    // Room for the head, the line end and "; 1234 more".
+    let mut left = budget.checked_sub(estimate(&head) + 6)?;
+    let mut list = String::new();
+    let mut shown = 0;
+    for symbol in facts.symbols.iter().take(limit) {
+        let mut entry = match symbol.line {
+            Some(line) => format!("{} {} @{line}", symbol.kind, clean(&symbol.name)),
+            None => format!("{} {}", symbol.kind, clean(&symbol.name)),
+        };
+        if redact {
+            entry = redact_text(&entry);
+        }
+        if shown > 0 {
+            entry.insert_str(0, "; ");
+        }
+        let cost = estimate(&entry);
+        if cost > left {
+            break;
+        }
+        left -= cost;
+        list.push_str(&entry);
+        shown += 1;
     }
-    let list = symbols.join("; ");
-    let list = if redact { redact_text(&list) } else { list };
-    format!("{mark} outline {}\n{list}\n", clean(&facts.path))
+    if shown == 0 {
+        return None;
+    }
+    if total > shown {
+        list.push_str(&format!("; {} more", total - shown));
+    }
+    Some(format!("{head}{list}\n"))
 }
 
 /// Name files folder by folder while they fit.
-fn add_paths(packed: &mut Packed, files: &[&Candidate], mark: &str, budget: usize) {
+fn add_paths(
+    packed: &mut Packed,
+    files: &[&Candidate],
+    mark: &str,
+    budget: usize,
+    outline_only: bool,
+) {
     let head = format!("{mark} paths only\n");
     let Some(mut left) = budget.checked_sub(estimate(&head)) else {
         return;
@@ -587,9 +677,15 @@ fn add_paths(packed: &mut Packed, files: &[&Candidate], mark: &str, budget: usiz
             folders.push((folder, Vec::new()));
             folders.len() - 1
         });
-        let kind = match file.encoding == "base64" {
-            true => " (binary)",
-            false => "",
+        let kind = if file.encoding == "base64" {
+            " (binary)"
+        } else if file.size_bytes > MAX_FILE_BYTES {
+            " (over 2 MB)"
+        } else if candidate.named && !outline_only {
+            // It would have been cut otherwise.
+            " (no line fits, or unreadable)"
+        } else {
+            ""
         };
         folders[at].1.push(format!("{}{kind}", clean(file.name())));
     }
