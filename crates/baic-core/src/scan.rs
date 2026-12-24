@@ -552,6 +552,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gitignore_cases() {
+        let spec: serde_json::Value =
+            serde_json::from_str(include_str!("../../../ide/testdata/gitignore-cases.json"))
+                .unwrap();
+        for case in spec["cases"].as_array().unwrap() {
+            let dir = tempfile::tempdir().unwrap();
+            let files = case["files"].as_object().unwrap();
+            for (name, body) in files {
+                let path = dir.path().join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                let body = body.as_str().unwrap();
+                std::fs::write(path, if body.is_empty() { "x\n" } else { body }).unwrap();
+            }
+            let ignored = case["ignored"].as_array().unwrap();
+            let mut wanted: Vec<&str> = files
+                .keys()
+                .map(String::as_str)
+                .filter(|name| name.ends_with(".txt") && !ignored.iter().any(|i| i == name))
+                .collect();
+            wanted.sort();
+            let (found, _) = scan(dir.path(), &ScanOptions::default(), ReadMode::Paths).unwrap();
+            let found: Vec<&str> = found
+                .iter()
+                .map(|f| f.rel_path.as_str())
+                .filter(|name| name.ends_with(".txt"))
+                .collect();
+            assert_eq!(found, wanted, "{}", case["name"]);
+        }
+    }
+
+    #[test]
     fn a_very_deep_tree_is_walked_on_a_small_stack() {
         let dir = tempfile::tempdir().unwrap();
         let mut path = dir.path().to_path_buf();

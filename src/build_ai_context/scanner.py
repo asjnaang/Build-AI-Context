@@ -42,16 +42,29 @@ def _read_gitignore_lines(gitignore_path: Path) -> List[str]:
     if not gitignore_path.is_file():
         return []
     try:
-        return gitignore_path.read_text(encoding=DEFAULT_TEXT_ENCODING).splitlines()
+        text = gitignore_path.read_text(encoding=DEFAULT_TEXT_ENCODING)
     except UnicodeDecodeError:
-        return gitignore_path.read_text(errors="ignore").splitlines()
+        text = gitignore_path.read_text(errors="ignore")
+    return [line for line in text.lstrip("\ufeff").splitlines() if _is_usable_pattern(line)]
+
+
+def _is_usable_pattern(line: str) -> bool:
+    """False for a line that git accepts but can never match, such as ``[z-a]`` or ``name\\``."""
+    try:
+        pathspec.PathSpec.from_lines("gitwildmatch", [line])
+    except (ValueError, re.error):
+        return False
+    return True
 
 
 def _rebase_gitignore_lines(lines: Sequence[str], base: Path) -> List[str]:
     """Rebase patterns from a nested .gitignore to the scan root."""
     if not base.parts:
         return list(lines)
-    prefix = base.as_posix().rstrip("/")
+    # The folder's own name is not a pattern: ``app/[id]`` is a usual one.
+    prefix = re.sub(r"([\\*?\[])", r"\\\1", base.as_posix().rstrip("/"))
+    if prefix.startswith(("#", "!")):
+        prefix = f"\\{prefix}"
     rebased: List[str] = []
     for line in lines:
         stripped = line.strip()
@@ -60,6 +73,8 @@ def _rebase_gitignore_lines(lines: Sequence[str], base: Path) -> List[str]:
             continue
         negated = line.startswith("!")
         pattern = line[1:] if negated else line
+        if pattern.strip() in ("/", "/**/"):
+            continue  # hides nothing by itself, but with the folder's name before it would hide the folder
         escaped_prefix = "!" if negated else ""
         if pattern.startswith("/"):
             rebased.append(f"{escaped_prefix}{prefix}/{pattern.lstrip('/')}")

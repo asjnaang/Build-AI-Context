@@ -82,7 +82,8 @@ fun matchesForcedPath(rel: String, forced: List<String>): Boolean {
 fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     val policy = loadPolicy()
     val root = Path.of(workspace).toAbsolutePath().normalize()
-    val gitignore = loadGitignore(root)
+    val walked = walkFiles(root)
+    val gitignore = loadGitignores(root, walked, policy.defaultExcludedDirs)
     // Force only a listed path that is itself ignored, never ignored items inside a normal one.
     // "out/*" ignores everything in out but not out itself, so probe a child too.
     val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString()).filter { raw ->
@@ -110,7 +111,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
         skipped[reason] = (skipped[reason] ?: 0) + 1
     }
 
-    for (abs in walkFiles(root)) {
+    for (abs in walked) {
         if (options.isCanceled()) throw EngineCanceled()
         val rel = posixRel(root, abs)
         val suffix = suffixOf(abs.fileName.toString())
@@ -251,12 +252,19 @@ private fun walkFiles(root: Path): List<Path> {
     return out
 }
 
-private fun loadGitignore(root: Path): GitIgnore {
-    val path = root.resolve(".gitignore")
-    if (!Files.isRegularFile(path)) return GitIgnore("")
-    return try {
-        GitIgnore(Files.readString(path))
-    } catch (_: Exception) {
-        GitIgnore("")
+private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<String>): GitIgnoreTree {
+    val files = HashMap<String, GitIgnore>()
+    for (path in walked) {
+        if (path.fileName.toString() != ".gitignore") continue
+        val rel = posixRel(root, path)
+        if (shouldSkipByDir(rel, excludedDirs)) continue
+        // Bytes that are not UTF-8 must not switch the other rules off.
+        val text = try {
+            String(Files.readAllBytes(path), StandardCharsets.UTF_8)
+        } catch (_: java.io.IOException) {
+            continue
+        }
+        files[rel.substringBeforeLast('/', "")] = GitIgnore(text)
     }
+    return GitIgnoreTree(files)
 }

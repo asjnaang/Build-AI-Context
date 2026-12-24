@@ -1,5 +1,7 @@
 """Tests for scanner module functions."""
 
+import json
+
 import pytest
 from pathlib import Path
 
@@ -758,3 +760,19 @@ def test_expand_explicit_path_inputs_matches_shared_cases(case):
     ws, _ = _shared_path_input_cases()
     fill = lambda text: text.replace("{ws}", str(ws))
     assert expand_explicit_path_inputs([fill(case["input"])], ws) == [fill(v) for v in case["expected"]]
+
+
+GITIGNORE_CASES = json.loads(
+    (Path(__file__).parents[1] / "ide/testdata/gitignore-cases.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", GITIGNORE_CASES, ids=lambda case: case["name"])
+def test_gitignore_cases(tmp_path, case):
+    for name, body in case["files"].items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body or "x\n", encoding="utf-8")
+    files, _ = scan_supported_files(tmp_path, skip_secret_files=True)
+    wanted = {name for name in case["files"] if name.endswith(".txt")} - set(case["ignored"])
+    assert {f.rel_path.as_posix() for f in files if f.rel_path.suffix == ".txt"} == wanted

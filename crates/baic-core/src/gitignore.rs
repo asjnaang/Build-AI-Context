@@ -193,14 +193,14 @@ fn compile(line: &str) -> Compiled {
     if let Some(hit) = cache.lock().unwrap().get(line) {
         return hit.clone();
     }
-    let compiled = pattern_to_regex(line).map(|found| {
-        found.map(|(regex, include)| {
-            let regex = Regex::new(&regex)
-                .map_err(|_| PatternError(line.to_string()))
-                .expect("translated gitignore patterns are valid regexes");
-            (Arc::new(regex), include)
-        })
-    });
+    let compiled = match pattern_to_regex(line) {
+        Ok(Some((regex, include))) => match Regex::new(&regex) {
+            Ok(regex) => Ok(Some((Arc::new(regex), include))),
+            Err(_) => Err(PatternError(line.to_string())),
+        },
+        Ok(None) => Ok(None),
+        Err(error) => Err(error),
+    };
     cache
         .lock()
         .unwrap()
@@ -256,8 +256,10 @@ pub fn read_lines(path: &Path) -> Vec<String> {
     };
     // read_text uses universal newlines before splitlines.
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    crate::text::splitlines(&text)
+    crate::text::splitlines(text.trim_start_matches('\u{feff}'))
         .into_iter()
+        // git accepts lines that can never match, such as `[z-a]` or `name\`.
+        .filter(|line| compile(line).is_ok())
         .map(str::to_string)
         .collect()
 }
@@ -282,7 +284,14 @@ pub fn rebase(lines: &[String], base: &str) -> Vec<String> {
     if base.is_empty() {
         return lines.to_vec();
     }
-    let prefix = base.trim_end_matches('/');
+    // The folder's own name is not a pattern: `app/[id]` is a usual one.
+    let mut prefix = String::new();
+    for c in base.trim_end_matches('/').chars() {
+        if matches!(c, '\\' | '*' | '?' | '[') || prefix.is_empty() && matches!(c, '#' | '!') {
+            prefix.push('\\');
+        }
+        prefix.push(c);
+    }
     let mut rebased = Vec::new();
     for line in lines {
         let stripped = line.trim_matches(crate::text::is_py_space);
@@ -292,6 +301,10 @@ pub fn rebase(lines: &[String], base: &str) -> Vec<String> {
         }
         let negated = line.starts_with('!');
         let pattern = if negated { &line[1..] } else { line.as_str() };
+        // Hides nothing by itself, but with the folder's name before it would hide the folder.
+        if matches!(pattern.trim_matches(crate::text::is_py_space), "/" | "/**/") {
+            continue;
+        }
         let mark = if negated { "!" } else { "" };
         if pattern.starts_with('/') {
             rebased.push(format!(
