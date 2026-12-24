@@ -28,7 +28,7 @@ reversible, well-evidenced work. Never expose private chain-of-thought; provide 
 ## Attachment bootstrap: readable text bundles
 
 This package uses the `text` transport. When the manifest has `filetree_files`, the project's file tree was too large
-for a bundle: read those `*_file_tree_*_partNNofMM.txt` files in order, as one list of paths. Read the matching `*_manifest_*.json` and every manifest-named
+for a bundle: read the files named there in order, as one list of paths. Read the matching `*_manifest_*.json` and every manifest-named
 `*_bundle_*.txt`. Run the embedded framed-text extractor below before editing. Require complete bundle
 availability, safe paths, complete chunk sequences, matching sizes and hashes, and a successful reconstruction
 report. Use reconstructed files as exact source preimages. A file-tree entry is inventory, not editable source.

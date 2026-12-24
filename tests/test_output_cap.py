@@ -380,3 +380,31 @@ def test_split_maps_match_the_shared_part_sizes():
         else:
             parts = graph.generate_graph_parts(files, Path("/ws"), case["kind"], max_bytes=case["max_bytes"])
         assert [len(part.encode("utf-8")) for part in parts] == case["part_bytes"]
+
+
+@pytest.mark.parametrize("count", [30, 400])
+def test_prompt_extractor_rebuilds_size_limited_bundles(tmp_path, monkeypatch, count):
+    """The script inside baic_prompt.md, with non-ASCII paths and the filetree in a bundle or beside them."""
+    import re
+    import subprocess
+    import sys
+
+    _lower_limit(monkeypatch, 6_000, 5_000)
+    root = tmp_path / "project"
+    for i in range(count):
+        path = root / f"d{i % 5}" / f"f\u00e9_{i}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"x = {i}\n".encode() * (3 if i else 2500))
+    out = tmp_path / "out"
+    assert _run(root, out, "--all", "--transport", "text") == 0
+    manifest = json.loads(next(out.glob("*_manifest_*.json")).read_text(encoding="utf-8"))
+    assert len(manifest["bundles"]) > 1 and ("filetree_files" in manifest) is (count == 400)
+    prompt = (out / "baic_prompt.md").read_text(encoding="utf-8")
+    script = next(b for b in re.findall(r"```python\n(.*?)```", prompt, re.S) if "def blocks" in b)
+    (out / "extract.py").write_text(script, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "extract.py", "--output", str(tmp_path / "back")], cwd=out, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    for path in root.rglob("*.py"):
+        assert (tmp_path / "back" / path.relative_to(root)).read_bytes() == path.read_bytes()

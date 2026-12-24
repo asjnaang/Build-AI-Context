@@ -234,7 +234,7 @@ fun exportCatalog(catalog: Catalog, selection: Selection, options: ExportOptions
                 linkedMapOf(
                     "path" to filetreeName,
                     "category" to "filetree",
-                    "size_bytes" to filetreeContent.length.toLong(),
+                    "size_bytes" to utf8Size(filetreeContent).toLong(),
                     "sha256" to "",
                     "total_file_lines" to filetreeLineCount,
                     "chunk_index" to 1,

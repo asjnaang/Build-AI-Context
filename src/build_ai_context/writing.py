@@ -956,7 +956,7 @@ def write_bundles_and_manifest(
                 {
                     "path": filetree_name,
                     "category": "filetree",
-                    "size_bytes": len(filetree_content),
+                    "size_bytes": len(filetree_content.encode("utf-8")),
                     "sha256": "",
                     "total_file_lines": filetree_line_count,
                     "chunk_index": 1,

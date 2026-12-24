@@ -282,10 +282,7 @@ pub fn write_text_export(
             let mut entry = Map::new();
             entry.insert("path".into(), json!(ctx.filetree_name));
             entry.insert("category".into(), json!("filetree"));
-            entry.insert(
-                "size_bytes".into(),
-                json!(ctx.filetree_content.chars().count()),
-            );
+            entry.insert("size_bytes".into(), json!(ctx.filetree_content.len()));
             entry.insert("sha256".into(), json!(""));
             entry.insert("total_file_lines".into(), json!(count));
             entry.insert("chunk_index".into(), json!(1));
