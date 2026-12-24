@@ -127,17 +127,16 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
 - JetBrains: one zip with all binaries (about 6 x 3-5 MB). On first run copy the binary for this OS into a
   versioned folder under the IDE's system path, set the exec bit (zip extraction drops it) and start it from
   there, so a plugin update never fights a running or locked exe on Windows.
-- Signing is on the main path, not a fallback (D14): macOS binaries are signed with a Developer ID certificate
-  and notarized; Windows binaries are Authenticode-signed. Both need the owner's accounts and certificates (paid);
-  until they exist, item 2c uses ad-hoc signing and item 9 cannot ship.
+- Binaries are not signed with a paid certificate (D14). The stores do not ask for one: macOS builds carry the
+  ad-hoc signature the linker adds, Windows builds none. Widely used extensions ship their programs the same way;
+  one installed from the VS Code Marketplace on macOS had no `com.apple.quarantine` flag and started. If security
+  software blocks the engine, the extension says so and names the file. Paid signing stays an option.
 - PyPI 2.0.0: maturin `bindings = "bin"` wheels for the table above only, and no sdist, so pip on any other
   platform installs 1.3.x, the newest version it can use (the fallback and rollback, with no mislabelled wheel).
   `import build_ai_context` (the Python API, `CodeExporter`) ends in 2.0: the changelog says so and 2.0 ships a
   small stub module whose import error points to the `baic` CLI.
-- Signing gate (R4): a local build has no quarantine flag, so a local check passes when a Marketplace download
-  would fail. The gate uses store-shaped packages: download the VSIX and zip as artifacts, set
-  `com.apple.quarantine`, check with `spctl --assess`, and start the binary from the extension or plugin folder
-  (never `/tmp`); on Windows, a fresh runner with Defender on starts the downloaded exe.
+- Release gate (R4): CI starts the engine from each finished package on Linux, macOS and Windows before anything is
+  published.
 
 ## Parity rules (what "same behaviour" means)
 The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic splitting in `fix/gzip-auto-split` merges), run on **Python 3.12** with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
@@ -205,7 +204,7 @@ The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic split
 | D11 | Protocol framing and types | JSON-RPC 2.0 with Content-Length; client types generated from the Rust structs with typeshare (it writes TS and Kotlin directly, so no intermediate JSON Schema) | review 2; typeshare chosen in item 2a |
 | D12 | Speed | Metadata plus bytes in the catalog, parallel reads, keyword search on bytes, page size 100, 75 ms debounce, request timeout and ping; faster than the item-1 Python baseline | review 3 |
 | D13 | Where selection state lives | In the core session (checked set, search, format, large-file rule); plugins hold none | review 3 |
-| D14 | Signing | Developer ID with notarization on macOS, Authenticode on Windows, as the main path; needs the owner's paid accounts | review 3; owner to decide the accounts |
+| D14 | Signing | No paid certificates; ad-hoc on macOS, none on Windows. Revisit if a store or users need it | owner, 2026-12-24 |
 
 ## Review
 Review 1 (independent read-only review, 2026-12-22). Findings and disposition:
