@@ -11,6 +11,8 @@
 (depends on <code>com.intellij.modules.platform</code> only). The plugin does not upload your code.</p>
 ]]></description>
     <change-notes><![CDATA[
+      <p>0.4.2: files hidden by a <code>.gitignore</code> in a subfolder are left out of exports, and patterns with
+      <code>[...]</code> work. The code graph lists Kotlin extension, generic and annotated functions, under the right class.</p>
       <p>0.4.1: a gzip export over 19.9 MB is written in as few parts as fit, with even sizes. Before, some parts
       could be nearly empty.</p>
     ]]></change-notes>
