@@ -1,0 +1,105 @@
+{
+  "about": "Files of a project and which of them its .gitignore files hide, as git itself answers. The CLI, the Rust core and the Kotlin engine agree.",
+  "cases": [
+    {
+      "name": "a rule in a nested file",
+      "files": {
+        "app/.gitignore": "private.txt\n/top.txt\n",
+        "app/private.txt": "",
+        "app/deep/private.txt": "",
+        "app/top.txt": "",
+        "app/deep/top.txt": "",
+        "private.txt": ""
+      },
+      "ignored": [
+        "app/private.txt",
+        "app/deep/private.txt",
+        "app/top.txt"
+      ]
+    },
+    {
+      "name": "a nested file brings one back",
+      "files": {
+        ".gitignore": "*.txt\n",
+        "a/.gitignore": "!keep.txt\n",
+        "a/keep.txt": "",
+        "a/x.txt": "",
+        "keep.txt": ""
+      },
+      "ignored": [
+        "a/x.txt",
+        "keep.txt"
+      ]
+    },
+    {
+      "name": "folder names that look like patterns",
+      "files": {
+        "app/[id]/.gitignore": "private.txt\n",
+        "app/[id]/private.txt": "",
+        "app/i/private.txt": "",
+        "#drafts/.gitignore": "private.txt\n",
+        "#drafts/private.txt": "",
+        "!x/.gitignore": "private.txt\n!keep.txt\n",
+        "!x/private.txt": "",
+        "!x/keep.txt": ""
+      },
+      "ignored": [
+        "app/[id]/private.txt",
+        "#drafts/private.txt",
+        "!x/private.txt"
+      ]
+    },
+    {
+      "name": "a byte order mark",
+      "files": {
+        ".gitignore": "\ufeffprivate.txt\n",
+        "private.txt": "",
+        "b.txt": ""
+      },
+      "ignored": [
+        "private.txt"
+      ]
+    },
+    {
+      "name": "a line git can never match does not stop the others",
+      "files": {
+        ".gitignore": "[z-a].txt\nfoo\\\nprivate.txt\n",
+        "v/.gitignore": "bar\\\n[z-a].txt\n",
+        "private.txt": "",
+        "a.txt": "",
+        "v/b.txt": ""
+      },
+      "ignored": [
+        "private.txt"
+      ]
+    },
+    {
+      "name": "character classes and escapes",
+      "files": {
+        ".gitignore": "note[0-9].txt\nlog[!a].txt\n\\#x.txt\n\\!y.txt\n",
+        "note1.txt": "",
+        "notes.txt": "",
+        "logb.txt": "",
+        "loga.txt": "",
+        "#x.txt": "",
+        "!y.txt": ""
+      },
+      "ignored": [
+        "note1.txt",
+        "logb.txt",
+        "#x.txt",
+        "!y.txt"
+      ]
+    },
+    {
+      "name": "a bare slash hides nothing",
+      "files": {
+        "[id]/.gitignore": "/\n/**/\n",
+        "[id]/n.txt": "",
+        "plain/.gitignore": "/\n",
+        "plain/n.txt": ""
+      },
+      "ignored": []
+    }
+  ]
+}
