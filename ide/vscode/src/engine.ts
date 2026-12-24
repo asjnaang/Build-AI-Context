@@ -126,8 +126,7 @@ export class Engine {
     });
     child.stderr!.on("data", (chunk: Buffer) => this.options.log?.(chunk.toString("utf8").trimEnd()));
     child.stdin!.on("error", () => {}); // the exit event reports it
-    child.on("error", (error) =>
-      stopped(`${error.message}. It could not start; security software may be blocking ${child.spawnfile}`));
+    child.on("error", (error) => stopped(error.message));
     child.on("exit", (code, signal) => stopped(`exit ${signal ?? code}`));
     try {
       const result = await this.send<InitializeResult>("initialize", {

@@ -41,11 +41,8 @@ Releases are automatic. Nobody uploads by hand and nobody pushes release tags.
    - PyPI tests on Python 3.9 (on `ubuntu-24.04`, the newest runner image that still
      has 3.9) and 3.12, builds, checks with `twine check --strict`, publishes through
      Trusted Publishing, then creates the tag and GitHub release.
-   - VS Code publishes eight packages of one version with `vsce publish --oidc` (Trusted
-     Publishing): Linux, Alpine, macOS and Windows, each for x64 and arm64. `rust-build.yml`
-     builds them, each with its own engine, and starts the engine on Linux, macOS and Windows
-     first. The store gives every user the right one. If a runner was missing, rerun the
-     failed jobs.
+   - VS Code publishes the tested VSIX with `vsce publish --oidc` (Trusted
+     Publishing).
    - JetBrains uploads the tested ZIP to the stable channel with the
      `JETBRAINS_MARKETPLACE_TOKEN` secret. JetBrains moderates updates, so a
      successful upload can take days to appear publicly.
