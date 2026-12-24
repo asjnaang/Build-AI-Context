@@ -517,40 +517,82 @@ def _heuristic_import_lines(text: str, pattern: str) -> List[str]:
     return [m.group(1).rstrip(";") for m in re.finditer(pattern, text, re.MULTILINE)]
 
 
+class _KotlinOwners:
+    """The type whose body a line lies in. A type without a body, such as an annotation class, owns nothing."""
+
+    def __init__(self) -> None:
+        self._open: List[Tuple[str, int]] = []
+        self._depth = 0
+        self._header: Optional[str] = None  # declared, and its body not open yet
+        self._parens = 0
+        self._goes_on = False
+
+    @property
+    def current(self) -> Optional[str]:
+        return self._open[-1][0] if self._open else None
+
+    def start_line(self, line: str) -> None:
+        header_line = self._parens > 0 or self._goes_on or line.startswith(("{", ":", "(", "where "))
+        if line and not header_line:
+            self._header = None
+
+    def declare(self, name: str) -> None:
+        self._header = name
+        self._parens = 0
+
+    def end_line(self, line: str) -> None:
+        for char in line:
+            if char == "(":
+                self._parens += 1
+            elif char == ")":
+                self._parens -= 1
+            elif char == "{":
+                if self._header and self._parens <= 0:
+                    self._open.append((self._header, self._depth))
+                    self._header = None
+                self._depth += 1
+            elif char == "}":
+                self._depth -= 1
+                if self._open and self._open[-1][1] >= self._depth:
+                    self._open.pop()
+        if not self._header:
+            self._parens = 0
+        self._goes_on = line.endswith((",", ":"))
+
+
 def _heuristic_kotlin_symbols(text: str) -> List[Symbol]:
     symbols: List[Symbol] = []
-    current_class: Optional[str] = None
-    class_depth: Optional[int] = None
-    brace_depth = 0
+    owners = _KotlinOwners()
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
-        closing = line.count("}")
-        if current_class and class_depth is not None and brace_depth - closing < class_depth:
-            current_class = None
-            class_depth = None
+        owners.start_line(line)
         class_match = re.match(
-            r"(?:(?:public|private|internal|protected|open|data|sealed|abstract)\s+)*"
+            r"(?:@[\w.:]+(?:\([^()]*\))?\s+)*"
+            r"(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline"
+            r"|annotation|companion|expect|actual|external|fun)\s+)*"
             r"(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)",
             line,
         )
         if class_match:
             kind = "enum" if "enum" in class_match.group(1) else class_match.group(1)
-            current_class = class_match.group(2)
-            class_depth = brace_depth
-            symbols.append(Symbol(kind, current_class, lineno))
+            symbols.append(Symbol(kind, class_match.group(2), lineno))
+            owners.declare(class_match.group(2))
         else:
             fn_match = re.match(
-                r"(?:(?:public|private|internal|protected|override|suspend)\s+)*"
-                r"fun\s+([A-Za-z_][\w]*)\s*\(",
+                r"(?:@[\w.:]+(?:\([^()]*\))?\s+)*"
+                r"(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix"
+                r"|operator|tailrec|external|expect|actual)\s+)*"
+                # Type parameters and the receiver of an extension stand before the name.
+                r"fun\s+(?:[^()]*[.\s>])?([A-Za-z_][\w]*)\s*\(",
                 line,
             )
             if fn_match:
                 name = fn_match.group(1)
-                if current_class:
-                    symbols.append(Symbol("method", f"{current_class}.{name}", lineno))
+                if owners.current:
+                    symbols.append(Symbol("method", f"{owners.current}.{name}", lineno))
                 else:
                     symbols.append(Symbol("fn", name, lineno))
-        brace_depth += line.count("{") - closing
+        owners.end_line(line)
     return symbols
 
 

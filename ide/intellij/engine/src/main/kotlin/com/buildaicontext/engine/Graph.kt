@@ -144,32 +144,87 @@ private fun heuristicImportLines(text: String, pattern: Regex): List<String> {
     return pattern.findAll(text).map { it.groupValues[1].trimEnd(';') }.toList()
 }
 
+private const val KOTLIN_ANNOTATIONS = "(?:@[\\w.:]+(?:\\([^()]*\\))?\\s+)*"
+private val KOTLIN_TYPE = Regex(
+    "^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline" +
+        "|annotation|companion|expect|actual|external|fun)\\s+)*(class|object|interface|enum\\s+class)\\s+([A-Za-z_][\\w]*)",
+)
+
+/** Type parameters and the receiver of an extension stand before the name. */
+private val KOTLIN_FUNCTION = Regex(
+    "^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix" +
+        "|operator|tailrec|external|expect|actual)\\s+)*fun\\s+(?:[^()]*[.\\s>])?([A-Za-z_][\\w]*)\\s*\\(",
+)
+
+/** The kind and name of each symbol, for the cases shared with the other engines. */
+internal fun kotlinOutline(text: String): List<Pair<String, String>> = heuristicKotlin(text).map { it.kind to it.name }
+
 private fun heuristicKotlin(text: String): List<Symbol> {
     val symbols = ArrayList<Symbol>()
-    var currentClass: String? = null
+    val owners = KotlinOwners()
     text.split('\n').forEachIndexed { idx, raw ->
         val line = raw.trim()
-        val classMatch = Regex(
-            "(?:(?:public|private|internal|protected|open|data|sealed|abstract)\\s+)*(class|object|interface|enum\\s+class)\\s+([A-Za-z_][\\w]*)",
-        ).find(line)
-        if (classMatch != null) {
-            val kind = if (classMatch.groupValues[1].contains("enum")) "enum" else classMatch.groupValues[1]
-            currentClass = classMatch.groupValues[2]
-            symbols.add(Symbol(kind, currentClass!!, idx + 1))
-            return@forEachIndexed
+        owners.startLine(line)
+        val type = KOTLIN_TYPE.find(line)
+        val function = if (type == null) KOTLIN_FUNCTION.find(line) else null
+        if (type != null) {
+            val name = type.groupValues[2]
+            symbols.add(Symbol(if ("enum" in type.groupValues[1]) "enum" else type.groupValues[1], name, idx + 1))
+            owners.declare(name)
+        } else if (function != null) {
+            val name = function.groupValues[1]
+            val owner = owners.current
+            symbols.add(if (owner != null) Symbol("method", "$owner.$name", idx + 1) else Symbol("fn", name, idx + 1))
         }
-        val fnMatch = Regex(
-            "(?:(?:public|private|internal|protected|override|suspend)\\s+)*fun\\s+([A-Za-z_][\\w]*)\\s*\\(",
-        ).find(line)
-        if (fnMatch != null) {
-            val name = fnMatch.groupValues[1]
-            val cls = currentClass
-            symbols.add(
-                if (cls != null) Symbol("method", "$cls.$name", idx + 1) else Symbol("fn", name, idx + 1),
-            )
-        }
+        owners.endLine(line)
     }
     return symbols
+}
+
+/** The type whose body a line lies in. A type without a body, such as an annotation class, owns nothing. */
+private class KotlinOwners {
+    private val open = ArrayDeque<Pair<String, Int>>()
+    private var depth = 0
+
+    /** Declared, and its body not open yet. */
+    private var header: String? = null
+    private var parens = 0
+    private var goesOn = false
+
+    val current: String? get() = open.lastOrNull()?.first
+
+    fun startLine(line: String) {
+        val headerLine = parens > 0 || goesOn || listOf("{", ":", "(", "where ").any { line.startsWith(it) }
+        if (line.isNotEmpty() && !headerLine) header = null
+    }
+
+    fun declare(name: String) {
+        header = name
+        parens = 0
+    }
+
+    fun endLine(line: String) {
+        for (char in line) {
+            when (char) {
+                '(' -> parens++
+                ')' -> parens--
+                '{' -> {
+                    val name = header
+                    if (name != null && parens <= 0) {
+                        open.addLast(name to depth)
+                        header = null
+                    }
+                    depth++
+                }
+                '}' -> {
+                    depth--
+                    if ((open.lastOrNull()?.second ?: -1) >= depth && open.isNotEmpty()) open.removeLast()
+                }
+            }
+        }
+        if (header == null) parens = 0
+        goesOn = line.endsWith(",") || line.endsWith(":")
+    }
 }
 
 private fun heuristicSwift(text: String): List<Symbol> {
