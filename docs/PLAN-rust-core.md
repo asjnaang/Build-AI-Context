@@ -14,8 +14,7 @@ written once, in `crates/baic-core`, and every interface gets it.
 Users install the plugins from the VS Code Marketplace or the JetBrains Marketplace with **no Python and no other
 runtime installed**, and they work. CLI users keep `pip install build-ai-context` and the `baic` command.
 
-Non-goals: new export features; any change to the export format; changing the `--split` transport cap
-(19_900_000 bytes) or the 19.7 MB output cap (parts 19.5 to 19.7 MB); new IDE features or UI redesign.
+Non-goals: UI redesign; any change to the export format beyond the size rules in `PLAN-large-outputs.md`.
 Behaviour stays as on `main` plus the `--exclude-paths` scan fix (CLI 1.3.0).
 
 ## Working rules
@@ -289,8 +288,7 @@ Review 3 (independent read-only review of `f0cbff2`, 2026-12-22). Findings and d
    bundled binary; list every output change versus the old port (R7); owner's UI before/after on a Mac.
 8. **JetBrains on `baic serve`.** Same for the Kotlin plugin, `HostState` included; delete `ide/intellij/engine/`. Check: plugin tests;
    owner's check in IntelliJ IDEA and Android Studio on a Mac.
-9. **Release and removal.** Signing gate passed with store-shaped, quarantined packages and signed binaries
-   (D14). Publish workflows for PyPI wheels (no sdist),
+9. **Release and removal.** The VS Code packages for each system are done (`ide-hosts.yml`; no paid signing, D14). Publish workflows for PyPI wheels (no sdist),
    platform VSIXs and the plugin zip; versions: CLI 2.0.0, IDE plugins the next unused minor version (0.3.0 is released, 0.4.0 carries automatic splitting). After a release that the owner confirms works, delete
    the Python engine modules and `generate_goldens.py` (goldens regenerate from the Rust CLI); ADR 0007 replaces
    ADR 0003; update README, AGENTS.md, TESTING.md, RELEASING.md and `ide/README.md` to "fix once in
