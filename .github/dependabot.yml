@@ -4,6 +4,38 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
+
+  # Minor and patch updates arrive as one pull request a week; each major one comes on its own.
+  - package-ecosystem: npm
+    directories:
+      - /ide/engine-ts
+      - /ide/vscode
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      # Must not be newer than engines.vscode, the oldest VS Code the extension supports.
+      - dependency-name: "@types/vscode"
+
+  - package-ecosystem: gradle
+    directory: /ide/intellij
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      gradle:
+        update-types: [minor, patch]
+    ignore:
+      # The IDE bundles the Kotlin library the plugin runs on, so Kotlin moves with platformVersion.
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
