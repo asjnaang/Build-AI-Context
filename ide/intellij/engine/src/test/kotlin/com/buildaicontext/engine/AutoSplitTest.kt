@@ -61,6 +61,24 @@ class AutoSplitTest {
     }
 
     @Test
+    fun writesAsFewPartsAsFit(@TempDir root: Path) {
+        // Random data does not compress, so a 20,000-byte payload holds about 14 kB of files.
+        val shapes = mapOf(
+            "three pairs that fill three parts" to (listOf(9000, 9000, 9000, 4500, 4500, 4500) to 3),
+            "halving the list would leave gaps" to (listOf(4000, 4000, 4000, 4000, 4000, 4000, 4000) to 3),
+            "the small files fit beside the large" to (listOf(12500, 500, 500, 12500, 12500) to 3),
+        )
+        for ((number, shape) in shapes.entries.withIndex()) {
+            val (sizes, parts) = shape.value
+            val out = Files.createDirectories(root.resolve("few$number"))
+            val sources = sizes.mapIndexed { index, size -> source(index, size) }
+            val result = writeGzipExport(out, "ws", "20260101T000000", sources, payloadLimit = 20000)
+            assertEquals(parts, result.payloadPaths.size, shape.key)
+            assertTrue(result.payloadPaths.all { Files.size(Path.of(it)) <= 20000 }, shape.key)
+        }
+    }
+
+    @Test
     fun exportOverTheCapSaysSoInTheManifest(@TempDir root: Path) {
         val ws = Files.createDirectories(root.resolve("ws"))
         for (index in 0 until 6) {

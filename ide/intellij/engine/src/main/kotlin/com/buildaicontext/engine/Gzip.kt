@@ -74,14 +74,15 @@ private fun tarHeader(path: String, size: Int, mode: Int): ByteArray {
     return header
 }
 
+private fun ustarMember(entry: GzipSource): ByteArray {
+    val header = tarHeader(entry.relPath, entry.data.size, entry.mode)
+    val pad = (BLOCK - (entry.data.size % BLOCK)) % BLOCK
+    return (header + entry.data).copyOf(BLOCK + entry.data.size + pad)
+}
+
 fun packUstar(entries: List<GzipSource>): ByteArray {
     val out = ByteArrayOutputStream()
-    for (entry in entries.sortedBy { it.relPath }) {
-        out.write(tarHeader(entry.relPath, entry.data.size, entry.mode))
-        out.write(entry.data)
-        val pad = (BLOCK - (entry.data.size % BLOCK)) % BLOCK
-        if (pad > 0) out.write(ByteArray(pad))
-    }
+    for (entry in entries.sortedBy { it.relPath }) out.write(ustarMember(entry))
     out.write(ByteArray(BLOCK * 2))
     return out.toByteArray()
 }
@@ -96,6 +97,16 @@ fun gunzipBytes(data: ByteArray): ByteArray {
     return GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }
 }
 
+private fun payloadHeader(name: String, size: Int, digest: String, bodySize: Long, bodyDigest: String): String =
+    "BAIC-ENCODED-CONTEXT-V1\n" +
+        "archive-name: $name\n" +
+        "content-format: tar+gzip\n" +
+        "transport-encoding: base64\n" +
+        "archive-size-bytes: $size\n" +
+        "archive-sha256: $digest\n" +
+        "base64-body-size-bytes: $bodySize\n" +
+        "base64-body-sha256: $bodyDigest\n\n"
+
 fun encodePayload(archiveName: String, archiveBytes: ByteArray): Pair<ByteArray, ByteArray> {
     val body = Base64.getEncoder().encode(archiveBytes)
     val wrapped = ByteArrayOutputStream()
@@ -106,16 +117,8 @@ fun encodePayload(archiveName: String, archiveBytes: ByteArray): Pair<ByteArray,
         wrapped.write(body, i, end - i)
         i = end
     }
-    val header = (
-        "BAIC-ENCODED-CONTEXT-V1\n" +
-            "archive-name: $archiveName\n" +
-            "content-format: tar+gzip\n" +
-            "transport-encoding: base64\n" +
-            "archive-size-bytes: ${archiveBytes.size}\n" +
-            "archive-sha256: ${sha256(archiveBytes)}\n" +
-            "base64-body-size-bytes: ${body.size}\n" +
-            "base64-body-sha256: ${sha256(body)}\n\n"
-        ).toByteArray(Charsets.US_ASCII)
+    val header = payloadHeader(archiveName, archiveBytes.size, sha256(archiveBytes), body.size.toLong(), sha256(body))
+        .toByteArray(Charsets.US_ASCII)
     return header + wrapped.toByteArray() + "\n".toByteArray(Charsets.US_ASCII) to body
 }
 
@@ -167,6 +170,75 @@ fun unpackUstar(archive: ByteArray): List<Pair<String, ByteArray>> {
     return out
 }
 
+/** Files too large to pack well are cut into pieces that restore puts back together. */
+private fun cutOversizedFiles(
+    ordered: List<GzipSource>,
+    payloadLimit: Int,
+    reassembly: MutableList<Map<String, Any?>>,
+): List<GzipSource> {
+    val pieceSize = ((payloadLimit * 3L / 8).toInt() - minOf(128 * 1024, payloadLimit / 8)).coerceAtLeast(1)
+    val usedNames = ordered.mapTo(mutableSetOf()) { it.relPath }
+    return ordered.flatMap { source ->
+        if (source.data.size <= pieceSize) return@flatMap listOf(source)
+        val key = sha256(source.relPath.toByteArray(Charsets.UTF_8)).take(16)
+        val count = ((source.data.size - 1) / pieceSize + 1).toString().padStart(6, '0')
+        val pieces = source.data.indices.step(pieceSize).mapIndexed { index, offset ->
+            var name = ".baic-file-parts/$key/${(index + 1).toString().padStart(6, '0')}-of-$count.part"
+            while (!usedNames.add(name)) name += ".part"
+            val bytes = source.data.copyOfRange(offset, minOf(offset.toLong() + pieceSize, source.data.size.toLong()).toInt())
+            source.copy(relPath = name, sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes), data = bytes, encoding = "base64")
+        }
+        reassembly.add(mapOf(
+            "path" to source.relPath, "size_bytes" to source.sizeBytes, "sha256" to source.sha256,
+            "mode" to source.mode, "members" to pieces.map { it.relPath },
+        ))
+        pieces
+    }
+}
+
+/**
+ * Packs members into as few archives as fit. Each member is its own gzip stream, so its size is known before it is
+ * placed; streams joined end to end are one valid gzip file.
+ */
+private fun packParts(
+    physical: List<GzipSource>,
+    probe: String,
+    payloadLimit: Int,
+    isCanceled: (() -> Boolean)?,
+): List<Pair<List<GzipSource>, ByteArray>> {
+    val compressed = physical.associate { source ->
+        if (isCanceled?.invoke() == true) throw EngineCanceled()
+        source.relPath to gzipBytes(ustarMember(source))
+    }
+    val end = gzipBytes(ByteArray(BLOCK * 2))
+    var low = 0
+    var high = payloadLimit
+    while (low < high) {
+        val middle = low + (high - low + 1) / 2
+        if (payloadSize(probe, middle) <= payloadLimit) low = middle else high = middle - 1
+    }
+    val budget = (low - end.size).coerceAtLeast(1)
+    val byPath = physical.associateBy { it.relPath }
+    return packMembers(compressed.map { (path, data) -> PackItem(path, data.size) }, budget).map { group ->
+        if (isCanceled?.invoke() == true) throw EngineCanceled()
+        val members = group.map { byPath.getValue(it.path) }.sortedBy { it.relPath }
+        val archive = ByteArrayOutputStream()
+        for (member in members) archive.write(compressed.getValue(member.relPath))
+        archive.write(end)
+        if (archive.size() > low) {
+            throw IllegalArgumentException("File cannot fit in a gzip payload: ${members.first().relPath}")
+        }
+        members to archive.toByteArray()
+    }.sortedBy { it.first.first().relPath }
+}
+
+/** The size [encodePayload] gives an archive of [archiveSize] bytes, without encoding one. */
+private fun payloadSize(archiveName: String, archiveSize: Int): Long {
+    val body = (archiveSize + 2L) / 3 * 4
+    return payloadHeader(archiveName, archiveSize, "0".repeat(64), body, "0".repeat(64)).length +
+        body + (if (body > 0) (body - 1) / 76 else 0) + 1
+}
+
 fun writeGzipExport(
     outputDir: Path,
     folderName: String,
@@ -184,60 +256,12 @@ fun writeGzipExport(
         encodePayload("${folderName}_context_${timestamp}.tar.gz", single!!).first.size > maxOutputBytes
     if (splitting) single = null // free the probe before packing the parts
     val reassembly = mutableListOf<Map<String, Any?>>()
-    val parts = mutableListOf<Pair<List<GzipSource>, ByteArray>>()
-    val usedNames = ordered.mapTo(mutableSetOf()) { it.relPath }
-    val probe = "${folderName}_context_part_9999999999_of_9999999999_${timestamp}.tar.gz"
-
-    fun collect(group: List<GzipSource>) {
-        if (isCanceled?.invoke() == true) throw EngineCanceled()
-        val archive = gzipBytes(packUstar(group))
-        if (encodePayload(probe, archive).first.size <= payloadLimit) {
-            parts.add(group to archive)
-            return
-        }
-        if (group.size > 1) {
-            val middle = group.size / 2
-            collect(group.subList(0, middle))
-            collect(group.subList(middle, group.size))
-            return
-        }
-        val source = group.single()
-        val chunkSize = payloadLimit / 4
-        if (chunkSize < 1 || source.data.size <= chunkSize) {
-            throw IllegalArgumentException("File cannot fit in a gzip payload: ${source.relPath}")
-        }
-        val key = sha256(source.relPath.toByteArray(Charsets.UTF_8))
-        val pieces = source.data.indices.step(chunkSize).mapIndexed { index, offset ->
-            var name = ".baic-file-parts/$key/$index.part"
-            while (!usedNames.add(name)) name += ".part"
-            val bytes = source.data.copyOfRange(offset, minOf(offset + chunkSize, source.data.size))
-            source.copy(relPath = name, sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes), data = bytes)
-        }
-        reassembly.add(mapOf(
-            "path" to source.relPath, "size_bytes" to source.sizeBytes, "sha256" to source.sha256,
-            "mode" to source.mode, "members" to pieces.map { it.relPath },
-        ))
-        collect(pieces)
-    }
-
-    // Limit the amount of raw data passed to an individual compression call.
     val whole = single
-    if (whole != null) {
-        parts.add(ordered to whole)
-    } else if (ordered.size > 1 && ordered.sumOf { it.sizeBytes } > payloadLimit * 4L) {
-        var start = 0
-        var bytes = 0L
-        for ((index, source) in ordered.withIndex()) {
-            if (index > start && bytes + source.sizeBytes > payloadLimit * 4L) {
-                collect(ordered.subList(start, index))
-                start = index
-                bytes = 0
-            }
-            bytes += source.sizeBytes
-        }
-        collect(ordered.subList(start, ordered.size))
+    val physical = if (whole != null) ordered else cutOversizedFiles(ordered, payloadLimit, reassembly)
+    val parts = if (whole != null) {
+        listOf(ordered to whole)
     } else {
-        collect(ordered)
+        packParts(physical, "${folderName}_context_part_9999999999_of_9999999999_${timestamp}.tar.gz", payloadLimit, isCanceled)
     }
     val paths = mutableListOf<String>()
     val records = mutableListOf<Map<String, Any?>>()
