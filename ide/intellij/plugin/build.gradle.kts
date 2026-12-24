@@ -76,6 +76,13 @@ intellijPlatform {
     buildSearchableOptions = false
 }
 
+// The license travels inside the plugin's own jar.
+tasks.processResources {
+    from(rootProject.files("../../LICENSE", "../../NOTICE")) {
+        into("META-INF")
+    }
+}
+
 // The Rust engine binaries, staged by ide/scripts/engine_layout.py into plugin/bin (not committed).
 tasks.prepareSandbox {
     from(layout.projectDirectory.dir("bin")) {

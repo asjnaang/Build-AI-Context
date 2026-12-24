@@ -136,6 +136,13 @@ to uninstall it and reload the window. What changed in each version of the CLI a
 To build the plugins yourself, see [`ide/README.md`](ide/README.md), [`ide/vscode/README.md`](ide/vscode/README.md)
 and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
+## For coding agents
+
+`baic mcp` lets a coding agent ask for "the context for this folder, under this many tokens" and get one compact answer
+instead of reading the project file by file: the most relevant files in full, outlines with line numbers for the rest.
+It only reads, and only the folders you name. It is part of the Rust `baic`, which is not on PyPI yet, so for now you build
+it with one command. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
+
 ## Everything it can do
 
 | Feature | What you get | In the terminal |
@@ -567,4 +574,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are automated from `main`. Vers
 
 ## License
 
-MIT License - see LICENSE file for details.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Versions published before
+the change in December 2026 were released under the MIT License and stay under it.

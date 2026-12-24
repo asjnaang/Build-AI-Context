@@ -48,6 +48,11 @@ _Avoid_: call graph, dependency graph, repo map (Aider's term)
 Replacing secret-shaped values in Bundle bodies with `<REDACTED>`. Off by default. Distinct from skipping secret-like filenames, which is on by default.
 _Avoid_: sanitization, masking, secret scan (we do not scan for leakage as a product; we optionally rewrite values)
 
+**Budgeted Context**:
+One text for a coding agent that stays under a token estimate: whole files first, then outlines, then paths. It is an
+answer to a call of `baic mcp`, never written to disk, and not an Export.
+_Avoid_: bundle, export, snapshot
+
 **Agent Contract**:
 The `prompt.md` copied into an export directory. It is instructions for the *downstream* model that will read the Bundles, not UI copy for the person running the tool.
 _Avoid_: README, system prompt, instructions.md

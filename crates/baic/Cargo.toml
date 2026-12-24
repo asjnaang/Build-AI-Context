@@ -5,7 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version.workspace = true
+# What the locked dependencies need.
+rust-version = "1.90"
 
 [[bin]]
 name = "baic"
@@ -16,6 +17,9 @@ baic-core = { path = "../baic-core" }
 serde.workspace = true
 serde_json.workspace = true
 crossterm = "0.28"
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 tempfile = "3"

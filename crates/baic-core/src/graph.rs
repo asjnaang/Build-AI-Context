@@ -706,19 +706,19 @@ fn language_label(file: &SourceFile) -> String {
     .to_string()
 }
 
-struct GraphData {
+pub(crate) struct GraphData {
     root_name: String,
     file_count: usize,
     parsed: usize,
     skipped: usize,
     engines: String,
     languages: BTreeMap<String, usize>,
-    catalog: Vec<FileFacts>,
-    ranks: HashMap<String, f64>,
+    pub(crate) catalog: Vec<FileFacts>,
+    pub(crate) ranks: HashMap<String, f64>,
     imports: Vec<(String, String)>,
 }
 
-fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
+pub(crate) fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
     use rayon::prelude::*;
     let graphable: Vec<&SourceFile> = files.iter().filter(|f| is_graphable(&f.rel_path)).collect();
     let facts: Vec<FileFacts> = graphable.par_iter().map(|f| extract_file(f)).collect();
