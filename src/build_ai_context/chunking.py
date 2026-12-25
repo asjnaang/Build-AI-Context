@@ -15,7 +15,7 @@ from build_ai_context.constants import (
 )
 from build_ai_context.formats import policy_for_path
 from build_ai_context.models import FileChunk, SourceFile
-from build_ai_context.redact import redact_text
+from build_ai_context.redact import mask_private_keys, redact_text
 
 
 def bundle_header(chunk: FileChunk) -> str:
@@ -274,6 +274,9 @@ def split_into_chunks(
             )
             continue
 
+        if redact:
+            # Before cutting: a private key can run from one chunk into the next.
+            lines = mask_private_keys(lines)
         costs = _line_costs(lines, redact) if max_bytes is not None else []
         room = max_bytes - chunk_frame_bytes(source) if max_bytes is not None else 0
         if costs and max(costs) > room:

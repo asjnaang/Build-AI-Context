@@ -403,7 +403,7 @@ baic . --non-interactive
 baic . --non-interactive --transport text --redact
 ```
 
-Redaction covers patterns such as API keys, tokens, and passwords in text bundle contents. Review the selected files, manifest, and any task text before sharing. These can include personal data, project and file names, or other private information. Gzip preserves the original file bytes.
+Redaction covers patterns such as API keys, tokens, passwords, and private keys in text bundle contents, also in pasted diffs. Review the selected files, manifest, and any task text before sharing. These can include personal data, project and file names, or other private information. Gzip preserves the original file bytes.
 
 <details>
 <summary><b>What Gets Excluded</b></summary>

@@ -2,7 +2,7 @@
 //! `chunking.py` does, plus `--force-bundle` sampling of large JSON files.
 
 use crate::pyjson;
-use crate::redact::redact_text;
+use crate::redact::{mask_private_keys, redact_text};
 use crate::scan::SourceFile;
 use crate::text;
 use serde_json::{json, Map, Value};
@@ -162,7 +162,7 @@ pub fn split_into_chunks(
     let mut chunks = Vec::new();
     let mut skipped = Vec::new();
     for file in files {
-        let lines = source_lines(file);
+        let mut lines = source_lines(file);
         let total = lines.len();
         if total == 0 {
             continue;
@@ -176,6 +176,10 @@ pub fn split_into_chunks(
                 ("threshold", json!(max_file_lines)),
             ]));
             continue;
+        }
+        if redact {
+            // Before cutting: a private key can run from one chunk into the next.
+            lines = mask_private_keys(&lines);
         }
         let costs = match max_bytes {
             Some(_) => line_costs(&lines, redact),
