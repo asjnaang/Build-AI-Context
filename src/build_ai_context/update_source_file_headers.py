@@ -214,7 +214,7 @@ def detect_insert_at(path: Path, lines: list[str]) -> int:
 
 def build_header(path: Path, relative_posix: str, repo_name: str, newline: str) -> list[str]:
     ext = path.suffix.lower()
-    timestamp = dt.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+    timestamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     if ext == ".py":
         return [

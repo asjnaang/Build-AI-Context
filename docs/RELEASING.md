@@ -38,8 +38,7 @@ Releases are automatic. Nobody uploads by hand and nobody pushes release tags.
    - PyPI only: a `.devN` or local version is skipped, and a version lower than the
      newest on PyPI fails the run.
 5. Publishing:
-   - PyPI tests on Python 3.9 (on `ubuntu-24.04`, the newest runner image that still
-     has 3.9) and 3.12, builds, checks with `twine check --strict`, publishes through
+   - PyPI tests on Python 3.13 and 3.14, builds, checks with `twine check --strict`, publishes through
      Trusted Publishing, then creates the tag and GitHub release.
    - VS Code publishes eight packages of one version with `vsce publish --oidc` (Trusted
      Publishing): Linux, Alpine, macOS and Windows, each for x64 and arm64. `rust-build.yml`
@@ -91,7 +90,7 @@ sample is [Now in Android](https://github.com/android/nowinandroid).
 ### Automated checks
 
 ```bash
-python -m pytest tests/ -q                       # also on Python 3.9
+python -m pytest tests/ -q
 cargo test --workspace && npm --prefix ide/vscode run stage-engine
 npm --prefix ide/vscode test && npm --prefix ide/vscode run package
 python3 ide/scripts/check-package.py ide/vscode/baic-X.Y.Z.vsix X.Y.Z
@@ -174,6 +173,8 @@ A release is done only when all of these hold:
 - Uploading a version by hand and then letting a workflow publish it fails with
   `400 File already exists`. Let the workflow publish.
 - `ubuntu-latest` moves. Python 3.9 is unavailable on Ubuntu 26.04 runners.
+- Raising `requires-python` strands older Pythons on the last release that allowed them: pip picks it without a word.
+  Publish every fix they need before the release that raises the minimum.
 - JetBrains does not list updates under moderation, so the git tag is the record of
   what was uploaded.
 - The VSIX is named `baic-X.Y.Z.vsix`; the extension id is `baic`.

@@ -2,7 +2,7 @@
 
 Serpentine-shaped output (catalog + imports) built with stdlib ast for
 Python and tree-sitter when installed. Heuristics cover the same
-languages if tree-sitter is missing so --graph still works on 3.9.
+languages if tree-sitter is missing.
 """
 
 from __future__ import annotations
