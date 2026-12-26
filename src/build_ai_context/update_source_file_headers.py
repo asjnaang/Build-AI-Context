@@ -41,7 +41,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 PY_HEADER_START = "# === FILE HEADER START (auto) ==="
 PY_HEADER_END = "# === FILE HEADER END (auto) ==="
@@ -188,7 +188,7 @@ def detect_insert_at(path: Path, lines: list[str]) -> int:
 
     if ext == ".py":
         has_shebang = bool(lines and lines[0].startswith("#!"))
-        enc_idx: Optional[int] = None
+        enc_idx: int | None = None
         for i in range(min(2, len(lines))):
             if CODING_RE.search(lines[i]):
                 enc_idx = i
@@ -275,7 +275,7 @@ def find_header_blocks(lines: list[str]) -> list[HeaderBlock]:
             i += 1
             continue
 
-        end_idx: Optional[int] = None
+        end_idx: int | None = None
         search_end = min(len(lines), i + MAX_HEADER_BLOCK_LINES)
         for j in range(i + 1, search_end):
             if HEADER_END_TOKEN in lines[j]:

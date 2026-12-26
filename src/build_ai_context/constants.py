@@ -5,7 +5,6 @@ Constants and configuration for build_ai_context package.
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Set
 
 _policy_path = Path(__file__).with_name("policy.json")
 if not _policy_path.is_file():
@@ -20,19 +19,19 @@ DEFAULT_TEXT_ENCODING: str = _policy["textEncoding"]
 LARGE_FILE_WARN_LINES: int = _policy["largeFileWarnLines"]
 LARGE_FILE_SKIP_LINES: int = _policy["largeFileSkipLines"]
 
-CATEGORY_EXTENSIONS: Dict[str, Set[str]] = {
+CATEGORY_EXTENSIONS: dict[str, set[str]] = {
     category: set(extensions) for category, extensions in _policy["categoryExtensions"].items()
 }
-SPECIAL_FILENAMES: Set[str] = set(_policy["specialFilenames"])
-DEFAULT_EXCLUDED_DIRS: Set[str] = set(_policy["defaultExcludedDirs"])
-DEFAULT_EXCLUDED_PREFIXES: Set[str] = set(_policy["defaultExcludedPrefixes"])
-EXTRA_EXCLUDED_PATTERNS: Set[str] = set(_policy["extraExcludedPatterns"])
-DEFAULT_SECRET_PATTERNS: Set[str] = set(_policy["defaultSecretPatterns"])
-CATEGORY_DESCRIPTIONS: Dict[str, str] = dict(_policy["categoryDescriptions"])
-CATEGORY_ALIASES: Dict[str, str] = dict(_policy["categoryAliases"])
+SPECIAL_FILENAMES: set[str] = set(_policy["specialFilenames"])
+DEFAULT_EXCLUDED_DIRS: set[str] = set(_policy["defaultExcludedDirs"])
+DEFAULT_EXCLUDED_PREFIXES: set[str] = set(_policy["defaultExcludedPrefixes"])
+EXTRA_EXCLUDED_PATTERNS: set[str] = set(_policy["extraExcludedPatterns"])
+DEFAULT_SECRET_PATTERNS: set[str] = set(_policy["defaultSecretPatterns"])
+CATEGORY_DESCRIPTIONS: dict[str, str] = dict(_policy["categoryDescriptions"])
+CATEGORY_ALIASES: dict[str, str] = dict(_policy["categoryAliases"])
 
 # Files to check for framework detection
-INTERESTING_FILES: Set[str] = {
+INTERESTING_FILES: set[str] = {
     "pyproject.toml",
     "requirements.txt",
     "requirements-dev.txt",

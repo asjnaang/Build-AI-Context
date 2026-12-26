@@ -11,7 +11,7 @@ CLI UI helpers for build_ai_context - prompts, rendering, and interactive select
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from collections.abc import Sequence
 
 from build_ai_context.constants import CATEGORY_DESCRIPTIONS
 from build_ai_context.exporter import CodeExporter
@@ -29,9 +29,9 @@ def prompt_yes_no(message: str, default: bool = True) -> bool:
 
 def select_oversized_files_for_inclusion(
     files: Sequence[SourceFile],
-    skipped_items: Sequence[Dict[str, object]],
+    skipped_items: Sequence[dict[str, object]],
     exporter: CodeExporter,
-) -> List[SourceFile]:
+) -> list[SourceFile]:
     """Let interactive users explicitly include files above the line limit."""
     oversized_paths = {
         str(item["path"])
@@ -67,7 +67,7 @@ def select_oversized_files_for_inclusion(
     raw = input("Press Enter to keep all excluded: ").strip()
     if not raw:
         return []
-    selected: List[SourceFile] = []
+    selected: list[SourceFile] = []
     for token in raw.replace(",", " ").split():
         if token.isdigit() and 1 <= int(token) <= len(oversized_files):
             source = oversized_files[int(token) - 1]
@@ -141,7 +141,7 @@ def render_folder_table(
 def select_categories_interactive(
     exporter: CodeExporter,
     all_files: Sequence[SourceFile],
-) -> List[str]:
+) -> list[str]:
     """Interactive selection of categories based on detected files."""
     summary = exporter.summarize_by_category(all_files)
     categories = sorted(summary.keys())
@@ -227,7 +227,7 @@ def render_selection_modes(exporter: CodeExporter) -> None:
 def _confirm_file_selection(
     files: Sequence[SourceFile],
     exporter: CodeExporter,
-) -> Tuple[List[SourceFile], bool]:
+) -> tuple[list[SourceFile], bool]:
     """Let the user confirm/refine file selection via checkbox or numbered list.
 
     When questionary is available: interactive checkbox (same as keyword mode).
@@ -297,13 +297,13 @@ def interactive_select_files(
     exporter: CodeExporter,
     all_files: Sequence[SourceFile],
     root: Path,
-) -> Tuple[List[SourceFile], Dict[str, object]]:
+) -> tuple[list[SourceFile], dict[str, object]]:
     """Run the interactive file selection workflow."""
     render_selection_modes(exporter)
     mode = ask_choice("Choose selection mode", ["1", "2", "3", "4", "5"], default="1")
 
-    selected: List[SourceFile] = []
-    metadata: Dict[str, object] = {
+    selected: list[SourceFile] = []
+    metadata: dict[str, object] = {
         "selection_mode": "",
         "selected_categories": [],
         "selected_paths": [],

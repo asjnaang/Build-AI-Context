@@ -14,13 +14,13 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from collections.abc import Callable, Iterable, Sequence
 
 from build_ai_context import sizecap
 
 from build_ai_context.models import SourceFile
 
-GRAPHABLE_EXTENSIONS: Set[str] = {
+GRAPHABLE_EXTENSIONS: set[str] = {
     ".py",
     ".ts",
     ".tsx",
@@ -52,29 +52,29 @@ _JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 class Symbol:
     kind: str
     name: str
-    line: Optional[int] = None
+    line: int | None = None
 
 
 @dataclass
 class FileFacts:
     path: str
-    symbols: List[Symbol] = field(default_factory=list)
-    imports: List[str] = field(default_factory=list)
+    symbols: list[Symbol] = field(default_factory=list)
+    imports: list[str] = field(default_factory=list)
     engine: str = "skip"
-    error: Optional[str] = None
+    error: str | None = None
 
 
 ProgressCallback = Callable[[int, int, str], None]
 
 
 def _graph_data(
-    files: Sequence[SourceFile], root: Path, on_progress: Optional[ProgressCallback] = None
+    files: Sequence[SourceFile], root: Path, on_progress: ProgressCallback | None = None
 ) -> dict:
     graphable = [f for f in files if f.rel_path.suffix.lower() in GRAPHABLE_EXTENSIONS]
     skipped = len(files) - len(graphable)
-    facts: List[FileFacts] = []
-    engines: Set[str] = set()
-    lang_counts: Dict[str, int] = defaultdict(int)
+    facts: list[FileFacts] = []
+    engines: set[str] = set()
+    lang_counts: dict[str, int] = defaultdict(int)
     parsed = 0
     total = len(graphable)
     last_report = 0.0
@@ -125,7 +125,7 @@ def generate_graph(
     files: Sequence[SourceFile],
     root: Path,
     output_format: str = "txt",
-    on_progress: Optional[ProgressCallback] = None,
+    on_progress: ProgressCallback | None = None,
 ) -> str:
     """Generate a catalog + imports graph that AI agents can parse."""
     fmt = _check_format(output_format)
@@ -137,9 +137,9 @@ def generate_graph_parts(
     files: Sequence[SourceFile],
     root: Path,
     output_format: str = "txt",
-    on_progress: Optional[ProgressCallback] = None,
-    max_bytes: Optional[int] = None,
-) -> List[str]:
+    on_progress: ProgressCallback | None = None,
+    max_bytes: int | None = None,
+) -> list[str]:
     """Generate the graph as one string, or as parts that each fit the size cap."""
     fmt = _check_format(output_format)
     data = _graph_data(files, root, on_progress)
@@ -172,8 +172,8 @@ def extract_file(source: SourceFile) -> FileFacts:
 
 def _extract_python(path: str, text: str) -> FileFacts:
     tree = ast.parse(text)
-    symbols: List[Symbol] = []
-    imports: List[str] = []
+    symbols: list[Symbol] = []
+    imports: list[str] = []
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
@@ -202,14 +202,14 @@ def _extract_python(path: str, text: str) -> FileFacts:
     return FileFacts(path=path, symbols=symbols, imports=_unique(imports), engine="ast")
 
 
-def _extract_treesitter(path: str, suffix: str, text: str) -> Optional[FileFacts]:
+def _extract_treesitter(path: str, suffix: str, text: str) -> FileFacts | None:
     parser, _lang = _treesitter_parser(suffix)
     if parser is None:
         return None
     tree = parser.parse(text.encode("utf-8", errors="replace"))
     src = text.encode("utf-8", errors="replace")
-    symbols: List[Symbol] = []
-    imports: List[str] = []
+    symbols: list[Symbol] = []
+    imports: list[str] = []
     _walk_treesitter(tree.root_node, src, symbols, imports, parent_class=None)
     if suffix in {".kt", ".kts"}:
         _merge_kotlin_object_interface(text, symbols)
@@ -249,7 +249,7 @@ def _treesitter_parser(suffix: str):
 
 
 def _walk_treesitter(
-    node, src: bytes, symbols: List[Symbol], imports: List[str], parent_class: Optional[str]
+    node, src: bytes, symbols: list[Symbol], imports: list[str], parent_class: str | None
 ) -> None:
     ntype = node.type
 
@@ -294,7 +294,7 @@ def _walk_treesitter(
         _walk_treesitter(child, src, symbols, imports, next_parent)
 
 
-def _symbol_kind_for_node(node, src: bytes) -> Optional[str]:
+def _symbol_kind_for_node(node, src: bytes) -> str | None:
     ntype = node.type
     mapping = {
         "function_definition": "fn",
@@ -326,7 +326,7 @@ def _symbol_kind_for_node(node, src: bytes) -> Optional[str]:
     return None
 
 
-def _declaration_keyword(node, src: bytes) -> Optional[str]:
+def _declaration_keyword(node, src: bytes) -> str | None:
     for child in node.children:
         text = _node_text(child, src)
         if text in {"class", "struct", "enum", "actor", "interface", "data"}:
@@ -343,7 +343,7 @@ def _lexical_is_function(node) -> bool:
     return False
 
 
-def _first_identifier(node, src: bytes) -> Optional[str]:
+def _first_identifier(node, src: bytes) -> str | None:
     preferred = {
         "identifier",
         "type_identifier",
@@ -365,7 +365,7 @@ def _first_identifier(node, src: bytes) -> Optional[str]:
     return None
 
 
-def _import_target_from_node(node, src: bytes) -> Optional[str]:
+def _import_target_from_node(node, src: bytes) -> str | None:
     ntype = node.type
     if ntype in {"import_header", "import_declaration"}:
         ident = _named_child_text(node, src, {"identifier", "scoped_identifier", "dotted_name"})
@@ -382,7 +382,7 @@ def _import_target_from_node(node, src: bytes) -> Optional[str]:
     return None
 
 
-def _js_export_from_target(node, src: bytes) -> Optional[str]:
+def _js_export_from_target(node, src: bytes) -> str | None:
     # export { z } from './z'
     return _first_string_literal(node, src)
 
@@ -394,11 +394,11 @@ def _is_require_call(node, src: bytes) -> bool:
     return first.type == "identifier" and _node_text(first, src) == "require"
 
 
-def _require_target(node, src: bytes) -> Optional[str]:
+def _require_target(node, src: bytes) -> str | None:
     return _first_string_literal(node, src)
 
 
-def _first_string_literal(node, src: bytes) -> Optional[str]:
+def _first_string_literal(node, src: bytes) -> str | None:
     if node.type in {"string", "string_literal", "uri", "configurable_uri"}:
         text = _node_text(node, src).strip()
         return _unquote(text)
@@ -409,7 +409,7 @@ def _first_string_literal(node, src: bytes) -> Optional[str]:
     return None
 
 
-def _named_child_text(node, src: bytes, types: Set[str]) -> Optional[str]:
+def _named_child_text(node, src: bytes, types: set[str]) -> str | None:
     for child in node.children:
         if child.type in types:
             return _node_text(child, src)
@@ -420,7 +420,7 @@ def _node_text(node, src: bytes) -> str:
     return src[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
-def _strip_import_keyword(text: str) -> Optional[str]:
+def _strip_import_keyword(text: str) -> str | None:
     cleaned = text.strip()
     cleaned = re.sub(r"^import\s+", "", cleaned)
     cleaned = cleaned.rstrip(";").strip()
@@ -434,7 +434,7 @@ def _unquote(text: str) -> str:
     return text
 
 
-def _merge_kotlin_object_interface(text: str, symbols: List[Symbol]) -> None:
+def _merge_kotlin_object_interface(text: str, symbols: list[Symbol]) -> None:
     existing = {s.name for s in symbols}
     for match in re.finditer(r"\b(?:object|interface)\s+([A-Za-z_][\w]*)", text):
         name = match.group(1)
@@ -445,8 +445,8 @@ def _merge_kotlin_object_interface(text: str, symbols: List[Symbol]) -> None:
 
 
 def _extract_heuristic(path: str, suffix: str, text: str) -> FileFacts:
-    symbols: List[Symbol] = []
-    imports: List[str] = []
+    symbols: list[Symbol] = []
+    imports: list[str] = []
     if suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}:
         imports.extend(_heuristic_js_imports(text))
         symbols.extend(_heuristic_js_symbols(text))
@@ -470,8 +470,8 @@ def _extract_heuristic(path: str, suffix: str, text: str) -> FileFacts:
     )
 
 
-def _heuristic_js_imports(text: str) -> List[str]:
-    found: List[str] = []
+def _heuristic_js_imports(text: str) -> list[str]:
+    found: list[str] = []
     for match in re.finditer(
         r"""(?:import|export)\s+(?:type\s+)?(?:[^'"\n]+?\s+from\s+)?['"]([^'"]+)['"]""",
         text,
@@ -482,8 +482,8 @@ def _heuristic_js_imports(text: str) -> List[str]:
     return found
 
 
-def _heuristic_js_symbols(text: str) -> List[Symbol]:
-    symbols: List[Symbol] = []
+def _heuristic_js_symbols(text: str) -> list[Symbol]:
+    symbols: list[Symbol] = []
     for match in re.finditer(
         r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)",
         text,
@@ -513,7 +513,7 @@ def _heuristic_js_symbols(text: str) -> List[Symbol]:
     return symbols
 
 
-def _heuristic_import_lines(text: str, pattern: str) -> List[str]:
+def _heuristic_import_lines(text: str, pattern: str) -> list[str]:
     return [m.group(1).rstrip(";") for m in re.finditer(pattern, text, re.MULTILINE)]
 
 
@@ -521,14 +521,14 @@ class _KotlinOwners:
     """The type whose body a line lies in. A type without a body, such as an annotation class, owns nothing."""
 
     def __init__(self) -> None:
-        self._open: List[Tuple[str, int]] = []
+        self._open: list[tuple[str, int]] = []
         self._depth = 0
-        self._header: Optional[str] = None  # declared, and its body not open yet
+        self._header: str | None = None  # declared, and its body not open yet
         self._parens = 0
         self._goes_on = False
 
     @property
-    def current(self) -> Optional[str]:
+    def current(self) -> str | None:
         return self._open[-1][0] if self._open else None
 
     def start_line(self, line: str) -> None:
@@ -560,8 +560,8 @@ class _KotlinOwners:
         self._goes_on = line.endswith((",", ":"))
 
 
-def _heuristic_kotlin_symbols(text: str) -> List[Symbol]:
-    symbols: List[Symbol] = []
+def _heuristic_kotlin_symbols(text: str) -> list[Symbol]:
+    symbols: list[Symbol] = []
     owners = _KotlinOwners()
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -596,10 +596,10 @@ def _heuristic_kotlin_symbols(text: str) -> List[Symbol]:
     return symbols
 
 
-def _heuristic_swift_symbols(text: str) -> List[Symbol]:
-    symbols: List[Symbol] = []
-    current: Optional[Tuple[str, str]] = None
-    type_depth: Optional[int] = None
+def _heuristic_swift_symbols(text: str) -> list[Symbol]:
+    symbols: list[Symbol] = []
+    current: tuple[str, str] | None = None
+    type_depth: int | None = None
     brace_depth = 0
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -632,9 +632,9 @@ def _heuristic_swift_symbols(text: str) -> List[Symbol]:
     return symbols
 
 
-def _heuristic_java_symbols(text: str) -> List[Symbol]:
-    symbols: List[Symbol] = []
-    current: Optional[str] = None
+def _heuristic_java_symbols(text: str) -> list[Symbol]:
+    symbols: list[Symbol] = []
+    current: str | None = None
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         type_match = re.match(
@@ -660,8 +660,8 @@ def _heuristic_java_symbols(text: str) -> List[Symbol]:
     return symbols
 
 
-def _heuristic_dart_symbols(text: str) -> List[Symbol]:
-    symbols: List[Symbol] = []
+def _heuristic_dart_symbols(text: str) -> list[Symbol]:
+    symbols: list[Symbol] = []
     for match in re.finditer(r"^\s*(?:class|mixin)\s+([A-Za-z_][\w]*)", text, re.MULTILINE):
         symbols.append(Symbol("class", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
@@ -682,16 +682,16 @@ def _line_at(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 
 
-def _stem_index(path_set: Set[str]) -> Dict[str, List[str]]:
+def _stem_index(path_set: set[str]) -> dict[str, list[str]]:
     """Map file stems to paths so basename resolution is not a scan per import."""
-    index: Dict[str, List[str]] = defaultdict(list)
+    index: dict[str, list[str]] = defaultdict(list)
     for path in path_set:
         index[Path(path).stem].append(path)
     return index
 
 
-def _collect_imports(facts: Sequence[FileFacts], path_set: Set[str]) -> List[Tuple[str, str, bool]]:
-    rows: List[Tuple[str, str, bool]] = []
+def _collect_imports(facts: Sequence[FileFacts], path_set: set[str]) -> list[tuple[str, str, bool]]:
+    rows: list[tuple[str, str, bool]] = []
     stems = _stem_index(path_set)
     for item in sorted(facts, key=lambda f: f.path):
         for raw in item.imports:
@@ -700,7 +700,7 @@ def _collect_imports(facts: Sequence[FileFacts], path_set: Set[str]) -> List[Tup
     return rows
 
 
-def imported_files(files: Sequence[SourceFile], all_files: Sequence[SourceFile]) -> Set[str]:
+def imported_files(files: Sequence[SourceFile], all_files: Sequence[SourceFile]) -> set[str]:
     """The paths of the project files that `files` import."""
     facts = [extract_file(f) for f in files if f.rel_path.suffix.lower() in GRAPHABLE_EXTENSIONS]
     rows = _collect_imports(facts, {f.rel_path.as_posix() for f in all_files})
@@ -708,16 +708,16 @@ def imported_files(files: Sequence[SourceFile], all_files: Sequence[SourceFile])
 
 
 def _pagerank(
-    nodes: Sequence[str], edges: Sequence[Tuple[str, str]], damping: float = 0.85, rounds: int = 20
-) -> Dict[str, float]:
+    nodes: Sequence[str], edges: Sequence[tuple[str, str]], damping: float = 0.85, rounds: int = 20
+) -> dict[str, float]:
     """PageRank on local file-to-file import edges (Aider-style importance)."""
     unique = list(dict.fromkeys(nodes))
     if not unique:
         return {}
     n = len(unique)
     node_set = set(unique)
-    incoming: Dict[str, List[str]] = defaultdict(list)
-    outdeg: Dict[str, int] = defaultdict(int)
+    incoming: dict[str, list[str]] = defaultdict(list)
+    outdeg: dict[str, int] = defaultdict(int)
     for src, dst in edges:
         if src in node_set and dst in node_set and src != dst:
             incoming[dst].append(src)
@@ -725,7 +725,7 @@ def _pagerank(
     rank = {node: 1.0 / n for node in unique}
     for _ in range(rounds):
         dangling = sum(rank[node] for node in unique if outdeg[node] == 0)
-        nxt: Dict[str, float] = {}
+        nxt: dict[str, float] = {}
         for node in unique:
             inbound = sum(rank[src] / outdeg[src] for src in incoming[node])
             nxt[node] = (1.0 - damping) / n + damping * (inbound + dangling / n)
@@ -739,10 +739,10 @@ def _txt_layout(
     parsed: int,
     skipped: int,
     engines: Iterable[str],
-    lang_counts: Dict[str, int],
+    lang_counts: dict[str, int],
     catalog_items: Sequence[FileFacts],
-    ranks: Dict[str, float],
-    import_rows: Sequence[Tuple[str, str, bool]],
+    ranks: dict[str, float],
+    import_rows: Sequence[tuple[str, str, bool]],
 ):
     header = [
         f"root: {root.name}",
@@ -778,10 +778,10 @@ def _json_payload(
     parsed: int,
     skipped: int,
     engines: Iterable[str],
-    lang_counts: Dict[str, int],
+    lang_counts: dict[str, int],
     catalog_items: Sequence[FileFacts],
-    ranks: Dict[str, float],
-    import_rows: Sequence[Tuple[str, str, bool]],
+    ranks: dict[str, float],
+    import_rows: Sequence[tuple[str, str, bool]],
 ) -> dict:
     payload = {
         "root": root.name,
@@ -819,9 +819,9 @@ def _format_symbol_line(symbol: Symbol) -> str:
 def resolve_import(
     from_path: str,
     spec: str,
-    path_set: Set[str],
-    stems: Optional[Dict[str, List[str]]] = None,
-) -> Optional[str]:
+    path_set: set[str],
+    stems: dict[str, list[str]] | None = None,
+) -> str | None:
     """Best-effort resolve of an import spec onto a scanned project file."""
     if not spec or spec == "__future__":
         return None
@@ -835,7 +835,7 @@ def resolve_import(
     return _resolve_basename(spec, path_set, stems)
 
 
-def _resolve_relative(from_path: str, spec: str, path_set: Set[str]) -> Optional[str]:
+def _resolve_relative(from_path: str, spec: str, path_set: set[str]) -> str | None:
     # Python: .foo / ..pkg.sub   JS: ./foo / ../bar
     origin = Path(from_path).parent
     if spec.startswith("./") or spec.startswith("../"):
@@ -852,7 +852,7 @@ def _resolve_relative(from_path: str, spec: str, path_set: Set[str]) -> Optional
     return _match_existing(dest.as_posix(), path_set, from_path)
 
 
-def _resolve_pathish(from_path: str, spec: str, path_set: Set[str]) -> Optional[str]:
+def _resolve_pathish(from_path: str, spec: str, path_set: set[str]) -> str | None:
     if spec.startswith("package:"):
         return None
     origin = Path(from_path).parent
@@ -860,15 +860,15 @@ def _resolve_pathish(from_path: str, spec: str, path_set: Set[str]) -> Optional[
     return _match_existing(candidate, path_set, from_path)
 
 
-def _resolve_dotted(from_path: str, spec: str, path_set: Set[str]) -> Optional[str]:
+def _resolve_dotted(from_path: str, spec: str, path_set: set[str]) -> str | None:
     cleaned = spec.rstrip(".*")
     rel = cleaned.replace(".", "/")
     return _match_existing(rel, path_set, from_path)
 
 
 def _resolve_basename(
-    spec: str, path_set: Set[str], stems: Optional[Dict[str, List[str]]] = None
-) -> Optional[str]:
+    spec: str, path_set: set[str], stems: dict[str, list[str]] | None = None
+) -> str | None:
     name = spec.rsplit(".", 1)[-1]
     if stems is None:
         matches = [path for path in path_set if Path(path).stem == name]
@@ -879,7 +879,7 @@ def _resolve_basename(
     return None
 
 
-def _match_existing(candidate: str, path_set: Set[str], from_path: str = "") -> Optional[str]:
+def _match_existing(candidate: str, path_set: set[str], from_path: str = "") -> str | None:
     normalized = _normalize_rel(candidate)
     if normalized in path_set:
         return normalized
@@ -899,7 +899,7 @@ def _match_existing(candidate: str, path_set: Set[str], from_path: str = "") -> 
     return None
 
 
-def _suffixes_for(from_path: str) -> Tuple[str, ...]:
+def _suffixes_for(from_path: str) -> tuple[str, ...]:
     ext = Path(from_path).suffix.lower()
     families = {
         ".py": (".py",),
@@ -917,8 +917,8 @@ def _suffixes_for(from_path: str) -> Tuple[str, ...]:
     }
     preferred = families.get(ext, ())
     fallback = (".py",) + _JS_SUFFIXES + (".kt", ".kts", ".swift", ".java", ".dart")
-    seen: Set[str] = set()
-    ordered: List[str] = []
+    seen: set[str] = set()
+    ordered: list[str] = []
     for suffix in preferred + fallback:
         if suffix not in seen:
             seen.add(suffix)
@@ -927,7 +927,7 @@ def _suffixes_for(from_path: str) -> Tuple[str, ...]:
 
 
 def _normalize_rel(path: str) -> str:
-    parts: List[str] = []
+    parts: list[str] = []
     for part in path.replace("\\", "/").split("/"):
         if part in {"", "."}:
             continue
@@ -963,7 +963,7 @@ def _format_engines(engines: Iterable[str]) -> str:
     return ", ".join(ordered) if ordered else "none"
 
 
-def _format_languages(counts: Dict[str, int]) -> str:
+def _format_languages(counts: dict[str, int]) -> str:
     if not counts:
         return "-"
     return ", ".join(f"{name}={counts[name]}" for name in sorted(counts))
@@ -975,9 +975,9 @@ def _keep_func_name(name: str) -> bool:
     return not _SKIP_DUNDER.match(name)
 
 
-def _unique(values: Iterable[str]) -> List[str]:
-    seen: Set[str] = set()
-    out: List[str] = []
+def _unique(values: Iterable[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
     for value in values:
         if value and value not in seen:
             seen.add(value)
@@ -985,9 +985,9 @@ def _unique(values: Iterable[str]) -> List[str]:
     return out
 
 
-def _dedupe_symbols(symbols: Sequence[Symbol]) -> List[Symbol]:
-    seen: Set[Tuple[str, str]] = set()
-    out: List[Symbol] = []
+def _dedupe_symbols(symbols: Sequence[Symbol]) -> list[Symbol]:
+    seen: set[tuple[str, str]] = set()
+    out: list[Symbol] = []
     for symbol in symbols:
         key = (symbol.kind, symbol.name)
         if key in seen:

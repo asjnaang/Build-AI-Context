@@ -6,12 +6,11 @@ Uses Unicode emojis that visually represent file types in text output.
 
 from __future__ import annotations
 
-from typing import Dict, Tuple
 from pathlib import Path
 
 # Extension to emoji icon mapping
 # Using emojis that visually represent each file type
-ICON_MAPPING: Dict[str, str] = {
+ICON_MAPPING: dict[str, str] = {
     # Python
     ".py": "🐍",
     # TypeScript
@@ -82,7 +81,7 @@ ICON_MAPPING: Dict[str, str] = {
 }
 
 # Category-level icon fallbacks
-CATEGORY_ICONS: Dict[str, str] = {
+CATEGORY_ICONS: dict[str, str] = {
     "python": "🐍",
     "typescript": "🔷",
     "javascript": "🟨",
@@ -95,7 +94,7 @@ CATEGORY_ICONS: Dict[str, str] = {
 }
 
 # Icon to display name mapping for file summary
-ICON_NAMES: Dict[str, str] = {
+ICON_NAMES: dict[str, str] = {
     "🐍": "Python",
     "🔷": "TypeScript",
     "🟨": "JavaScript",
@@ -150,7 +149,7 @@ def get_icon_display_name(icon: str) -> str:
     return ICON_NAMES.get(icon, "Other")
 
 
-def get_icon_with_name(filename: str, category: str | None = None) -> Tuple[str, str]:
+def get_icon_with_name(filename: str, category: str | None = None) -> tuple[str, str]:
     """Get both icon and display name for a file."""
     icon = get_file_icon(filename, category)
     name = get_icon_display_name(icon)

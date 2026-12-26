@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from .graph import imported_files
 from .models import SourceFile
@@ -23,8 +23,8 @@ class Changes:
 
     since: str
     commit: str
-    changed: List[str]
-    deleted: List[str]
+    changed: list[str]
+    deleted: list[str]
 
     def metadata(self, selected: Sequence[SourceFile]) -> dict:
         return {
@@ -38,12 +38,12 @@ class Changes:
             "deleted_paths": self.deleted,
         }
 
-    def exported(self, selected: Sequence[SourceFile]) -> List[str]:
+    def exported(self, selected: Sequence[SourceFile]) -> list[str]:
         paths = {source.rel_path.as_posix() for source in selected}
         return [path for path in self.changed if path in paths]
 
 
-def _git(root: Path, *words: str) -> Optional[bytes]:
+def _git(root: Path, *words: str) -> bytes | None:
     """Git's answer, or None when it refuses."""
     command = ["git", "-c", "core.quotePath=false", "--literal-pathspecs", "-C", str(root), *words]
     try:
@@ -53,7 +53,7 @@ def _git(root: Path, *words: str) -> Optional[bytes]:
     return done.stdout if done.returncode == 0 else None
 
 
-def _paths(answer: Optional[bytes]) -> List[str]:
+def _paths(answer: bytes | None) -> list[str]:
     return [path for path in (answer or b"").decode("utf-8", "replace").split("\0") if path]
 
 
@@ -81,7 +81,7 @@ def find_changes(root: Path, since: str) -> Changes:
     return Changes(name, commit, sorted(set(changed)), sorted(deleted))
 
 
-def select_changed(changes: Changes, all_files: Sequence[SourceFile]) -> Tuple[List[SourceFile], int]:
+def select_changed(changes: Changes, all_files: Sequence[SourceFile]) -> tuple[list[SourceFile], int]:
     """The changed files and the files they import, in the order of the scan, and how many were imported."""
     wanted = set(changes.changed)
     changed = [source for source in all_files if source.rel_path.as_posix() in wanted]
@@ -95,7 +95,7 @@ def select_changed(changes: Changes, all_files: Sequence[SourceFile]) -> Tuple[L
     return [source for source in all_files if source.rel_path.as_posix() in wanted], len(imported)
 
 
-def _read_lines(source: SourceFile) -> List[str]:
+def _read_lines(source: SourceFile) -> list[str]:
     try:
         return source.abs_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -114,7 +114,7 @@ def diff_text(root: Path, changes: Changes, selected: Sequence[SourceFile], reda
     return redact_text(text) if redact else text
 
 
-def task_with_changes(task: Optional[str], changes: Changes, has_diff: bool) -> str:
+def task_with_changes(task: str | None, changes: Changes, has_diff: bool) -> str:
     """The task, or a review when there is none, and where the changes are."""
     where = f"The changes since `{changes.since}` are in `{DIFF_NAME}`. " if has_diff else ""
     return (

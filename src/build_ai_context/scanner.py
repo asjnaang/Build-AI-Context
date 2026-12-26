@@ -13,7 +13,7 @@ import time
 import re
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from collections.abc import Callable, Iterable, Sequence
 
 import pathspec
 
@@ -37,7 +37,7 @@ from build_ai_context.models import SourceFile
 # ---------------------------------------------------------------------------
 
 
-def _read_gitignore_lines(gitignore_path: Path) -> List[str]:
+def _read_gitignore_lines(gitignore_path: Path) -> list[str]:
     """Read one .gitignore without letting an encoding issue disable filtering."""
     if not gitignore_path.is_file():
         return []
@@ -57,7 +57,7 @@ def _is_usable_pattern(line: str) -> bool:
     return True
 
 
-def _rebase_gitignore_lines(lines: Sequence[str], base: Path) -> List[str]:
+def _rebase_gitignore_lines(lines: Sequence[str], base: Path) -> list[str]:
     """Rebase patterns from a nested .gitignore to the scan root."""
     if not base.parts:
         return list(lines)
@@ -65,7 +65,7 @@ def _rebase_gitignore_lines(lines: Sequence[str], base: Path) -> List[str]:
     prefix = re.sub(r"([\\*?\[])", r"\\\1", base.as_posix().rstrip("/"))
     if prefix.startswith(("#", "!")):
         prefix = f"\\{prefix}"
-    rebased: List[str] = []
+    rebased: list[str] = []
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -112,7 +112,7 @@ def should_skip_by_prefix(rel_path: Path) -> bool:
 
 def is_ignored(
     rel_path: Path, gitignore_spec: pathspec.PathSpec, skip_secret_files: bool
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check if a file should be ignored and return the reason."""
     rel_str = rel_path.as_posix()
     if should_skip_by_dir(rel_path):
@@ -133,7 +133,7 @@ def is_ignored(
 # ---------------------------------------------------------------------------
 
 
-def detect_category(path: Path) -> Optional[str]:
+def detect_category(path: Path) -> str | None:
     """Detect the category of a file based on its name and extension."""
     name = path.name
     suffix = path.suffix.lower()
@@ -166,21 +166,21 @@ def is_probably_binary(path: Path) -> bool:
         return True
 
 
-def binary_lines_from_bytes(data: bytes) -> List[str]:
+def binary_lines_from_bytes(data: bytes) -> list[str]:
     """Return binary bytes as wrapped Base64 text lines."""
     encoded = base64.b64encode(data).decode("ascii")
     return [encoded[index : index + 76] for index in range(0, len(encoded), 76)]
 
 
-def read_binary_lines(path: Path) -> List[str]:
+def read_binary_lines(path: Path) -> list[str]:
     """Return binary file bytes as wrapped Base64 text lines."""
     return binary_lines_from_bytes(path.read_bytes())
 
 
-def text_lines_from_bytes(data: bytes) -> List[str]:
+def text_lines_from_bytes(data: bytes) -> list[str]:
     """Decode a byte snapshot with the scanner's supported encodings."""
     encodings = ["utf-8", "utf-8-sig", "latin-1"]
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for encoding in encodings:
         try:
             return data.decode(encoding).splitlines()
@@ -191,7 +191,7 @@ def text_lines_from_bytes(data: bytes) -> List[str]:
     return []
 
 
-def read_text_lines(path: Path) -> List[str]:
+def read_text_lines(path: Path) -> list[str]:
     """Read a text file with multiple encoding attempts."""
     return text_lines_from_bytes(path.read_bytes())
 
@@ -202,7 +202,7 @@ def sha256_of_lines(lines: Sequence[str]) -> str:
     return hashlib.sha256(joined).hexdigest()
 
 
-def _read_one_snapshot(path: Path) -> Optional[Tuple[int, bytes, str]]:
+def _read_one_snapshot(path: Path) -> tuple[int, bytes, str] | None:
     """Read one file's permission bits, bytes, and SHA-256."""
     try:
         with path.open("rb") as source_stream:
@@ -213,7 +213,7 @@ def _read_one_snapshot(path: Path) -> Optional[Tuple[int, bytes, str]]:
         return None
 
 
-def load_snapshots(paths: Sequence[Path]) -> List[Optional[Tuple[int, bytes, str]]]:
+def load_snapshots(paths: Sequence[Path]) -> list[tuple[int, bytes, str] | None]:
     """Read file bytes in order, on a small thread pool for larger batches."""
     if len(paths) < 32:
         return [_read_one_snapshot(path) for path in paths]
@@ -241,9 +241,9 @@ def _source_from_snapshot(
     category: str,
     encoding: str,
     force_format: bool,
-    snapshot: Optional[Tuple[int, bytes, str]],
+    snapshot: tuple[int, bytes, str] | None,
     keep_lines: bool,
-) -> Tuple[Optional[SourceFile], str]:
+) -> tuple[SourceFile | None, str]:
     """Build a source record from bytes already read, or a skip reason."""
     if snapshot is None:
         return None, "read_error"
@@ -292,7 +292,7 @@ def _source_from_stat(
     category: str,
     encoding: str,
     force_format: bool,
-) -> Tuple[Optional[SourceFile], str]:
+) -> tuple[SourceFile | None, str]:
     """Classify a file from its size and a short sample, without keeping the body."""
     try:
         stat_result = path.stat()
@@ -355,11 +355,11 @@ def scan_supported_files(
     force_include_formats: Sequence[str] = (),
     exclude_formats: Sequence[str] = (),
     metadata_only: bool = False,
-    read_mode: Optional[str] = None,
-    on_progress: Optional[Callable[[str], None]] = None,
+    read_mode: str | None = None,
+    on_progress: Callable[[str], None] | None = None,
     prune_paths: Sequence[str] = (),
-    only_paths: Optional[Sequence[str]] = None,
-) -> Tuple[List[SourceFile], Dict[str, int]]:
+    only_paths: Sequence[str] | None = None,
+) -> tuple[list[SourceFile], dict[str, int]]:
     """Scan supported files after applying authoritative format exclusions.
 
     prune_paths are root-relative POSIX paths (from split_walk_exclusions) that
@@ -399,7 +399,7 @@ def scan_supported_files(
     forced_parents = {
         parent.as_posix() for value in forced for parent in PurePosixPath(value).parents
     }
-    forced_roots: Set[str] = set()
+    forced_roots: set[str] = set()
 
     def can_force_include(rel_path: Path, spec: pathspec.PathSpec) -> bool:
         """Force only a listed path that is itself ignored, never ignored items inside a normal one."""
@@ -418,10 +418,10 @@ def scan_supported_files(
             or any(parent.as_posix() in forced_roots for parent in rel_path.parents)
         )
 
-    discovered: List[SourceFile] = []
-    skipped_reasons: Dict[str, int] = defaultdict(int)
-    pending: List[Tuple[Path, Path, str, str, bool]] = []
-    inherited_patterns: Dict[Path, List[str]] = {root: _read_gitignore_lines(root / ".gitignore")}
+    discovered: list[SourceFile] = []
+    skipped_reasons: dict[str, int] = defaultdict(int)
+    pending: list[tuple[Path, Path, str, str, bool]] = []
+    inherited_patterns: dict[Path, list[str]] = {root: _read_gitignore_lines(root / ".gitignore")}
     last_report = [0.0]
 
     def report(detail: str, force: bool = False) -> None:
@@ -453,7 +453,7 @@ def scan_supported_files(
             )
         gitignore_spec = pathspec.PathSpec.from_lines("gitwildmatch", gitignore_lines)
 
-        kept_dirs: List[str] = []
+        kept_dirs: list[str] = []
         for dirname in dirnames:
             rel_dir = current_rel / dirname
             if not in_scope(rel_dir) and rel_dir.as_posix() not in scope_parents:
@@ -513,7 +513,7 @@ def scan_supported_files(
         if read_mode in {"full", "metadata"}
         or (read_mode == "graph" and path.suffix.lower() in graphable_suffixes)
     ]
-    snapshots: Dict[int, Optional[Tuple[int, bytes, str]]] = {}
+    snapshots: dict[int, tuple[int, bytes, str] | None] = {}
     if body_indexes:
         count = len(body_indexes)
         report(f"Reading 0/{count:,} {'file' if count == 1 else 'files'}", force=True)
@@ -559,9 +559,9 @@ def scan_supported_files(
 # ---------------------------------------------------------------------------
 
 
-def summarize_by_category(files: Sequence[SourceFile]) -> Dict[str, Dict[str, int]]:
+def summarize_by_category(files: Sequence[SourceFile]) -> dict[str, dict[str, int]]:
     """Summarize files by category."""
-    summary: Dict[str, Dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0, "bytes": 0})
+    summary: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0, "bytes": 0})
     for item in files:
         summary[item.category]["files"] += 1
         summary[item.category]["lines"] += item.line_count
@@ -571,9 +571,9 @@ def summarize_by_category(files: Sequence[SourceFile]) -> Dict[str, Dict[str, in
 
 def summarize_top_folders(
     files: Sequence[SourceFile], max_depth: int = 2
-) -> Dict[str, Dict[str, int]]:
+) -> dict[str, dict[str, int]]:
     """Summarize files by top-level folders."""
-    summary: Dict[str, Dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
+    summary: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
     for item in files:
         parts = item.rel_path.parts[:max_depth]
         folder = "/".join(parts[:-1]) if len(parts) > 1 else "."
@@ -582,9 +582,9 @@ def summarize_top_folders(
     return dict(sorted(summary.items(), key=lambda pair: (-pair[1]["files"], pair[0])))
 
 
-def normalize_categories(values: Sequence[str]) -> List[str]:
+def normalize_categories(values: Sequence[str]) -> list[str]:
     """Normalize category names using aliases."""
-    normalized: List[str] = []
+    normalized: list[str] = []
     for value in values:
         key = value.strip().lower()
         if not key:
@@ -595,14 +595,14 @@ def normalize_categories(values: Sequence[str]) -> List[str]:
     return normalized
 
 
-def parse_csv_input(raw: str) -> List[str]:
+def parse_csv_input(raw: str) -> list[str]:
     """Parse comma-separated input into a list of strings."""
     return [token.strip() for token in raw.split(",") if token.strip()]
 
 
 def _resolve_selection_token(
     token: str, all_path_strs: set[str], all_names: set[str], root: Path
-) -> List[str]:
+) -> list[str]:
     """Resolve one selection token without broad substring matching."""
     candidate = token.strip()
     if not candidate:
@@ -633,14 +633,14 @@ def _resolve_selection_token(
     return sorted(path for path in all_path_strs if path.startswith(directory_prefix))
 
 
-def parse_intelligent_input(raw: str, files: Sequence[SourceFile], root: Path) -> List[str]:
+def parse_intelligent_input(raw: str, files: Sequence[SourceFile], root: Path) -> list[str]:
     """Parse line-, comma-, semicolon-, or legacy space-separated path input."""
     if not raw.strip():
         return []
 
     all_path_strs = {f.rel_path.as_posix() for f in files}
     all_names = {f.rel_path.name for f in files}
-    found_paths: List[str] = []
+    found_paths: list[str] = []
 
     def add_matches(token: str) -> bool:
         matches = _resolve_selection_token(token, all_path_strs, all_names, root)
@@ -658,9 +658,9 @@ def parse_intelligent_input(raw: str, files: Sequence[SourceFile], root: Path) -
         # while an individual path may itself contain spaces. Find a complete
         # partition and prefer the longest resolvable path at each position.
         words = candidate.split()
-        memo: Dict[int, Optional[List[List[str]]]] = {}
+        memo: dict[int, list[list[str]] | None] = {}
 
-        def partition(start: int) -> Optional[List[List[str]]]:
+        def partition(start: int) -> list[list[str]] | None:
             if start == len(words):
                 return []
             if start in memo:
@@ -702,15 +702,15 @@ def filter_files_by_paths(
     files: Sequence[SourceFile],
     root: Path,
     raw_paths: Sequence[str],
-) -> Tuple[List[SourceFile], List[str], List[str]]:
+) -> tuple[list[SourceFile], list[str], list[str]]:
     """Filter files by path patterns."""
     normalized_paths = _normalize_selection_paths(raw_paths, root)
     if not normalized_paths:
         return list(files), [], []
 
-    matched: List[SourceFile] = []
+    matched: list[SourceFile] = []
     matched_ids: set = set()
-    missing_inputs: List[str] = []
+    missing_inputs: list[str] = []
     # Compute each path string once; membership uses object identity, so the work stays
     # linear in the number of files instead of quadratic in the number of matches.
     rel_texts = [(item, item.rel_path.as_posix()) for item in files]
@@ -725,7 +725,7 @@ def filter_files_by_paths(
         Path(normalized) for normalized in normalized_paths if Path(normalized).is_absolute()
     }
     absolute_candidate_text = {str(candidate) for candidate in absolute_candidates}
-    resolved_files: Dict[Path, List[SourceFile]] = defaultdict(list)
+    resolved_files: dict[Path, list[SourceFile]] = defaultdict(list)
     if absolute_candidates:
         # Resolve each source once. Resolving inside the per-input scan multiplies
         # filesystem work by the number of requested paths.
@@ -770,7 +770,7 @@ def filter_files_by_paths(
     return matched, normalized_paths, missing_inputs
 
 
-def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[str]:
+def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> list[str]:
     """Split combined CLI path values using paths that actually exist on disk.
 
     Line breaks, commas and semicolons always separate paths. Spaces separate
@@ -779,7 +779,7 @@ def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[st
     swallows its neighbours. The IDE engines implement the same rule
     (ide/testdata/path-input-cases.json).
     """
-    expanded: List[str] = []
+    expanded: list[str] = []
 
     def add(candidate: str) -> None:
         value = candidate.strip()
@@ -813,7 +813,7 @@ def expand_explicit_path_inputs(raw_paths: Sequence[str], root: Path) -> List[st
     return expanded
 
 
-def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> Tuple[List[str], List[str]]:
+def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> tuple[list[str], list[str]]:
     """Split --exclude-paths into paths the scan can skip outright and the rest.
 
     An input that names an existing file or folder inside root is returned as a
@@ -822,8 +822,8 @@ def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> Tuple[List[st
     unchanged for exclude_files to match against the scanned set, as before.
     """
     resolved_root = root.resolve()
-    pruned: List[str] = []
-    leftover: List[str] = []
+    pruned: list[str] = []
+    leftover: list[str] = []
     for raw in expand_explicit_path_inputs(raw_paths, root):
         candidate = Path(raw).expanduser()
         target = candidate if candidate.is_absolute() else root / candidate
@@ -842,13 +842,13 @@ def split_walk_exclusions(raw_paths: Sequence[str], root: Path) -> Tuple[List[st
     return pruned, leftover
 
 
-def resolve_scan_scope(raw_paths: Sequence[str], root: Path) -> List[str]:
+def resolve_scan_scope(raw_paths: Sequence[str], root: Path) -> list[str]:
     """Return the root-relative paths a --paths scan may enter.
 
     Inputs that are missing or outside root add nothing: they never widen the
     scan, and are reported by name after it.
     """
-    scope: List[str] = []
+    scope: list[str] = []
     for raw in expand_explicit_path_inputs(raw_paths, root):
         candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
@@ -864,18 +864,18 @@ def resolve_scan_scope(raw_paths: Sequence[str], root: Path) -> List[str]:
     return scope
 
 
-def merge_excluded_paths(pruned: Sequence[str], matched: Sequence[str]) -> List[str]:
+def merge_excluded_paths(pruned: Sequence[str], matched: Sequence[str]) -> list[str]:
     """Combine walk-time and post-selection exclusions for the manifest, without repeats."""
-    merged: List[str] = []
+    merged: list[str] = []
     for value in [*pruned, *matched]:
         if value not in merged:
             merged.append(value)
     return merged
 
 
-def _normalize_selection_paths(raw_paths: Sequence[str], root: Path) -> List[str]:
+def _normalize_selection_paths(raw_paths: Sequence[str], root: Path) -> list[str]:
     """Normalize path selections."""
-    normalized: List[str] = []
+    normalized: list[str] = []
     for raw in raw_paths:
         value = raw.strip()
         if not value:
@@ -894,9 +894,9 @@ def _normalize_selection_paths(raw_paths: Sequence[str], root: Path) -> List[str
     return normalized
 
 
-def _normalize_exclude_formats(raw_formats: Sequence[str]) -> List[str]:
+def _normalize_exclude_formats(raw_formats: Sequence[str]) -> list[str]:
     """Normalize extension exclusions from repeated, comma, or newline-separated values."""
-    normalized: List[str] = []
+    normalized: list[str] = []
     for raw in raw_formats:
         for token in re.split(r"[,;\s]+", raw):
             value = token.strip().lower()
@@ -916,9 +916,9 @@ def exclude_files(
     root: Path,
     raw_paths: Sequence[str] = (),
     raw_formats: Sequence[str] = (),
-) -> Tuple[List[SourceFile], List[str], List[str]]:
+) -> tuple[list[SourceFile], list[str], list[str]]:
     """Remove path and extension matches from the final set selected for bundling."""
-    path_inputs: List[str] = []
+    path_inputs: list[str] = []
     if raw_paths:
         parsed = parse_intelligent_input("\n".join(raw_paths), files, root)
         path_inputs = parsed or list(raw_paths)
@@ -949,10 +949,10 @@ def _searchable_text(item: SourceFile) -> str:
 
 def filter_files_by_keywords(
     files: Sequence[SourceFile], keywords: Sequence[str]
-) -> Tuple[List[SourceFile], List[str]]:
+) -> tuple[list[SourceFile], list[str]]:
     """Filter files by keywords found in their content."""
-    matched: List[SourceFile] = []
-    matched_keywords: List[str] = []
+    matched: list[SourceFile] = []
+    matched_keywords: list[str] = []
     keywords_lower = [k.lower() for k in keywords]
 
     for item in files:
@@ -973,7 +973,7 @@ def non_interactive_select_files(
     categories: Sequence[str],
     path_prefixes: Sequence[str],
     root: Path,
-) -> Tuple[List[SourceFile], Dict[str, object]]:
+) -> tuple[list[SourceFile], dict[str, object]]:
     """Select files non-interactively based on categories and paths."""
     selected = list(all_files)
     if categories:
@@ -990,8 +990,8 @@ def non_interactive_select_files(
         categories = normalized_categories
     else:
         categories = []
-    missing_paths: List[str] = []
-    normalized_paths: List[str] = []
+    missing_paths: list[str] = []
+    normalized_paths: list[str] = []
     if path_prefixes:
         selected, normalized_paths, missing_paths = filter_files_by_paths(
             selected, root, path_prefixes

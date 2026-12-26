@@ -7,7 +7,8 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Callable, Sequence
 
 from build_ai_context.constants import (
     LARGE_FILE_SKIP_LINES,
@@ -47,7 +48,7 @@ def bundle_footer(chunk: FileChunk) -> str:
 
 def render_chunk_block(chunk: FileChunk, redact: bool = False) -> str:
     """Render a complete chunk block with header and footer."""
-    parts: List[str] = [bundle_header(chunk)]
+    parts: list[str] = [bundle_header(chunk)]
     for line in chunk.lines:
         if redact:
             parts.append(redact_text(line) + "\n")
@@ -67,7 +68,7 @@ def chunk_frame_bytes(source: SourceFile) -> int:
     return len(render_chunk_block(frame).encode("utf-8"))
 
 
-def _line_costs(lines: Sequence[str], redact: bool) -> List[int]:
+def _line_costs(lines: Sequence[str], redact: bool) -> list[int]:
     return [len((redact_text(line) if redact else line).encode("utf-8", "replace")) + 1 for line in lines]
 
 
@@ -102,8 +103,8 @@ def _json_shape(value: Any) -> object:
 def _sample_json(value: Any, per_shape: int) -> tuple[Any, int, int]:
     """Recursively retain representative members from repeated JSON structures."""
     if isinstance(value, list):
-        sampled: List[Any] = []
-        counts: Dict[object, int] = {}
+        sampled: list[Any] = []
+        counts: dict[object, int] = {}
         removed = 0
         groups = set()
         child_group_count = 0
@@ -120,8 +121,8 @@ def _sample_json(value: Any, per_shape: int) -> tuple[Any, int, int]:
             child_group_count += child_groups
         return sampled, removed, len(groups) + child_group_count
     if isinstance(value, dict):
-        preserved: Dict[str, Any] = {}
-        grouped: Dict[object, List[tuple[str, Any]]] = {}
+        preserved: dict[str, Any] = {}
+        grouped: dict[object, list[tuple[str, Any]]] = {}
         removed = 0
         group_count = 0
         for key, item in value.items():
@@ -145,14 +146,14 @@ def _sample_json(value: Any, per_shape: int) -> tuple[Any, int, int]:
 
 
 def force_bundle_json_files(
-    files: Sequence[SourceFile], max_file_lines: Optional[int]
-) -> Tuple[List[SourceFile], List[Dict[str, object]]]:
+    files: Sequence[SourceFile], max_file_lines: int | None
+) -> tuple[list[SourceFile], list[dict[str, object]]]:
     """Create in-memory representative JSON samples for oversized data files."""
     threshold = LARGE_FILE_SKIP_LINES if max_file_lines is None else max_file_lines
     if threshold <= 0:
         return list(files), []
-    transformed: List[SourceFile] = []
-    events: List[Dict[str, object]] = []
+    transformed: list[SourceFile] = []
+    events: list[dict[str, object]] = []
     for source in files:
         if source.line_count < threshold or source.rel_path.suffix.lower() != ".json":
             transformed.append(source)
@@ -222,10 +223,10 @@ def split_into_chunks(
     files: Sequence[SourceFile],
     max_lines: int,
     redact: bool = False,
-    max_file_lines: Optional[int] = None,
-    on_progress: Optional[Callable[[int, int, str], None]] = None,
-    max_bytes: Optional[int] = None,
-) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
+    max_file_lines: int | None = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    max_bytes: int | None = None,
+) -> tuple[list[FileChunk], list[dict[str, object]]]:
     """
     Split repo source files into chunks for packing.
 
@@ -243,8 +244,8 @@ def split_into_chunks(
 
     Returns (chunks, skipped_files).
     """
-    chunks: List[FileChunk] = []
-    skipped: List[Dict[str, object]] = []
+    chunks: list[FileChunk] = []
+    skipped: list[dict[str, object]] = []
     overhead = chunk_overhead_lines(redact)
     skip_threshold = LARGE_FILE_SKIP_LINES if max_file_lines is None else max_file_lines
 
@@ -306,7 +307,7 @@ def split_into_chunks(
         if effective_max <= 0:
             effective_max = max_lines
 
-        ranges: List[Tuple[int, int]] = []
+        ranges: list[tuple[int, int]] = []
         start = size = 0
         for number in range(total_lines):
             cost = costs[number] if costs else 0
@@ -343,10 +344,10 @@ def pack_chunks(
     chunks: Sequence[FileChunk],
     max_lines: int,
     redact: bool = False,
-    on_progress: Optional[Callable[[int, int, str], None]] = None,
-    max_bytes: Optional[int] = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    max_bytes: int | None = None,
     first_bundle_bytes: int = 0,
-) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
+) -> tuple[list[list[FileChunk]], list[dict[str, object]]]:
     """
     Pack chunks into bundles respecting max_lines and, when given, max_bytes.
 
@@ -355,9 +356,9 @@ def pack_chunks(
 
     Returns (bundles, skipped_chunks).
     """
-    bundles: List[List[FileChunk]] = []
-    skipped: List[Dict[str, object]] = []
-    current_bundle: List[FileChunk] = []
+    bundles: list[list[FileChunk]] = []
+    skipped: list[dict[str, object]] = []
+    current_bundle: list[FileChunk] = []
     current_lines = 0
     current_bytes = first_bundle_bytes
     overhead = chunk_overhead_lines(redact)

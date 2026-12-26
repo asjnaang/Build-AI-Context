@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
 
 
 @dataclass(frozen=True)
@@ -19,12 +18,12 @@ class FormatPolicy:
     text_transport_supported: bool = True
     compressed_transport_supported: bool = True
     reconstruction_strategy: str = "utf-8-text"
-    size_warning_bytes: Optional[int] = None
+    size_warning_bytes: int | None = None
 
 
 BINARY_SIZE_WARNING_BYTES = 15 * 1024 * 1024
 
-FORMAT_POLICIES: Dict[str, FormatPolicy] = {
+FORMAT_POLICIES: dict[str, FormatPolicy] = {
     ".gz": FormatPolicy(
         extension=".gz",
         content_kind="binary",

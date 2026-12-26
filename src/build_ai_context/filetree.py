@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from build_ai_context import sizecap
 
@@ -27,7 +27,7 @@ def sanitize_output_dir_name(root: Path) -> str:
 
 def _filetree_layout(files: Sequence[SourceFile], root: Path):
     paths = sorted(f.rel_path.as_posix() for f in files)
-    type_counts: Dict[str, int] = defaultdict(int)
+    type_counts: dict[str, int] = defaultdict(int)
     for source in files:
         type_counts[source.category] += 1
     root_path = root.name.replace(" ", "_") or "project"
@@ -43,8 +43,8 @@ def generate_filetree(files: Sequence[SourceFile], root: Path) -> str:
 
 
 def generate_filetree_parts(
-    files: Sequence[SourceFile], root: Path, max_bytes: Optional[int] = None
-) -> List[str]:
+    files: Sequence[SourceFile], root: Path, max_bytes: int | None = None
+) -> list[str]:
     """Generate the filetree as one string, or as parts that each fit the size cap."""
     header, sections = _filetree_layout(files, root)
     return sizecap.split_text(header, sections, max_bytes=max_bytes)
@@ -65,8 +65,8 @@ def embedded_bytes(content: str) -> int:
 
 
 def filetree_for_text(
-    files: Sequence[SourceFile], root: Path, max_bytes: Optional[int] = None
-) -> Tuple[str, List[str]]:
+    files: Sequence[SourceFile], root: Path, max_bytes: int | None = None
+) -> tuple[str, list[str]]:
     """The filetree to embed in the first text bundle, or the parts to write beside the bundles.
 
     Only a filetree too large for one bundle is written as separate parts; one of the two is empty.
