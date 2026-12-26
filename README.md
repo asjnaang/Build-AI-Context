@@ -350,7 +350,8 @@ baic --changed --redact --transport text    # secrets masked, in the diff too
 
 It compares the files on disk with the commit where your branch left the other one, so uncommitted and new files
 count, and later commits on the other branch don't. The diff is `baic_changes.diff` in the output folder, and it covers
-only files that are in the export. The manifest lists the changed and the deleted files. Imports are found as for the
+only files that are in the export. A new file you haven't added to Git yet is packed whole but isn't in the diff;
+`git add` it first to see it there too. The manifest lists the changed and the deleted files. Imports are found as for the
 code graph, one step deep. It needs `git`.
 
 </details>
