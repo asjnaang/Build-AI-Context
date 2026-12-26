@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "build-ai-context"
-version = "1.5.1"
+version = "1.5.2"
 description = "Package source files for AI agents as readable or compressed text bundles"
 readme = "README.md"
 license = "Apache-2.0"
