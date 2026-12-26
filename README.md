@@ -44,11 +44,11 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 
 | Where you work | Install | First export |
 | --- | --- | --- |
-| Terminal (Python 3.13+) | `uv tool install build-ai-context`, or `pip install build-ai-context` | Run `baic` in your project and follow the menu |
+| Terminal (Python 3.13+) | `uv tool install --python 3.13 build-ai-context`, or `pip install build-ai-context` | Run `baic` in your project and follow the menu |
 | VS Code | [Build AI Context (baic)](https://marketplace.visualstudio.com/items?itemName=asjnaang.baic) on the Visual Studio Marketplace | Open **Build AI Context** in the Activity Bar, tick files, click **Export** |
 | IntelliJ IDEA, Android Studio, PyCharm, WebStorm and other JetBrains IDEs | [Build AI Context (baic)](https://plugins.jetbrains.com/plugin/36665-build-ai-context) on JetBrains Marketplace | Open the **Build AI Context** tool window, tick files, click **Export** |
 
-No Python 3.13 yet? [uv](https://docs.astral.sh/uv/getting-started/installation/) fetches one just for `baic`. On an older
+No Python 3.13 yet? [uv](https://docs.astral.sh/uv/getting-started/installation/) fetches it with the command above. On an older
 Python, `pip` installs the last version that supported it. The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
 file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach the payload and manifest to your AI chat, then paste
 `baic_prompt.md` as your first message, with your request in its `## Task` block. The chat keeps the prompt in its
