@@ -14,7 +14,7 @@ def test_split_compresses_each_final_payload_once(tmp_path, monkeypatch):
     root.mkdir()
     sources = []
     for index in range(64):
-        data = bytes(((index + offset) % 251 for offset in range(2048)))
+        data = bytes((index + offset) % 251 for offset in range(2048))
         path = root / f"item-{index:03d}.bin"
         path.write_bytes(data)
         sources.append(
@@ -222,7 +222,7 @@ def test_best_fit_packing_avoids_tiny_sequential_tail_payload(tmp_path):
     sources = []
     sizes = [780_000, 760_000, 740_000, 520_000, 500_000, 480_000, 260_000]
     for index, size in enumerate(sizes):
-        pattern = bytes(((index * 31 + offset) % 251 for offset in range(4096)))
+        pattern = bytes((index * 31 + offset) % 251 for offset in range(4096))
         data = (pattern * ((size + len(pattern) - 1) // len(pattern)))[:size]
         path = root / f"item-{index:02d}.bin"
         path.write_bytes(data)
@@ -382,7 +382,7 @@ def test_exact_member_stream_packing_fills_payloads_without_recompression(tmp_pa
     root.mkdir()
     sources = []
     for index in range(24):
-        data = bytes(((index * 17 + offset) % 251 for offset in range(12_000)))
+        data = bytes((index * 17 + offset) % 251 for offset in range(12_000))
         path = root / f"item-{index:02d}.bin"
         path.write_bytes(data)
         sources.append(

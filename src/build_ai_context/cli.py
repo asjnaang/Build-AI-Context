@@ -9,7 +9,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import List
 
 from build_ai_context import filetree as filetree_module
 from build_ai_context import graph as graph_module
@@ -770,7 +769,7 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             f"{'file' if len(all_files) == 1 else 'files'}."
         )
 
-        force_bundle_events: List[dict] = []
+        force_bundle_events: list[dict] = []
         if args.force_bundle and args.transport == "text":
             with progress.stage("Sampling selected JSON files") as stage:
                 stage.describe(

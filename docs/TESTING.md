@@ -49,7 +49,7 @@ row of **Versions and packages**.
 ## Automated checks
 
 Every check for the touched products must pass, with no skips that the change introduced.
-Run Python on 3.9 as well when `src/` changed.
+Run Python 3.13, the oldest supported version.
 
 ```sh
 # CLI

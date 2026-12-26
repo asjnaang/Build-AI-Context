@@ -15,9 +15,9 @@ import hashlib
 import io
 import json
 import tarfile
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Set
+from collections.abc import Callable, Sequence
 
 from build_ai_context.chunking import render_chunk_block
 from build_ai_context.constants import (
@@ -79,7 +79,7 @@ def prompt_output_name_for_transport(transport: str) -> str:
     return _PROMPT_OUTPUT_NAME
 
 
-def get_baic_prompt_md_content(task: Optional[str] = None, transport: str = "tar-gz") -> str:
+def get_baic_prompt_md_content(task: str | None = None, transport: str = "tar-gz") -> str:
     """Return the single agent prompt with an optional task replacement."""
     prompt_path = prompt_path_for_transport(transport)
     if not prompt_path.is_file():
@@ -95,8 +95,8 @@ def write_parts_prompt(
     output_dir: Path,
     folder_name: str,
     timestamp: str,
-    task: Optional[str] = None,
-) -> Optional[Path]:
+    task: str | None = None,
+) -> Path | None:
     """Explain a filetree or code graph written as parts. Nothing is written when none was split."""
     if all(len(paths) < 2 for _label, paths in groups):
         return None
@@ -113,9 +113,9 @@ def write_parts_prompt(
     return sizecap.write_parts(target, [content])[0]
 
 
-def detect_dependency_files(all_files: Sequence[SourceFile]) -> List[str]:
+def detect_dependency_files(all_files: Sequence[SourceFile]) -> list[str]:
     """Detect common dependency/config files in the project."""
-    interesting: List[str] = []
+    interesting: list[str] = []
     dep_filenames = {
         "package.json",
         "requirements.txt",
@@ -137,9 +137,9 @@ def detect_dependency_files(all_files: Sequence[SourceFile]) -> List[str]:
     return interesting
 
 
-def detect_frameworks(all_files: Sequence[SourceFile]) -> List[str]:
+def detect_frameworks(all_files: Sequence[SourceFile]) -> list[str]:
     """Detect frameworks/libraries based on file patterns."""
-    frameworks: List[str] = []
+    frameworks: list[str] = []
     framework_indicators = {
         "typescript": ["tsconfig.json"],
         "react": ["*.tsx"],
@@ -163,9 +163,9 @@ def detect_frameworks(all_files: Sequence[SourceFile]) -> List[str]:
     return frameworks
 
 
-def suggest_reading_order(all_files: Sequence[SourceFile]) -> List[str]:
+def suggest_reading_order(all_files: Sequence[SourceFile]) -> list[str]:
     """Suggest a reading order for files based on importance."""
-    priority_files: List[str] = []
+    priority_files: list[str] = []
 
     # Priority 1: Main entry points
     entry_patterns = {"main.py", "app.py", "index.ts", "index.js", "Main.kt"}
@@ -195,7 +195,7 @@ def write_project_overview(
     all_files: Sequence[SourceFile],
     selected_files: Sequence[SourceFile],
     output_dir: Path,
-    selection_metadata: Dict[str, object],
+    selection_metadata: dict[str, object],
     manifest_name: str,
     summarize_by_category_fn,
     summarize_top_folders_fn,
@@ -207,7 +207,7 @@ def write_project_overview(
     folder_summary = summarize_top_folders_fn(selected_files)
     reading_order = suggest_reading_order(all_files)
 
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("=" * 60)
     lines.append(f"PROJECT OVERVIEW: {root.name}")
     lines.append("=" * 60)
@@ -276,10 +276,10 @@ def write_project_overview(
 def _repack_group_window(
     groups: Sequence[Sequence[SourceFile]],
     group_sizes: Sequence[int],
-    member_weights: Dict[str, int],
+    member_weights: dict[str, int],
     capacity: int,
     max_nodes: int = 250_000,
-) -> Optional[List[List[SourceFile]]]:
+) -> list[list[SourceFile]] | None:
     """Repack a small group window into one fewer bin using bounded exact search."""
     target_count = len(groups) - 1
     if target_count < 1 or sum(group_sizes) > target_count * capacity:
@@ -290,7 +290,7 @@ def _repack_group_window(
     )
     if sources and member_weights[sources[0].rel_path.as_posix()] > capacity:
         return None
-    target_groups: List[List[SourceFile]] = [[] for _ in range(target_count)]
+    target_groups: list[list[SourceFile]] = [[] for _ in range(target_count)]
     remaining = [capacity] * target_count
     nodes = 0
 
@@ -303,7 +303,7 @@ def _repack_group_window(
             return True
         source = sources[source_index]
         weight = member_weights[source.rel_path.as_posix()]
-        tried_remaining: Set[int] = set()
+        tried_remaining: set[int] = set()
         for group_index in sorted(range(target_count), key=lambda index: remaining[index]):
             available = remaining[group_index]
             if available < weight or available in tried_remaining:
@@ -358,8 +358,8 @@ def _repack_group_window(
         )
         if target is None:
             continue
-        first: List[SourceFile] = []
-        second: List[SourceFile] = []
+        first: list[SourceFile] = []
+        second: list[SourceFile] = []
         for index in range(len(sources) - 1, -1, -1):
             previous = history[index]
             if (previous >> target) & 1:
@@ -405,26 +405,26 @@ def write_bundles_and_manifest(
     bundles: Sequence[Sequence[FileChunk]],
     output_dir: Path,
     max_lines: int,
-    skipped_reasons: Dict[str, int],
-    selection_metadata: Dict[str, object],
+    skipped_reasons: dict[str, int],
+    selection_metadata: dict[str, object],
     skip_secret_files: bool,
-    skipped_during_pack: Sequence[Dict[str, object]],
-    filetree_name: Optional[str] = None,
-    filetree_content: Optional[str] = None,
-    timestamp: Optional[str] = None,
+    skipped_during_pack: Sequence[dict[str, object]],
+    filetree_name: str | None = None,
+    filetree_content: str | None = None,
+    timestamp: str | None = None,
     redact: bool = False,
-    max_file_lines: Optional[int] = None,
-    warnings: Sequence[Dict[str, object]] = (),
-    task: Optional[str] = None,
+    max_file_lines: int | None = None,
+    warnings: Sequence[dict[str, object]] = (),
+    task: str | None = None,
     transport: str = "text",
-    transport_files: Optional[Sequence[SourceFile]] = None,
+    transport_files: Sequence[SourceFile] | None = None,
     binary_policy: str = "include",
-    policy_omissions: Sequence[Dict[str, object]] = (),
+    policy_omissions: Sequence[dict[str, object]] = (),
     split: bool = False,
     split_payload_max_bytes: int = MAX_OUTPUT_BYTES,
     no_split: bool = False,
     filetree_parts: Sequence[str] = (),
-    on_progress: Optional[Callable[[str, int, int, str], None]] = None,
+    on_progress: Callable[[str, int, int, str], None] | None = None,
 ) -> Path:
     """Write bundles and manifest to the output directory.
 
@@ -440,14 +440,14 @@ def write_bundles_and_manifest(
         if on_progress:
             on_progress(phase, completed, total, detail)
 
-    source_lookup: Dict[str, SourceFile] = {
+    source_lookup: dict[str, SourceFile] = {
         item.rel_path.as_posix(): item for item in transport_files
     }
 
-    manifest: Dict[str, object] = {
+    manifest: dict[str, object] = {
         "tool": "build-ai-context",
         "schema_version": MANIFEST_SCHEMA_VERSION,
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
         "project_root": root.name,
         "max_lines_per_bundle": max_lines,
         "max_file_lines": max_file_lines,
@@ -567,12 +567,12 @@ def write_bundles_and_manifest(
         # deterministic transport members before payload packing so one incompressible PDF,
         # SQLite database, or existing .gz file cannot make the export impossible.
         logical_sources = sorted_sources
-        reassembly_records: List[Dict[str, object]] = []
-        part_owner: Dict[str, str] = {}
+        reassembly_records: list[dict[str, object]] = []
+        part_owner: dict[str, str] = {}
         # No output file may pass MAX_OUTPUT_BYTES: a single payload that would is written as
         # parts instead (each at most split_payload_max_bytes), unless no_split asks for one file.
         auto_split = False
-        single_archive: Optional[bytes] = None
+        single_archive: bytes | None = None
         if not split:
             single_archive = archive_bytes_for(sorted_sources)
             single_payload, _ = payload_bytes_for(
@@ -590,14 +590,14 @@ def write_bundles_and_manifest(
             # payloads. Splitting changes only TAR member boundaries; total compression
             # work remains linear in the same source bytes.
             max_member_bytes = max(1, (split_payload_max_bytes * 3 // 8) - framing_reserve)
-            physical_sources: List[SourceFile] = []
+            physical_sources: list[SourceFile] = []
             for source in logical_sources:
                 data = source_bytes(source)
                 if len(data) <= max_member_bytes:
                     physical_sources.append(source)
                     continue
                 part_count_for_file = (len(data) + max_member_bytes - 1) // max_member_bytes
-                member_paths: List[str] = []
+                member_paths: list[str] = []
                 file_key = hashlib.sha256(source.rel_path.as_posix().encode("utf-8")).hexdigest()[:16]
                 for part_index in range(part_count_for_file):
                     start_offset = part_index * max_member_bytes
@@ -632,8 +632,8 @@ def write_bundles_and_manifest(
                 )
             sorted_sources = physical_sources
 
-        source_groups: List[List[SourceFile]] = [sorted_sources]
-        group_archives: List[bytes] = []
+        source_groups: list[list[SourceFile]] = [sorted_sources]
+        group_archives: list[bytes] = []
         if split:
             probe_name = f"{folder_name}_context_part_001_of_999_{timestamp}.tar.gz"
             # Compress each TAR member independently, then concatenate the gzip members.
@@ -659,7 +659,7 @@ def write_bundles_and_manifest(
                     gz_output.write(member_bytes)
                 return compressed_output.getvalue()
 
-            compressed_members: Dict[str, bytes] = {}
+            compressed_members: dict[str, bytes] = {}
             member_total = len(sorted_sources)
             report_progress(
                 "Compressing",
@@ -720,8 +720,8 @@ def write_bundles_and_manifest(
                     high = middle - 1
             exact_archive_budget = max(1, low - len(end_blocks))
 
-            exact_groups: List[List[SourceFile]] = []
-            exact_group_sizes: List[int] = []
+            exact_groups: list[list[SourceFile]] = []
+            exact_group_sizes: list[int] = []
             for source in sorted(
                 sorted_sources,
                 key=lambda item: (
@@ -729,8 +729,8 @@ def write_bundles_and_manifest(
                 ),
             ):
                 member_size = member_weights[source.rel_path.as_posix()]
-                best_index: Optional[int] = None
-                best_remaining: Optional[int] = None
+                best_index: int | None = None
+                best_remaining: int | None = None
                 for index, group_size in enumerate(exact_group_sizes):
                     remaining = exact_archive_budget - group_size - member_size
                     if remaining >= 0 and (best_remaining is None or remaining < best_remaining):
@@ -794,7 +794,7 @@ def write_bundles_and_manifest(
                     exact_group_sizes[heavy] -= weight
                     exact_group_sizes[light] += weight
 
-            exact_archives: List[bytes] = []
+            exact_archives: list[bytes] = []
             for group in exact_groups:
                 group.sort(key=lambda source: source.rel_path.as_posix())
                 archive_bytes = b"".join(
@@ -820,8 +820,8 @@ def write_bundles_and_manifest(
         else:
             group_archives = [single_archive if single_archive is not None else archive_bytes_for(sorted_sources)]
 
-        payload_records: List[Dict[str, object]] = []
-        entry_part_lookup: Dict[str, int] = {}
+        payload_records: list[dict[str, object]] = []
+        entry_part_lookup: dict[str, int] = {}
         part_count = len(source_groups)
         report_progress(
             "Writing payloads",
@@ -870,9 +870,9 @@ def write_bundles_and_manifest(
 
         # The one list of packed paths. Fields at their default (text content, mode 0644,
         # the only payload) are left out.
-        entries: List[Dict[str, object]] = []
+        entries: list[dict[str, object]] = []
         for source in sorted_sources:
-            entry: Dict[str, object] = {
+            entry: dict[str, object] = {
                 "path": source.rel_path.as_posix(),
                 "category": source.category,
                 "size_bytes": source.size_bytes,
@@ -885,7 +885,7 @@ def write_bundles_and_manifest(
             if split:
                 entry["payload_part"] = entry_part_lookup[source.rel_path.as_posix()]
             entries.append(entry)
-        transport_details: Dict[str, object] = {
+        transport_details: dict[str, object] = {
             "format": "tar+gzip+base64",
             "split": split,
             "payload_count": part_count,
@@ -943,9 +943,9 @@ def write_bundles_and_manifest(
         )
         bundle_name = f"{folder_name}_bundle_{index:03d}_{timestamp}.txt"
         bundle_path = output_dir / bundle_name
-        text_parts: List[str] = []
+        text_parts: list[str] = []
         next_bundle_line = 1
-        bundle_files: List[Dict[str, object]] = []
+        bundle_files: list[dict[str, object]] = []
 
         # Prepend filetree to the first bundle
         if index == 1 and filetree_content:

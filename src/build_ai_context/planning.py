@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Sequence, Tuple
+from collections.abc import Sequence
 
 from build_ai_context.formats import is_binary_format, policy_for_path
 from build_ai_context.models import SourceFile
@@ -15,18 +15,18 @@ BINARY_POLICIES = ("include", "skip", "compressed-only")
 class ExportPlan:
     """Files selected by the user and files eligible for the chosen transport."""
 
-    selected_files: Tuple[SourceFile, ...]
-    transport_files: Tuple[SourceFile, ...]
-    omitted_files: Tuple[Dict[str, object], ...]
+    selected_files: tuple[SourceFile, ...]
+    transport_files: tuple[SourceFile, ...]
+    omitted_files: tuple[dict[str, object], ...]
     transport: str
     binary_policy: str
 
     @property
-    def selected_paths(self) -> List[str]:
+    def selected_paths(self) -> list[str]:
         return [item.rel_path.as_posix() for item in self.selected_files]
 
     @property
-    def transported_paths(self) -> List[str]:
+    def transported_paths(self) -> list[str]:
         return [item.rel_path.as_posix() for item in self.transport_files]
 
 
@@ -37,8 +37,8 @@ def build_export_plan(
     if binary_policy not in BINARY_POLICIES:
         raise ValueError(f"binary_policy must be one of: {', '.join(BINARY_POLICIES)}")
 
-    transport_files: List[SourceFile] = []
-    omitted: List[Dict[str, object]] = []
+    transport_files: list[SourceFile] = []
+    omitted: list[dict[str, object]] = []
     for source in selected_files:
         policy = policy_for_path(source.rel_path)
         reason = None

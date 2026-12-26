@@ -138,7 +138,7 @@ Deleted at the end: `ide/engine-ts/`, `ide/intellij/engine/`, the engine modules
   published.
 
 ## Parity rules (what "same behaviour" means)
-The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic splitting in `fix/gzip-auto-split` merges), run on **Python 3.12** with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
+The latest Python 1.x on `main` is the oracle (1.4.0; 1.5.0 once automatic splitting in `fix/gzip-auto-split` merges), run on **Python 3.13** (3.12 until 2026-12-26) with **pathspec 1.1.1**, pinned in `tests/parity/requirements-oracle.txt` (the package keeps `pathspec>=0.9.0` for users).
 - Text artifacts (bundles, manifest, prompt, overview, filetree, graph txt/json): byte for byte after normalizing
   timestamps (file stamps from `generate_timestamp`, `constants.py:75-77`: `\d{8}T\d{6}(?:Z|[+-]\d{4})?`, plus ISO times in JSON) and the project root.
 - tar-gz payloads and `--split` parts: compressed bytes may differ (different deflate). Parity = the restored file

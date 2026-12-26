@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Toolchain
         run: |
           rustup toolchain install 1.97.0 --profile minimal --target ${{ matrix.target }}
@@ -103,7 +103,7 @@ jobs:
       - name: Wheel installs and runs (Alpine)
         if: matrix.alpine
         run: |
-          docker run --rm -v "$PWD/out:/out:ro" python:3.12-alpine \
+          docker run --rm -v "$PWD/out:/out:ro" python:3.13-alpine \
             sh -c 'pip install --no-index /out/*.whl && baic --version | grep -q "^build-ai-context "'
       - name: Checksums and sizes
         run: |
@@ -192,7 +192,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plugin-packages

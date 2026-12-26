@@ -10,7 +10,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]"
 ```
 
-The CLI supports Python 3.9 and later. The VS Code extension needs Node.js and
+The CLI supports Python 3.13 and later. The VS Code extension needs Node.js and
 Rust (its engine is in `crates/`), and the JetBrains plugin needs a JDK. Run `npm ci` in `ide/vscode` and
 `cargo build -p baic` before the extension tests.
 

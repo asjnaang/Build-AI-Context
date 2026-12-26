@@ -5,7 +5,7 @@ Core export functionality for build_ai_context package.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 from build_ai_context import chunking, filetree, graph, scanner, sizecap, writing
 from build_ai_context.constants import extract_timestamp_from_dir_name
@@ -101,7 +101,7 @@ class CodeExporter:
         else:
             print(f"{label}\033]8;;{uri}\033\\{resolved}\033]8;;\033\\")
 
-    def print_warning_entry(self, entry: Dict[str, object], root: Path) -> None:
+    def print_warning_entry(self, entry: dict[str, object], root: Path) -> None:
         """Print warning metadata with its absolute path using the standard path link."""
         raw_path = entry.get("path")
         if not isinstance(raw_path, str):
@@ -148,7 +148,7 @@ class CodeExporter:
 
     def parse_intelligent_input(
         self, raw: str, files: Sequence[SourceFile], root: Path
-    ) -> List[str]:
+    ) -> list[str]:
         """Intelligently parse input that might have mixed commas, spaces, or no separators."""
         return scanner.parse_intelligent_input(raw, files, root)
 
@@ -158,7 +158,7 @@ class CodeExporter:
         categories: Sequence[str],
         path_prefixes: Sequence[str],
         root: Path,
-    ) -> Tuple[List[SourceFile], Dict[str, object]]:
+    ) -> tuple[list[SourceFile], dict[str, object]]:
         """Select files non-interactively based on categories and paths."""
         return scanner.non_interactive_select_files(all_files, categories, path_prefixes, root)
 
@@ -178,7 +178,7 @@ class CodeExporter:
 
     def force_bundle_json_files(
         self, files: Sequence[SourceFile], max_file_lines: int | None
-    ) -> Tuple[List[SourceFile], List[Dict[str, object]]]:
+    ) -> tuple[list[SourceFile], list[dict[str, object]]]:
         """Create representative in-memory samples for oversized JSON files."""
         return chunking.force_bundle_json_files(files, max_file_lines)
 
@@ -187,9 +187,9 @@ class CodeExporter:
         files: Sequence[SourceFile],
         max_lines: int,
         max_file_lines: int | None = None,
-        on_progress: Optional[Callable[[int, int, str], None]] = None,
+        on_progress: Callable[[int, int, str], None] | None = None,
         max_bytes: int | None = None,
-    ) -> Tuple[List[FileChunk], List[Dict[str, object]]]:
+    ) -> tuple[list[FileChunk], list[dict[str, object]]]:
         """Split files into chunks respecting max lines."""
         return chunking.split_into_chunks(
             files,
@@ -204,10 +204,10 @@ class CodeExporter:
         self,
         chunks: Sequence[FileChunk],
         max_lines: int,
-        on_progress: Optional[Callable[[int, int, str], None]] = None,
+        on_progress: Callable[[int, int, str], None] | None = None,
         max_bytes: int | None = None,
         first_bundle_bytes: int = 0,
-    ) -> Tuple[List[List[FileChunk]], List[Dict[str, object]]]:
+    ) -> tuple[list[list[FileChunk]], list[dict[str, object]]]:
         """Pack chunks into bundles respecting max lines."""
         return chunking.pack_chunks(
             chunks,
@@ -249,7 +249,7 @@ class CodeExporter:
         all_files: Sequence[SourceFile],
         selected_files: Sequence[SourceFile],
         output_dir: Path,
-        selection_metadata: Dict[str, object],
+        selection_metadata: dict[str, object],
         manifest_name: str,
     ) -> Path:
         """Generate a PROJECT_OVERVIEW.txt file."""
@@ -271,25 +271,25 @@ class CodeExporter:
         bundles: Sequence[Sequence[FileChunk]],
         output_dir: Path,
         max_lines: int,
-        skipped_reasons: Dict[str, int],
-        selection_metadata: Dict[str, object],
+        skipped_reasons: dict[str, int],
+        selection_metadata: dict[str, object],
         skip_secret_files: bool,
-        skipped_during_pack: Sequence[Dict[str, object]],
-        filetree_name: Optional[str] = None,
-        filetree_content: Optional[str] = None,
-        timestamp: Optional[str] = None,
+        skipped_during_pack: Sequence[dict[str, object]],
+        filetree_name: str | None = None,
+        filetree_content: str | None = None,
+        timestamp: str | None = None,
         max_file_lines: int | None = None,
-        warnings: Sequence[Dict[str, object]] = (),
-        task: Optional[str] = None,
+        warnings: Sequence[dict[str, object]] = (),
+        task: str | None = None,
         transport: str = "text",
         transport_files: Sequence[SourceFile] | None = None,
         binary_policy: str = "include",
-        policy_omissions: Sequence[Dict[str, object]] = (),
+        policy_omissions: Sequence[dict[str, object]] = (),
         split: bool = False,
         split_payload_max_bytes: int = sizecap.MAX_OUTPUT_BYTES,
         no_split: bool = False,
         filetree_parts: Sequence[str] = (),
-        on_progress: Optional[Callable[[str, int, int, str], None]] = None,
+        on_progress: Callable[[str, int, int, str], None] | None = None,
     ) -> Path:
         """Write bundles and manifest to the output directory."""
         return writing.write_bundles_and_manifest(
@@ -330,19 +330,19 @@ class CodeExporter:
         max_file_lines: int | None = None,
         output_dir: Path | str | None = None,
         include_secret_files: bool = False,
-        categories: List[str] | None = None,
-        paths: List[str] | None = None,
+        categories: list[str] | None = None,
+        paths: list[str] | None = None,
         interactive: bool = True,
         project_overview: bool = False,
         include_filetree: bool = True,
-        task: Optional[str] = None,
+        task: str | None = None,
         force_bundle: bool = False,
         force_ignored: bool = False,
         transport: str = "tar-gz",
         binary_policy: str = "include",
-        exclude_paths: List[str] | None = None,
-        exclude_formats: List[str] | None = None,
-        force_include_formats: List[str] | None = None,
+        exclude_paths: list[str] | None = None,
+        exclude_formats: list[str] | None = None,
+        force_include_formats: list[str] | None = None,
         split: bool = False,
         no_split: bool = False,
     ) -> ExportResult:
@@ -430,7 +430,7 @@ class CodeExporter:
 
         # Bundle packing size defaults to DEFAULT_MAX_LINES (8000) via max_lines.
         # max_file_lines only controls which source files are skipped for size.
-        force_bundle_events: List[Dict[str, object]] = []
+        force_bundle_events: list[dict[str, object]] = []
         if force_bundle and transport == "text":
             selected_files, force_bundle_events = self.force_bundle_json_files(
                 selected_files, max_file_lines

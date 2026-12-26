@@ -10,7 +10,7 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Mapping, Tuple
+from collections.abc import Mapping
 
 
 class RestoreError(ValueError):
@@ -52,7 +52,7 @@ def _manifest_for(source: Path) -> Path:
     return manifests[0]
 
 
-def _payload_records(transport: Mapping[str, object]) -> List[Mapping[str, object]]:
+def _payload_records(transport: Mapping[str, object]) -> list[Mapping[str, object]]:
     raw = transport.get("payloads") or [transport]
     records = sorted(raw, key=lambda item: int(item.get("part", 1)))
     parts = [int(item.get("part", 1)) for item in records]
@@ -67,7 +67,7 @@ def _decode_payload(
     manifest_path: Path,
     record: Mapping[str, object],
     expected: Mapping[str, Mapping[str, object]],
-) -> Dict[str, bytes]:
+) -> dict[str, bytes]:
     payload_name = str(record["payload"])
     payload_path = manifest_path.parent / payload_name
     try:
@@ -97,7 +97,7 @@ def _decode_payload(
         or _digest(archive_bytes) != record["archive_sha256"]
     ):
         raise RestoreError(f"Decoded archive size or SHA-256 mismatch: {payload_name}")
-    files: Dict[str, bytes] = {}
+    files: dict[str, bytes] = {}
     try:
         with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
             for member in archive.getmembers():
@@ -120,7 +120,7 @@ def _decode_payload(
     return files
 
 
-def restore_export(source: Path, output: Path | None = None, force: bool = False) -> Tuple[Path, int]:
+def restore_export(source: Path, output: Path | None = None, force: bool = False) -> tuple[Path, int]:
     """Validate a BAIC compressed export and atomically restore its logical files."""
     manifest_path = _manifest_for(source)
     try:
@@ -137,7 +137,7 @@ def restore_export(source: Path, output: Path | None = None, force: bool = False
     for name in expected:
         _safe_path(name)
 
-    physical: Dict[str, bytes] = {}
+    physical: dict[str, bytes] = {}
     for record in _payload_records(transport):
         part_files = _decode_payload(manifest_path, record, expected)
         overlap = set(physical).intersection(part_files)
@@ -149,7 +149,7 @@ def restore_export(source: Path, output: Path | None = None, force: bool = False
         raise RestoreError(f"Archive path-set mismatch; missing: {missing}")
 
     consumed = set()
-    restored: Dict[str, bytes] = {}
+    restored: dict[str, bytes] = {}
     modes = {name: int(entry.get("mode", 0o644)) for name, entry in expected.items()}
     for record in transport.get("reassembly") or []:
         name = str(_safe_path(str(record["path"])))

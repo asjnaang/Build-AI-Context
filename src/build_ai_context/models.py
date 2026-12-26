@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
 
 from build_ai_context.constants import DEFAULT_MAX_LINES, LARGE_FILE_SKIP_LINES
 
@@ -21,10 +20,10 @@ class SourceFile:
     line_count: int
     size_bytes: int
     sha256: str
-    lines: List[str] = field(repr=False)
+    lines: list[str] = field(repr=False)
     encoding: str = "text"
-    snapshot_bytes: Optional[bytes] = field(default=None, repr=False)
-    mode: Optional[int] = None
+    snapshot_bytes: bytes | None = field(default=None, repr=False)
+    mode: int | None = None
 
 
 @dataclass(frozen=True)
@@ -38,7 +37,7 @@ class FileChunk:
     start_line: int
     end_line: int
     total_file_lines: int
-    lines: List[str] = field(repr=False)
+    lines: list[str] = field(repr=False)
     encoding: str = "text"
 
     @property
@@ -54,11 +53,11 @@ class ExportConfig:
     project_root: Path
     max_lines: int = DEFAULT_MAX_LINES
     max_file_lines: int = LARGE_FILE_SKIP_LINES
-    output_dir: Optional[Path] = None
+    output_dir: Path | None = None
     include_secret_files: bool = False
-    categories: List[str] = field(default_factory=list)
-    paths: List[str] = field(default_factory=list)
-    name_filters: List[str] = field(default_factory=list)
+    categories: list[str] = field(default_factory=list)
+    paths: list[str] = field(default_factory=list)
+    name_filters: list[str] = field(default_factory=list)
     interactive: bool = True
     fancy_ui: bool = False
     project_overview: bool = False
@@ -70,9 +69,9 @@ class ExportResult:
 
     output_dir: Path
     manifest_path: Path
-    overview_path: Optional[Path]
+    overview_path: Path | None
     bundles_created: int
     files_exported: int
-    skipped_items: List[dict] = field(default_factory=list)
-    missing_paths: List[str] = field(default_factory=list)
-    filetree_path: Optional[Path] = None
+    skipped_items: list[dict] = field(default_factory=list)
+    missing_paths: list[str] = field(default_factory=list)
+    filetree_path: Path | None = None
