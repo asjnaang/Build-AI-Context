@@ -4,6 +4,7 @@
 //! shows no differences; see `docs/PLAN-rust-core.md`.
 
 pub mod cancel;
+pub mod changed;
 pub mod chunking;
 pub mod context;
 pub mod filetree;

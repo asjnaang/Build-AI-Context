@@ -684,6 +684,41 @@ fn resolve_import(
     }
 }
 
+/// `_collect_imports`: each import as (file, target, whether the target is a project file).
+fn collect_imports(facts: &[FileFacts], files: &[SourceFile]) -> Vec<(String, String, bool)> {
+    let paths: HashSet<String> = files.iter().map(|f| f.rel_path.clone()).collect();
+    let mut stems: HashMap<String, Vec<String>> = HashMap::new();
+    for path in &paths {
+        stems
+            .entry(crate::paths::stem(crate::paths::name(path)).to_string())
+            .or_default()
+            .push(path.clone());
+    }
+    let mut sorted: Vec<&FileFacts> = facts.iter().collect();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut rows: Vec<(String, String, bool)> = Vec::new();
+    for item in sorted {
+        for raw in &item.imports {
+            match resolve_import(&item.path, raw, &paths, &stems) {
+                Some(found) => rows.push((item.path.clone(), found, true)),
+                None => rows.push((item.path.clone(), raw.clone(), false)),
+            }
+        }
+    }
+    rows
+}
+
+/// The paths of the project files that `files` import.
+pub fn imported_files(files: &[SourceFile], all_files: &[SourceFile]) -> HashSet<String> {
+    let graphable = files.iter().filter(|f| is_graphable(&f.rel_path));
+    let facts: Vec<FileFacts> = graphable.map(extract_file).collect();
+    collect_imports(&facts, all_files)
+        .into_iter()
+        .filter(|(_, _, resolved)| *resolved)
+        .map(|(_, target, _)| target)
+        .collect()
+}
+
 /// CPython 3.12+ `sum()` of floats (Neumaier compensated summation).
 fn py_sum(values: impl Iterator<Item = f64>) -> f64 {
     let mut total = 0.0f64;
@@ -795,25 +830,7 @@ pub(crate) fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
         .into_iter()
         .filter(|e| used.contains(e))
         .collect();
-    let paths: HashSet<String> = files.iter().map(|f| f.rel_path.clone()).collect();
-    let mut stems: HashMap<String, Vec<String>> = HashMap::new();
-    for path in &paths {
-        stems
-            .entry(crate::paths::stem(crate::paths::name(path)).to_string())
-            .or_default()
-            .push(path.clone());
-    }
-    let mut sorted: Vec<&FileFacts> = facts.iter().collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut rows: Vec<(String, String, bool)> = Vec::new();
-    for item in sorted {
-        for raw in &item.imports {
-            match resolve_import(&item.path, raw, &paths, &stems) {
-                Some(found) => rows.push((item.path.clone(), found, true)),
-                None => rows.push((item.path.clone(), raw.clone(), false)),
-            }
-        }
-    }
+    let rows = collect_imports(&facts, files);
     let nodes: Vec<String> = facts.iter().map(|f| f.path.clone()).collect();
     let edges: Vec<(String, String)> = rows
         .iter()

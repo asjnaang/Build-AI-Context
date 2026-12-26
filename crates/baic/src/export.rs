@@ -3,6 +3,7 @@
 
 use crate::console;
 use crate::wizard;
+use baic_core::changed;
 use baic_core::paths::{expanduser, resolve};
 use baic_core::pipeline;
 use baic_core::scan::{self, ReadMode, ScanOptions, SourceFile};
@@ -20,6 +21,8 @@ pub struct ExportArgs {
     pub categories: Vec<String>,
     pub paths: Vec<String>,
     pub keywords: Vec<String>,
+    /// The branch to compare with, empty for the main branch.
+    pub changed: Option<String>,
     pub exclude_paths: Vec<String>,
     pub exclude_formats: Vec<String>,
     pub force_ignored: bool,
@@ -76,6 +79,7 @@ const OPTIONS: &[(&str, Kind)] = &[
     ("--all", Kind::Flag),
     ("--categories", Kind::List),
     ("--paths", Kind::List),
+    ("--changed", Kind::OptValue),
     ("--keywords", Kind::List),
     ("--exclude-paths", Kind::List),
     ("--exclude-formats", Kind::List),
@@ -171,6 +175,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                     values.push(argv[i].clone());
                     i += 1;
                 }
+                None if name == "--changed" => values.push(String::new()),
                 None => values.push(".".to_string()),
             },
             Kind::List => {
@@ -197,6 +202,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 args.non_interactive |= !values.is_empty();
                 args.paths = values;
             }
+            "--changed" => args.changed = Some(one()),
             "--keywords" => args.keywords = values,
             "--exclude-paths" => args.exclude_paths = values,
             "--exclude-formats" => args.exclude_formats = values,
@@ -325,6 +331,8 @@ pub struct Selected {
     pub kept: Vec<SourceFile>,
     /// `selection_metadata` in the Python key order.
     pub meta: Map<String, Value>,
+    /// Set with `--changed`.
+    pub changes: Option<changed::Changes>,
 }
 
 /// Why `run_exporter` stopped: an `Error: ...` line on stderr (exit 1), or Python's catch-all
@@ -481,6 +489,21 @@ pub fn select_for_export(
         ));
     }
     let root = root.as_path();
+    let changes = match &args.changed {
+        Some(since) => {
+            let changes = changed::find_changes(root, since).map_err(Fail::Stderr)?;
+            if changes.changed.is_empty() {
+                console::warning(&format!(
+                    "No file differs from {}, apart from {} deleted. Nothing was exported.",
+                    changes.since,
+                    console::thousands(changes.deleted.len() as u128)
+                ))?;
+                return Ok((None, None));
+            }
+            Some(changes)
+        }
+        None => None,
+    };
     let scoped = !args.paths.is_empty() && !args.select_all;
     let (pruned, leftover) = select::split_walk_exclusions(&args.exclude_paths, root);
     let options = ScanOptions {
@@ -531,7 +554,9 @@ pub fn select_for_export(
         console::thousands(all_files.len() as u128),
         console::plural(all_files.len(), "file", "files")
     ))?;
-    let (selected, mut meta) = if args.non_interactive {
+    let (selected, mut meta) = if let Some(changes) = &changes {
+        select_changed(changes, &all_files)?
+    } else if args.non_interactive {
         match select_non_interactive(args, &all_files, root, &pruned, read_mode)? {
             Some(picked) => picked,
             None => return Ok((None, Some((all_files, skipped)))),
@@ -559,9 +584,38 @@ pub fn select_for_export(
             skipped,
             kept,
             meta,
+            changes,
         }),
         None,
     ))
+}
+
+/// The `--changed` branch of `run_exporter`.
+fn select_changed(changes: &changed::Changes, all_files: &[SourceFile]) -> Result<Picked, Fail> {
+    let (selected, imported) = changes.select(all_files);
+    let exported = changes.exported(&selected);
+    console::info(&format!(
+        "{} changed since {}, and {} that they import.",
+        console::thousands(exported.len() as u128),
+        changes.since,
+        console::thousands(imported as u128)
+    ))?;
+    let left_out: Vec<&str> = changes
+        .changed
+        .iter()
+        .filter(|path| !exported.contains(path))
+        .map(String::as_str)
+        .collect();
+    if !left_out.is_empty() {
+        console::warning(&format!(
+            "{} changed, but not exported: {}{}",
+            console::thousands(left_out.len() as u128),
+            left_out[..left_out.len().min(10)].join(", "),
+            if left_out.len() > 10 { " …" } else { "" }
+        ))?;
+    }
+    let meta = changes.metadata(&selected);
+    Ok((selected, meta))
 }
 
 /// The `--non-interactive` branch of `run_exporter`: `--all`, `--keywords`, or categories and paths.
@@ -671,6 +725,17 @@ pub fn run(argv: &[String]) -> ExitCode {
     if args.restore_output.is_some() || args.restore_force {
         return usage_error("--restore-output and --restore-force require --restore");
     }
+    let mut args = args;
+    if args.changed.is_some() {
+        let lists = [&args.paths, &args.categories, &args.keywords];
+        if args.select_all || lists.iter().any(|l| !l.is_empty()) || args.tree || args.graph {
+            return usage_error(
+                "--changed picks the files itself: use it without another selection, --tree or --graph",
+            );
+        }
+        args.non_interactive = true;
+    }
+    let args = args;
     if args.tree || args.graph {
         return quick_artifacts(&args);
     }
@@ -885,6 +950,7 @@ fn run_export(
         skipped,
         kept,
         meta,
+        changes,
     } = selected;
     if kept.is_empty() {
         console::warning("No files remain after applying exclusions. Nothing was exported.")?;
@@ -903,6 +969,20 @@ fn run_export(
         console::thousands(all_files.len() as u128),
         console::plural(all_files.len(), "file", "files")
     ))?;
+    let mut task = task;
+    let mut diff = String::new();
+    if let Some(changes) = &changes {
+        diff = changes.diff(&root, &kept, args.redact)?;
+        let limit = baic_core::sizecap::MAX_OUTPUT_BYTES;
+        if !args.no_split && diff.len() as u64 > limit as u64 {
+            console::warning(&format!(
+                "The diff is over {} bytes, so it was left out.",
+                console::thousands(limit as u128)
+            ))?;
+            diff.clear();
+        }
+        task = Some(changes.task(task.as_deref(), !diff.is_empty()));
+    }
     let opts = baic_core::pipeline::ExportOptions {
         transport: args.transport.clone(),
         no_split: args.no_split,
@@ -932,6 +1012,10 @@ fn run_export(
         return Err(error);
     }
     let outcome = outcome?;
+    let diff_path = outcome.output_dir.join(changed::DIFF_NAME);
+    if !diff.is_empty() {
+        std::fs::write(&diff_path, &diff).map_err(|e| Fail::Unexpected(e.to_string()))?;
+    }
     for message in &outcome.oversized {
         console::warning(message)?;
     }
@@ -949,6 +1033,9 @@ fn run_export(
     }
     console::success(&format!("Packages created : {}", outcome.packages))?;
     console::success(&format!("Files exported   : {}", outcome.files_exported))?;
+    if !diff.is_empty() {
+        console::text(&format!("Diff             : {}", diff_path.display()));
+    }
     if !outcome.warnings.is_empty() {
         console::warning("\nFiles included with warnings:")?;
         for entry in &outcome.warnings {

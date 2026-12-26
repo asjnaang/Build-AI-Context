@@ -700,6 +700,13 @@ def _collect_imports(facts: Sequence[FileFacts], path_set: Set[str]) -> List[Tup
     return rows
 
 
+def imported_files(files: Sequence[SourceFile], all_files: Sequence[SourceFile]) -> Set[str]:
+    """The paths of the project files that `files` import."""
+    facts = [extract_file(f) for f in files if f.rel_path.suffix.lower() in GRAPHABLE_EXTENSIONS]
+    rows = _collect_imports(facts, {f.rel_path.as_posix() for f in all_files})
+    return {target for _, target, resolved in rows if resolved}
+
+
 def _pagerank(
     nodes: Sequence[str], edges: Sequence[Tuple[str, str]], damping: float = 0.85, rounds: int = 20
 ) -> Dict[str, float]:

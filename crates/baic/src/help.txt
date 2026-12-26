@@ -7,7 +7,7 @@ usage: build-ai-context [-h] [--restore [EXPORT_PATH]] [--restore-output DIR]
                         [--binary-policy {include,skip,compressed-only}]
                         [--output-dir OUTPUT_DIR] [--non-interactive] [--all]
                         [--categories [CATEGORIES ...]] [--paths [PATHS ...]]
-                        [--keywords [KEYWORDS ...]]
+                        [--changed [BRANCH]] [--keywords [KEYWORDS ...]]
                         [--exclude-paths [EXCLUDE_PATHS ...]]
                         [--exclude-formats [EXCLUDE_FORMATS ...]]
                         [--task TASK | --task-clipboard]
@@ -82,6 +82,9 @@ options:
   --paths [PATHS ...]   Relative paths, absolute paths, or filenames to export
                         without prompts. Only these paths are scanned, unless
                         --all is also given.
+  --changed [BRANCH]    Export the files that differ from BRANCH (default: the
+                        main branch), uncommitted ones too, with the project
+                        files they import and the diff.
   --keywords [KEYWORDS ...]
                         Keywords to search in file content (non-interactive
                         mode).
