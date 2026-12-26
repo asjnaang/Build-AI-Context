@@ -16,6 +16,13 @@ from build_ai_context import graph as graph_module
 from build_ai_context import sizecap
 from build_ai_context.writing import write_parts_prompt
 from build_ai_context import __version__
+from build_ai_context.changed import (
+    DIFF_NAME,
+    diff_text,
+    find_changes,
+    select_changed,
+    task_with_changes,
+)
 from build_ai_context.cli_progress import ExportProgress
 from build_ai_context.cli_ui import (
     interactive_select_files,
@@ -241,6 +248,15 @@ def build_parser() -> argparse.ArgumentParser:
         "Only these paths are scanned, unless --all is also given.",
     )
     parser.add_argument(
+        "--changed",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="BRANCH",
+        help="Export the files that differ from BRANCH (default: the main branch), "
+        "uncommitted ones too, with the project files they import and the diff.",
+    )
+    parser.add_argument(
         "--keywords",
         nargs="*",
         default=[],
@@ -343,6 +359,14 @@ def resolve_task_content(args) -> str | None:
     return completed.stdout
 
 
+def check_changed(parser, args) -> None:
+    """`--changed` is a selection of its own and asks nothing."""
+    if args.changed is not None:
+        if args.select_all or args.paths or args.categories or args.keywords or args.tree or args.graph:
+            parser.error("--changed picks the files itself: use it without another selection, --tree or --graph")
+        args.non_interactive = True
+
+
 def main() -> int:
     """Main entry point for the CLI."""
     parser = build_parser()
@@ -362,6 +386,8 @@ def main() -> int:
 
     if args.restore_output or args.restore_force:
         parser.error("--restore-output and --restore-force require --restore")
+
+    check_changed(parser, args)
 
     # Handle --update-headers
     if args.update_headers:
@@ -578,6 +604,20 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             )
             return 1, None, None
 
+        changes = None
+        if getattr(args, "changed", None) is not None:
+            try:
+                changes = find_changes(root, args.changed)
+            except ValueError as error:
+                print(f"Error: {error}", file=sys.stderr)
+                return 1, None, None
+            if not changes.changed:
+                exporter.print_warning(
+                    f"No file differs from {changes.since}, apart from {len(changes.deleted):,} deleted. "
+                    "Nothing was exported."
+                )
+                return 0, None, None
+
         # Output bundle size is intentionally fixed; only source-file limit is overridable.
         bundle_max_lines = DEFAULT_MAX_LINES
 
@@ -632,7 +672,20 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
         )
 
         if args.non_interactive:
-            if args.select_all:
+            if changes is not None:
+                selected_files, imported = select_changed(changes, all_files)
+                selection_metadata = changes.metadata(selected_files)
+                exported = selection_metadata["selected_paths"]
+                exporter.print_info(
+                    f"{len(exported):,} changed since {changes.since}, and {imported:,} that they import."
+                )
+                left_out = sorted(set(changes.changed) - set(exported))
+                if left_out:
+                    exporter.print_warning(
+                        f"{len(left_out):,} changed, but not exported: {', '.join(left_out[:10])}"
+                        + (" …" if len(left_out) > 10 else "")
+                    )
+            elif args.select_all:
                 selected_files = list(all_files)
                 selection_metadata = {
                     "selection_mode": "all",
@@ -807,6 +860,14 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 stage.complete(f"{len(bundles):,} bundles from {len(chunks):,} chunks")
         skipped_during_processing = skipped_during_split + skipped_during_pack
 
+        diff = ""
+        if changes is not None:
+            diff = diff_text(root, changes, selected_files, getattr(args, "redact", False))
+            if max_bytes is not None and len(diff.encode("utf-8")) > max_bytes:
+                exporter.print_warning(f"The diff is over {max_bytes:,} bytes, so it was left out.")
+                diff = ""
+            task = task_with_changes(task, changes, bool(diff))
+
         output_dir = (
             Path(args.output_dir).expanduser().resolve()
             if args.output_dir
@@ -891,6 +952,9 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
                 )
                 stage.complete("project summary")
 
+        if diff:
+            (output_dir / DIFF_NAME).write_bytes(diff.encode("utf-8"))
+
         _warn_oversized(
             exporter,
             sorted(path for path in output_dir.iterdir() if timestamp in path.name),
@@ -906,6 +970,8 @@ def run_exporter(args, exporter, pre_scanned=None) -> int:
             f"Packages created : {written_manifest.get('payload_count', len(bundles))}"
         )
         exporter.print_success(f"Files exported   : {len(selected_files)}")
+        if diff:
+            exporter.print_path("Diff             : ", output_dir / DIFF_NAME)
 
         if warnings:
             exporter.print_warning("\nFiles included with warnings:")
@@ -957,6 +1023,8 @@ def interactive_main() -> int:
 
     if args.restore_output or args.restore_force:
         parser.error("--restore-output and --restore-force require --restore")
+
+    check_changed(parser, args)
 
     # Handle --update-headers
     if args.update_headers:

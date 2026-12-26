@@ -185,6 +185,7 @@ export, and you can run several exports in one session.
 | `--categories` | Export by category | `--categories python typescript` |
 | `--all` | Export all normally discoverable files; explicit `--paths` remain additive | `--all --force-ignored --paths outputs/run` |
 | `--paths` | Export these files or folders without prompts. Only they are scanned, unless `--all` is also given | `--paths src tests` |
+| `--changed [BRANCH]` | Export what differs from a branch (default: the main one), uncommitted files too, with the project files those import and the diff | `baic --changed main` |
 | `--keywords` | Search in code content | `--keywords TODO FIXME` |
 | `--exclude-paths` | Skip files/folders during the scan (never read) | `--exclude-paths tests fixtures` |
 | `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json *.md` |
@@ -332,6 +333,24 @@ config_docs: 2
 java_kotlin: 1
 python: 1
 ```
+
+</details>
+
+<details>
+<summary><b>Changed files</b></summary>
+
+`baic --changed` packs a branch for review: each changed file whole, the project files those import, and the diff.
+
+```bash
+baic --changed                              # what differs from the main branch
+baic --changed develop --transport text     # from another branch, as readable text
+baic --changed --redact --transport text    # secrets masked, in the diff too
+```
+
+It compares the files on disk with the commit where your branch left the other one, so uncommitted and new files
+count, and later commits on the other branch don't. The diff is `baic_changes.diff` in the output folder, and it covers
+only files that are in the export. The manifest lists the changed and the deleted files. Imports are found as for the
+code graph, one step deep. It needs `git`.
 
 </details>
 
