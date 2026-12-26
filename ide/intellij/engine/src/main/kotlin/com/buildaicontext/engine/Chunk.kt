@@ -65,7 +65,7 @@ fun splitIntoChunks(
     val skipThreshold = maxFileLines ?: policy.largeFileSkipLines
 
     for (source in files) {
-        val lines = source.lines
+        var lines = source.lines
         val totalLines = lines.size
         if (totalLines == 0) continue
 
@@ -82,6 +82,8 @@ fun splitIntoChunks(
             continue
         }
 
+        // Before cutting: a private key can run from one chunk into the next.
+        if (redact) lines = maskPrivateKeys(lines)
         val costs = if (maxBytes == null) null else {
             lines.map { utf8Size(if (redact) redactText(it) else it) + 1 }
         }

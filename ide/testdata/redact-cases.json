@@ -1,0 +1,461 @@
+{
+  "about": "Redaction. lines of one file -> the same number of lines. Every secret is made up. The tests fill in {KEY}, {GITHUB_TOKEN} and {AWS_KEY}, so that secret scanners pass this file.",
+  "cases": [
+    {
+      "name": "private key",
+      "lines": [
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "c2hvcnQ=",
+        "-----END {KEY}-----",
+        "after"
+      ],
+      "expected": [
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "<REDACTED>",
+        "-----END {KEY}-----",
+        "after"
+      ]
+    },
+    {
+      "name": "env token",
+      "lines": [
+        "API_TOKEN=planted1"
+      ],
+      "expected": [
+        "API_TOKEN=<REDACTED>"
+      ]
+    },
+    {
+      "name": "env password",
+      "lines": [
+        "DB_PASSWORD='planted2'"
+      ],
+      "expected": [
+        "DB_PASSWORD='<REDACTED>'"
+      ]
+    },
+    {
+      "name": "GitHub token",
+      "lines": [
+        "val t = \"{GITHUB_TOKEN}\""
+      ],
+      "expected": [
+        "val t = \"<REDACTED>\""
+      ]
+    },
+    {
+      "name": "JSON",
+      "lines": [
+        "{\"password\": \"planted3\"}"
+      ],
+      "expected": [
+        "{\"password\": \"<REDACTED>\"}"
+      ]
+    },
+    {
+      "name": "YAML",
+      "lines": [
+        "password: planted4"
+      ],
+      "expected": [
+        "password: <REDACTED>"
+      ]
+    },
+    {
+      "name": "URL",
+      "lines": [
+        "https://x.example/?token=planted5&a=1"
+      ],
+      "expected": [
+        "https://x.example/?token=<REDACTED>&a=1"
+      ]
+    },
+    {
+      "name": "bearer header",
+      "lines": [
+        "Authorization: Bearer planted6"
+      ],
+      "expected": [
+        "Authorization: Bearer <REDACTED>"
+      ]
+    },
+    {
+      "name": "AWS key",
+      "lines": [
+        "id = {AWS_KEY}"
+      ],
+      "expected": [
+        "id = <REDACTED>"
+      ]
+    },
+    {
+      "name": "private key in an added diff line",
+      "lines": [
+        "+-----BEGIN {KEY}-----",
+        "+plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "+c2hvcnQ=",
+        "+-----END {KEY}-----",
+        "+after"
+      ],
+      "expected": [
+        "+-----BEGIN {KEY}-----",
+        "+<REDACTED>",
+        "+<REDACTED>",
+        "+-----END {KEY}-----",
+        "+after"
+      ]
+    },
+    {
+      "name": "env token in an added diff line",
+      "lines": [
+        "+API_TOKEN=planted1"
+      ],
+      "expected": [
+        "+API_TOKEN=<REDACTED>"
+      ]
+    },
+    {
+      "name": "env password in an added diff line",
+      "lines": [
+        "+DB_PASSWORD='planted2'"
+      ],
+      "expected": [
+        "+DB_PASSWORD='<REDACTED>'"
+      ]
+    },
+    {
+      "name": "GitHub token in an added diff line",
+      "lines": [
+        "+val t = \"{GITHUB_TOKEN}\""
+      ],
+      "expected": [
+        "+val t = \"<REDACTED>\""
+      ]
+    },
+    {
+      "name": "JSON in an added diff line",
+      "lines": [
+        "+{\"password\": \"planted3\"}"
+      ],
+      "expected": [
+        "+{\"password\": \"<REDACTED>\"}"
+      ]
+    },
+    {
+      "name": "YAML in an added diff line",
+      "lines": [
+        "+password: planted4"
+      ],
+      "expected": [
+        "+password: <REDACTED>"
+      ]
+    },
+    {
+      "name": "URL in an added diff line",
+      "lines": [
+        "+https://x.example/?token=planted5&a=1"
+      ],
+      "expected": [
+        "+https://x.example/?token=<REDACTED>&a=1"
+      ]
+    },
+    {
+      "name": "bearer header in an added diff line",
+      "lines": [
+        "+Authorization: Bearer planted6"
+      ],
+      "expected": [
+        "+Authorization: Bearer <REDACTED>"
+      ]
+    },
+    {
+      "name": "AWS key in an added diff line",
+      "lines": [
+        "+id = {AWS_KEY}"
+      ],
+      "expected": [
+        "+id = <REDACTED>"
+      ]
+    },
+    {
+      "name": "private key in a removed diff line",
+      "lines": [
+        "------BEGIN {KEY}-----",
+        "-plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-c2hvcnQ=",
+        "------END {KEY}-----",
+        "-after"
+      ],
+      "expected": [
+        "------BEGIN {KEY}-----",
+        "-<REDACTED>",
+        "-<REDACTED>",
+        "------END {KEY}-----",
+        "-after"
+      ]
+    },
+    {
+      "name": "env token in a removed diff line",
+      "lines": [
+        "-API_TOKEN=planted1"
+      ],
+      "expected": [
+        "-API_TOKEN=<REDACTED>"
+      ]
+    },
+    {
+      "name": "env password in a removed diff line",
+      "lines": [
+        "-DB_PASSWORD='planted2'"
+      ],
+      "expected": [
+        "-DB_PASSWORD='<REDACTED>'"
+      ]
+    },
+    {
+      "name": "GitHub token in a removed diff line",
+      "lines": [
+        "-val t = \"{GITHUB_TOKEN}\""
+      ],
+      "expected": [
+        "-val t = \"<REDACTED>\""
+      ]
+    },
+    {
+      "name": "JSON in a removed diff line",
+      "lines": [
+        "-{\"password\": \"planted3\"}"
+      ],
+      "expected": [
+        "-{\"password\": \"<REDACTED>\"}"
+      ]
+    },
+    {
+      "name": "YAML in a removed diff line",
+      "lines": [
+        "-password: planted4"
+      ],
+      "expected": [
+        "-password: <REDACTED>"
+      ]
+    },
+    {
+      "name": "URL in a removed diff line",
+      "lines": [
+        "-https://x.example/?token=planted5&a=1"
+      ],
+      "expected": [
+        "-https://x.example/?token=<REDACTED>&a=1"
+      ]
+    },
+    {
+      "name": "bearer header in a removed diff line",
+      "lines": [
+        "-Authorization: Bearer planted6"
+      ],
+      "expected": [
+        "-Authorization: Bearer <REDACTED>"
+      ]
+    },
+    {
+      "name": "AWS key in a removed diff line",
+      "lines": [
+        "-id = {AWS_KEY}"
+      ],
+      "expected": [
+        "-id = <REDACTED>"
+      ]
+    },
+    {
+      "name": "indented key with headers",
+      "lines": [
+        "  key: |",
+        "    -----BEGIN RSA {KEY}-----",
+        "    Proc-Type: 4,ENCRYPTED",
+        "",
+        "    plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "    -----END RSA {KEY}-----"
+      ],
+      "expected": [
+        "  key: |",
+        "    -----BEGIN RSA {KEY}-----",
+        "    <REDACTED>",
+        "",
+        "    <REDACTED>",
+        "    -----END RSA {KEY}-----"
+      ]
+    },
+    {
+      "name": "key in one string",
+      "lines": [
+        "K = \"-----BEGIN {KEY}-----\\nplantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\n-----END {KEY}-----\\n\""
+      ],
+      "expected": [
+        "K = \"-----BEGIN {KEY}-----<REDACTED>-----END {KEY}-----\\n\""
+      ]
+    },
+    {
+      "name": "key joined from strings",
+      "lines": [
+        "k = \"-----BEGIN {KEY}-----\\n\" +",
+        "    \"plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\n\" +",
+        "    \"-----END {KEY}-----\""
+      ],
+      "expected": [
+        "k = \"-----BEGIN {KEY}-----\\n\" +",
+        "    <REDACTED>",
+        "    \"-----END {KEY}-----\""
+      ]
+    },
+    {
+      "name": "key data beside its marks",
+      "lines": [
+        "-----BEGIN {KEY}-----plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-----END {KEY}-----"
+      ],
+      "expected": [
+        "-----BEGIN {KEY}-----<REDACTED>",
+        "<REDACTED>",
+        "<REDACTED>-----END {KEY}-----"
+      ]
+    },
+    {
+      "name": "PGP key",
+      "lines": [
+        "-----BEGIN PGP {KEY} BLOCK-----",
+        "",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END PGP {KEY} BLOCK-----"
+      ],
+      "expected": [
+        "-----BEGIN PGP {KEY} BLOCK-----",
+        "",
+        "<REDACTED>",
+        "-----END PGP {KEY} BLOCK-----"
+      ]
+    },
+    {
+      "name": "two keys",
+      "lines": [
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END {KEY}-----",
+        "between",
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END {KEY}-----"
+      ],
+      "expected": [
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "-----END {KEY}-----",
+        "between",
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "-----END {KEY}-----"
+      ]
+    },
+    {
+      "name": "key without its end",
+      "lines": [
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "def load(path):",
+        "    return path"
+      ],
+      "expected": [
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "<REDACTED>",
+        "def load(path):",
+        "    return path"
+      ]
+    },
+    {
+      "name": "cut key before a whole one",
+      "lines": [
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----BEGIN {KEY}-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END {KEY}-----"
+      ],
+      "expected": [
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "-----BEGIN {KEY}-----",
+        "<REDACTED>",
+        "-----END {KEY}-----"
+      ]
+    },
+    {
+      "name": "indented export and two diff marks",
+      "lines": [
+        "  export NPM_TOKEN=planted7",
+        "++JWT_SECRET = planted8",
+        "  - SMTP_PASS=planted9"
+      ],
+      "expected": [
+        "  export NPM_TOKEN=<REDACTED>",
+        "++JWT_SECRET=<REDACTED>",
+        "  - SMTP_PASS=<REDACTED>"
+      ]
+    },
+    {
+      "name": "prefix, number and suffix",
+      "lines": [
+        "AWS_SECRET_ACCESS_KEY=planted10",
+        "DB_PASSWORD2=planted11",
+        "DB_PASSWORD_PROD=planted12"
+      ],
+      "expected": [
+        "AWS_SECRET_ACCESS_KEY=<REDACTED>",
+        "DB_PASSWORD2=<REDACTED>",
+        "DB_PASSWORD_PROD=<REDACTED>"
+      ]
+    },
+    {
+      "name": "ordinary text",
+      "lines": [
+        "MAX_TOKENS=4096",
+        "COMPASS=north",
+        "+CACHE_KEY=users",
+        "DATABASE_KEY=abc",
+        "token = next_token()",
+        "API_TOKEN=",
+        "DEBUG=1",
+        "- a list item",
+        "+++ b/src/PASSWORD.md",
+        "The {KEY} stays with you.",
+        "if line == \"-----BEGIN {KEY}-----\":",
+        "    found = True",
+        "return found",
+        "-----BEGIN CERTIFICATE-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END CERTIFICATE-----"
+      ],
+      "expected": [
+        "MAX_TOKENS=4096",
+        "COMPASS=north",
+        "+CACHE_KEY=users",
+        "DATABASE_KEY=abc",
+        "token = next_token()",
+        "API_TOKEN=",
+        "DEBUG=1",
+        "- a list item",
+        "+++ b/src/PASSWORD.md",
+        "The {KEY} stays with you.",
+        "if line == \"-----BEGIN {KEY}-----\":",
+        "    found = True",
+        "return found",
+        "-----BEGIN CERTIFICATE-----",
+        "plantedKeyData0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "-----END CERTIFICATE-----"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,43 @@
 """Tests for redaction module."""
 
-from build_ai_context.redact import redact_text, REDACTION_MARK
+import json
+from pathlib import Path
+
+import pytest
+
+from build_ai_context.chunking import render_chunk_block, split_into_chunks
+from build_ai_context.models import SourceFile
+from build_ai_context.redact import REDACTION_MARK, redact_lines, redact_text
+
+KEY = " ".join(["PRIVATE", "KEY"])
+SHARED = json.loads(
+    (Path(__file__).parents[1] / "ide/testdata/redact-cases.json")
+    .read_text(encoding="utf-8")
+    .replace("{KEY}", KEY)
+    .replace("{GITHUB_TOKEN}", "ghp" + "_" + "Ab1" * 12)
+    .replace("{AWS_KEY}", "AKIA" + "IOSFODNN7EXAMPLE")
+)
+
+
+@pytest.mark.parametrize("case", SHARED["cases"], ids=lambda case: case["name"])
+def test_shared_cases(case):
+    """The same cases run against the Rust core and the JetBrains engine."""
+    assert redact_lines(case["lines"]) == case["expected"]
+    assert redact_text("\n".join(case["lines"])) == "\n".join(case["expected"])
+
+
+def test_a_key_cut_into_chunks_stays_hidden():
+    key = [f"-----BEGIN {KEY}-----", *["planted" + "A" * 50] * 60, f"-----END {KEY}-----"]
+    source = SourceFile(
+        abs_path=Path("/ws/key.md"), rel_path=Path("key.md"), category="config_docs", line_count=len(key),
+        size_bytes=0, sha256="", lines=key, encoding="text",
+    )
+    for limit in ({"max_lines": 30}, {"max_lines": 8000, "max_bytes": 900}):
+        chunks, _ = split_into_chunks([source], redact=True, **limit)
+        assert len(chunks) > 1
+        assert sum(len(chunk.lines) for chunk in chunks) == len(key)
+        assert not any("planted" in render_chunk_block(chunk, True) for chunk in chunks)
+    assert source.lines == key
 
 
 class TestRedaction:

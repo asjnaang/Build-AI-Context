@@ -5,14 +5,16 @@ use std::sync::OnceLock;
 
 pub const REDACTION_MARK: &str = "<REDACTED>";
 
-/// The block a private key is replaced with (built from parts so it never reads as a key in source).
-static PRIVATE_KEY_REPLACEMENT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let label = ["PRIVATE", "KEY"].join(" ");
-    format!("-----BEGIN {label}-----\n{REDACTION_MARK}\n-----END {label}-----")
-});
+/// The rest of a private key's begin and end marks.
+const KEY_NAME: &str = "[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----";
 
 struct Patterns {
-    private_key: Regex,
+    key_one_line: Regex,
+    key_begin: Regex,
+    key_end: Regex,
+    key_data: Regex,
+    line_lead: Regex,
+    key_line: Regex,
     bearer: Regex,
     bearer_json: Regex,
     api_key_header: Regex,
@@ -31,7 +33,14 @@ fn patterns() -> &'static Patterns {
     CELL.get_or_init(|| {
         let re = |p: &str| Regex::new(p).expect("redaction patterns compile");
         Patterns {
-            private_key: re(r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+            key_one_line: re(&format!("(-----BEGIN {KEY_NAME})[^\\n]*?(-----END {KEY_NAME})")),
+            key_begin: re(&format!("-----BEGIN {KEY_NAME}")),
+            key_end: re(&format!("-----END {KEY_NAME}")),
+            key_data: re(r"[A-Za-z0-9+/=]{16,}"),
+            line_lead: re(r"^[ \t]*[+\-]{0,2}[ \t]*"),
+            key_line: re(
+                r#"^[ \t+\-"']*(?:(?:Proc-Type|DEK-Info|Version|Comment): [^\n]*|[A-Za-z0-9+/=]*(?:\\[rn])*[ \t\r"'+,;)\\]*)$"#,
+            ),
             bearer: re(r"(?i)(Authorization\s*:\s*Bearer\s+)([A-Za-z0-9\-_\.=]+)"),
             bearer_json: re(r#"(?i)("Authorization"\s*:\s*")Bearer\s+[^"]+(")"#),
             api_key_header: re(
@@ -65,7 +74,7 @@ fn patterns() -> &'static Patterns {
                 r#"(?i)((?:secret|token|password|auth)[_-]?(?:key|value|hash|secret)?)\s*=\s*['"]([0-9a-f]{32,})['"]"#,
             ),
             env_secret: re(
-                r"(?m)^\s*(?:export\s+)?(?P<key>(?:SECRET_KEY|API_KEY|PRIVATE_KEY|SIGNING_KEY|CLIENT_SECRET|API_SECRET|ACCESS_KEY|AUTH_TOKEN|BEARER_TOKEN|CREDENTIALS|TOKEN|PASSWORD|PASS|SIGNING_SECRET|API_PASSWORD|CLIENT_KEY)[A-Z0-9_]*)\s*=\s*(?P<val>.*)$",
+                r"(?m)^(?P<lead>[ \t]*(?:[+\-]{1,2}[ \t]*)?(?:export[ \t]+)?)(?P<key>(?:SECRET_KEY|API_KEY|PRIVATE_KEY|SIGNING_KEY|CLIENT_SECRET|API_SECRET|ACCESS_KEY|AUTH_TOKEN|BEARER_TOKEN|CREDENTIALS|TOKEN|PASSWORD|PASS|SIGNING_SECRET|API_PASSWORD|CLIENT_KEY)[A-Z0-9_]*|[A-Z0-9_]*_(?:SECRET|PASSWORD|PASSWD|PASS|TOKEN|CREDENTIALS|API_KEY|ACCESS_KEY|PRIVATE_KEY|SIGNING_KEY|CLIENT_KEY|SECRET_KEY)[0-9]*(?:_[A-Z0-9_]*)?)[ \t]*=[ \t]*(?P<val>.*)$",
             ),
         }
     })
@@ -75,16 +84,69 @@ fn py_strip(text: &str) -> &str {
     text.trim_matches(crate::text::is_py_space)
 }
 
+/// Hide private keys that span lines, keeping the number of lines (`mask_private_keys`). Needs the whole
+/// file: a single line of a key does not show that it is one. A key without its end mark is hidden for as
+/// long as the lines look like key data.
+pub fn mask_private_keys<S: AsRef<str>>(lines: &[S]) -> Vec<String> {
+    let p = patterns();
+    let mut out: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            p.key_one_line
+                .replace_all(line.as_ref(), "${1}<REDACTED>${2}")
+                .into_owned()
+        })
+        .collect();
+    let mut index = 0;
+    while index < out.len() {
+        let first = index + 1;
+        let mark = p.key_begin.find_iter(&out[index]).last().map(|m| m.end());
+        let Some(mark) = mark.filter(|&at| !p.key_end.is_match(&out[index][at..])) else {
+            index = first;
+            continue;
+        };
+        let rest = p.key_data.replace_all(&out[index][mark..], REDACTION_MARK);
+        out[index] = format!("{}{rest}", &out[index][..mark]);
+        let mut last = first;
+        while last < out.len()
+            && !p.key_end.is_match(&out[last])
+            && !p.key_begin.is_match(&out[last])
+        {
+            last += 1;
+        }
+        let end = out
+            .get(last)
+            .and_then(|line| p.key_end.find(line))
+            .map(|m| m.start());
+        if let Some(at) = end {
+            let head = p.key_data.replace_all(&out[last][..at], REDACTION_MARK);
+            out[last] = format!("{head}{}", &out[last][at..]);
+        }
+        for line in &mut out[first..last] {
+            if end.is_none() && !p.key_line.is_match(line) {
+                break;
+            }
+            let lead = p.line_lead.find(line).map_or(0, |m| m.end());
+            if !py_strip(&line[lead..]).is_empty() {
+                line.replace_range(lead.., REDACTION_MARK);
+            }
+        }
+        index = last;
+    }
+    out
+}
+
 /// `redact_text`.
 pub fn redact_text(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
     let p = patterns();
-    let mut text = p
-        .private_key
-        .replace_all(text, PRIVATE_KEY_REPLACEMENT.as_str())
-        .into_owned();
+    let mut text = if text.contains("PRIVATE KEY") {
+        mask_private_keys(&text.split('\n').collect::<Vec<_>>()).join("\n")
+    } else {
+        text.to_string()
+    };
     text = p.bearer.replace_all(&text, "${1}<REDACTED>").into_owned();
     text = p
         .bearer_json
@@ -127,7 +189,7 @@ pub fn redact_text(text: &str) -> String {
         .into_owned();
     p.env_secret
         .replace_all(&text, |m: &Captures| {
-            let key = &m["key"];
+            let (lead, key) = (&m["lead"], &m["key"]);
             let value = m
                 .name("val")
                 .map_or("", |v| v.as_str())
@@ -139,9 +201,9 @@ pub fn redact_text(text: &str) -> String {
             let quoted = |q: char| v.starts_with(q) && v.ends_with(q);
             if quoted('"') || quoted('\'') {
                 let q = &v[..1];
-                format!("{key}={q}{REDACTION_MARK}{q}")
+                format!("{lead}{key}={q}{REDACTION_MARK}{q}")
             } else {
-                format!("{key}={REDACTION_MARK}")
+                format!("{lead}{key}={REDACTION_MARK}")
             }
         })
         .into_owned()
@@ -149,7 +211,39 @@ pub fn redact_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::redact_text;
+    use super::{mask_private_keys, redact_text};
+
+    #[test]
+    fn shared_cases() {
+        let spec: serde_json::Value = serde_json::from_str(
+            &include_str!("../../../ide/testdata/redact-cases.json")
+                .replace("{KEY}", &["PRIVATE", "KEY"].join(" "))
+                .replace("{GITHUB_TOKEN}", &format!("ghp_{}", "Ab1".repeat(12)))
+                .replace("{AWS_KEY}", &["AKIA", "IOSFODNN7EXAMPLE"].concat()),
+        )
+        .unwrap();
+        for case in spec["cases"].as_array().unwrap() {
+            let list = |key: &str| -> Vec<String> {
+                let items = case[key].as_array().unwrap();
+                items
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_string())
+                    .collect()
+            };
+            let (lines, expected) = (list("lines"), list("expected"));
+            let by_line: Vec<String> = mask_private_keys(&lines)
+                .iter()
+                .map(|line| redact_text(line))
+                .collect();
+            assert_eq!(by_line, expected, "{}", case["name"]);
+            assert_eq!(
+                redact_text(&lines.join("\n")),
+                expected.join("\n"),
+                "{}",
+                case["name"]
+            );
+        }
+    }
 
     #[test]
     fn common_secrets_are_redacted() {

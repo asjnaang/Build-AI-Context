@@ -688,11 +688,22 @@ fn a_redacted_file_says_when_its_line_numbers_differ() {
         })
         .unwrap()
     };
-    assert!(ask(true).contains("complete but for redacted lines, so line numbers differ"));
+    // A hidden private key keeps its lines.
+    for (redact, key_shown) in [(true, false), (false, true)] {
+        let out = ask(redact);
+        assert!(out.contains("15 lines, complete\n"), "{out}");
+        assert_eq!(out.contains("QUJD"), key_shown);
+    }
+    let dir = project(&[("k.yaml", "password:\n  planted1\nname: x\n")]);
+    let out = run(&ContextRequest {
+        include_formats: list(&["yaml"]),
+        redact: true,
+        ..request(&dir)
+    })
+    .unwrap();
     assert!(
-        ask(false).contains("15 lines, complete\n"),
-        "{}",
-        ask(false)
+        out.contains("complete but for redacted lines, so line numbers differ"),
+        "{out}"
     );
 }
 

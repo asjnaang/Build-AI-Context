@@ -9,6 +9,36 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class RedactTest {
+    private val keyName = listOf("PRIVATE", "KEY").joinToString(" ")
+
+    @Test
+    fun sharedCases() {
+        val text = Files.readString(testdataRoot().resolve("redact-cases.json"))
+            .replace("{KEY}", keyName)
+            .replace("{GITHUB_TOKEN}", "ghp" + "_" + "Ab1".repeat(12))
+            .replace("{AWS_KEY}", "AKIA" + "IOSFODNN7EXAMPLE")
+        val spec = Json.parse(text) as Map<*, *>
+        for (raw in spec["cases"] as List<*>) {
+            val case = raw as Map<*, *>
+            val name = case["name"] as String
+            val lines = (case["lines"] as List<*>).map { it as String }
+            val expected = (case["expected"] as List<*>).map { it as String }
+            assertEquals(expected, redactLines(lines), name)
+            assertEquals(expected.joinToString("\n"), redactText(lines.joinToString("\n")), name)
+        }
+    }
+
+    @Test
+    fun aKeyCutIntoChunksStaysHidden() {
+        val key = listOf("-----BEGIN $keyName-----") + List(60) { "planted" + "A".repeat(50) } + "-----END $keyName-----"
+        val source = SourceFile("key.md", "", "config_docs", key.size, 0, "", key)
+        for ((maxLines, maxBytes) in listOf(30 to null, 8000 to 900)) {
+            val (chunks, _) = splitIntoChunks(listOf(source), maxLines, true, 0, maxBytes)
+            assertTrue(chunks.size > 1)
+            assertTrue(chunks.none { "planted" in renderChunkBlock(it, true) })
+        }
+    }
+
     @Test
     fun redactsJwt() {
         val jwt =
