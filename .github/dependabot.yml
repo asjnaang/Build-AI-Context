@@ -12,9 +12,7 @@ updates:
 
   # Minor and patch updates arrive as one pull request a week; each major one comes on its own.
   - package-ecosystem: npm
-    directories:
-      - /ide/engine-ts
-      - /ide/vscode
+    directory: /ide/vscode
     schedule:
       interval: weekly
     cooldown:
@@ -25,6 +23,19 @@ updates:
     ignore:
       # Must not be newer than engines.vscode, the oldest VS Code the extension supports.
       - dependency-name: "@types/vscode"
+
+  # The Rust engine, which the VS Code extension ships.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        update-types: [minor, patch]
+        # Below 1.0 a minor update can break the build, so each of these comes on its own.
+        exclude-patterns: [chrono, crossterm, sha2, "tree-sitter*"]
 
   - package-ecosystem: gradle
     directory: /ide/intellij
