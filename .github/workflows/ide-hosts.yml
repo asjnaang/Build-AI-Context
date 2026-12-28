@@ -35,6 +35,11 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+      - name: Builds on the oldest Rust that crates/baic/Cargo.toml promises
+        run: |
+          oldest=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' crates/baic/Cargo.toml)
+          rustup toolchain install "$oldest" --profile minimal
+          cargo "+$oldest" check --workspace --locked
       - name: Plugin engine layout
         run: BAIC_ENGINE=target/debug/baic python3 -m unittest tests.test_engine_layout -v
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
