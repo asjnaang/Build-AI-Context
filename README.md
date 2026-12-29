@@ -144,8 +144,8 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
 `baic mcp` lets a coding agent ask for "the context for this folder, under this many tokens" and get one compact answer
 instead of reading the project file by file: the most relevant files in full, outlines with line numbers for the rest.
-It only reads, and only the folders you name. It is part of the Rust `baic`. Until a release with the Rust engine is on PyPI, you build
-it with one command. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
+It only reads, and only the folders you name. It needs the Rust engine, which pip installs on common
+systems. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
 
 ## Everything it can do
 
