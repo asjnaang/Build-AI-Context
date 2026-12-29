@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from build_ai_context import graph
 from build_ai_context.graph import generate_graph
 from build_ai_context.models import SourceFile
@@ -354,3 +356,25 @@ def test_kotlin_outline_cases():
     for file in spec["files"]:
         found = [f"{s.kind} {s.name}" for s in graph._heuristic_kotlin_symbols(file["text"])]
         assert found == file["symbols"], file["name"]
+
+
+@pytest.mark.parametrize("engine", ["patterns", "tree-sitter"])
+def test_js_constant_cases(engine):
+    if engine == "tree-sitter":
+        if graph._treesitter_parser(".ts")[0] is None:
+            pytest.skip("no usable tree-sitter-language-pack")
+    spec = json.loads((Path(__file__).parents[1] / "ide/testdata/js-constant-cases.json").read_text("utf-8"))
+    for case in spec["cases"]:
+        if engine == "tree-sitter":
+            symbols = graph._extract_treesitter("a.ts", ".ts", case["text"]).symbols
+        else:
+            symbols = graph._extract_heuristic("a.ts", ".ts", case["text"]).symbols
+        found = sorted(f"{s.kind} {s.name} @{s.line}" for s in symbols if s.kind in {"const", "fn"})
+        assert found == case["symbols"], case["name"]
+
+
+def test_outline_line_cases():
+    spec = json.loads((Path(__file__).parents[1] / "ide/testdata/outline-line-cases.json").read_text("utf-8"))
+    for case in spec["cases"]:
+        symbols = graph._extract_heuristic("a" + case["suffix"], case["suffix"], case["text"]).symbols
+        assert [f"{s.kind} {s.name} @{s.line}" for s in symbols] == case["symbols"], case["name"]
