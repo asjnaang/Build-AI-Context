@@ -48,6 +48,74 @@ def _read_gitignore_lines(gitignore_path: Path) -> list[str]:
     return [line for line in text.lstrip("\ufeff").splitlines() if _is_usable_pattern(line)]
 
 
+def _git_dir(folder: Path) -> Path | None:
+    """The folder git keeps a repository's shared files in, when `folder` is the top of one.
+
+    Worktrees and submodules have a `.git` file that names theirs.
+    """
+    git = folder / ".git"
+    if git.is_dir():
+        return git
+    if not git.is_file():
+        return None
+    try:
+        text = git.read_text(encoding="utf-8")
+        if not text.startswith("gitdir:"):
+            return None
+        git = folder / text.removeprefix("gitdir:").strip()
+        if (git / "commondir").is_file():
+            git = git / (git / "commondir").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return git
+
+
+def _read_ignore_lines(folder: Path) -> list[str]:
+    """The rules a folder adds: a repository's info/exclude, then its .gitignore, which wins."""
+    git = _git_dir(folder)
+    lines = _read_gitignore_lines(git / "info" / "exclude") if git else []
+    return lines + _read_gitignore_lines(folder / ".gitignore")
+
+
+class _RulesWithAbove:
+    """A folder's rules, then those above the scanned folder for paths that no nearer rule names."""
+
+    def __init__(self, spec: pathspec.PathSpec, above: pathspec.PathSpec, prefix: str) -> None:
+        self._spec = spec
+        self._above = above
+        self._prefix = prefix
+
+    def match_file(self, rel_path: str) -> bool:
+        for pattern in reversed(self._spec.patterns):
+            if pattern.include is not None and pattern.match_file(rel_path) is not None:
+                return pattern.include
+        return self._above.match_file(f"{self._prefix}/{rel_path}")
+
+
+def _rules_above(root: Path) -> tuple[pathspec.PathSpec, str] | None:
+    """The rules between the top of the repository and `root`, with the path from one to the other.
+
+    None when `root` is the top or in no repository, or when these rules hide `root` itself: whoever
+    scans an ignored folder wants what is in it.
+    """
+    if (root / ".git").exists():
+        return None
+    top = next((parent for parent in root.parents if (parent / ".git").exists()), None)
+    if top is None:
+        return None
+    rel_root = root.relative_to(top)
+    lines = _read_ignore_lines(top)
+    folders = [folder for folder in reversed(rel_root.parents) if folder.parts]
+    for folder in folders:
+        lines += _rebase_gitignore_lines(_read_gitignore_lines(top / folder / ".gitignore"), folder)
+    spec = pathspec.PathSpec.from_lines("gitwildmatch", lines)
+    for folder in [*folders, rel_root]:
+        # "out/*" hides everything in out but not out itself, so probe a child too.
+        if spec.match_file(f"{folder.as_posix()}/") or spec.match_file(f"{folder.as_posix()}/_"):
+            return None
+    return spec, rel_root.as_posix()
+
+
 def _is_usable_pattern(line: str) -> bool:
     """False for a line that git accepts but can never match, such as ``[z-a]`` or ``name\\``."""
     try:
@@ -421,7 +489,8 @@ def scan_supported_files(
     discovered: list[SourceFile] = []
     skipped_reasons: dict[str, int] = defaultdict(int)
     pending: list[tuple[Path, Path, str, str, bool]] = []
-    inherited_patterns: dict[Path, list[str]] = {root: _read_gitignore_lines(root / ".gitignore")}
+    inherited_patterns: dict[Path, list[str]] = {root: _read_ignore_lines(root)}
+    above = _rules_above(root.resolve())
     last_report = [0.0]
 
     def report(detail: str, force: bool = False) -> None:
@@ -447,11 +516,11 @@ def scan_supported_files(
         gitignore_lines = list(inherited_patterns.pop(current_dir, []))
         if current_rel.parts:
             gitignore_lines.extend(
-                _rebase_gitignore_lines(
-                    _read_gitignore_lines(current_dir / ".gitignore"), current_rel
-                )
+                _rebase_gitignore_lines(_read_ignore_lines(current_dir), current_rel)
             )
         gitignore_spec = pathspec.PathSpec.from_lines("gitwildmatch", gitignore_lines)
+        if above:
+            gitignore_spec = _RulesWithAbove(gitignore_spec, *above)
 
         kept_dirs: list[str] = []
         for dirname in dirnames:

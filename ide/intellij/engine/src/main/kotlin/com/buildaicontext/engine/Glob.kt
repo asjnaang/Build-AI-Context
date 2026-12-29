@@ -130,16 +130,25 @@ internal class GitIgnore(text: String) {
     }
 }
 
-/** The rules of every `.gitignore` in a project, by the folder it lies in ("" for the root). */
-internal class GitIgnoreTree(private val files: Map<String, GitIgnore>) {
+/**
+ * The rules of a project by the folder they lie in ("" for the root), and those of the folders above it.
+ * A folder's list is in rising precedence: a repository's `info/exclude`, then its `.gitignore`.
+ */
+internal class GitIgnoreTree(private val files: Map<String, List<GitIgnore>>, private val above: RulesAbove? = null) {
     fun ignores(relPath: String): Boolean {
         val path = relPath.replace('\\', '/').removePrefix("./")
-        var ignored = files[""]?.ignores(path) ?: false
+        var ignored = above?.ignores(path) ?: false
+        files[""]?.forEach { ignored = it.ignores(path, ignored) }
         var slash = path.indexOf('/')
         while (slash >= 0) {
-            files[path.substring(0, slash)]?.let { ignored = it.ignores(path.substring(slash + 1), ignored) }
+            files[path.substring(0, slash)]?.forEach { ignored = it.ignores(path.substring(slash + 1), ignored) }
             slash = path.indexOf('/', slash + 1)
         }
         return ignored
     }
+}
+
+/** The rules between the top of a repository and the scanned folder, which is [prefix] seen from that top. */
+internal class RulesAbove(private val tree: GitIgnoreTree, private val prefix: String) {
+    fun ignores(relPath: String): Boolean = tree.ignores("$prefix/$relPath")
 }
