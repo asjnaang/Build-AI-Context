@@ -1,5 +1,5 @@
 {
-  "about": "Files of a project and which of them its .gitignore files hide, as git itself answers. The CLI, the Rust core and the Kotlin engine agree.",
+  "about": "Files of a project and which of them its ignore rules hide, as git itself answers. \"root\" is the folder that is scanned, the whole project when absent. The CLI, the Rust core and the Kotlin engine agree.",
   "cases": [
     {
       "name": "a rule in a nested file",
@@ -100,6 +100,145 @@
         "plain/n.txt": ""
       },
       "ignored": []
+    },
+    {
+      "name": "a repository's info/exclude, which a .gitignore overrules",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/info/exclude": "# comment\nprivate.txt\nkeep.txt\n",
+        "app/.gitignore": "!keep.txt\n",
+        "private.txt": "",
+        "app/private.txt": "",
+        "app/keep.txt": "",
+        "open.txt": ""
+      },
+      "ignored": [
+        "private.txt",
+        "app/private.txt"
+      ]
+    },
+    {
+      "name": "info/exclude of two repositories side by side",
+      "files": {
+        "a/.git/HEAD": "ref: refs/heads/main\n",
+        "a/.git/info/exclude": "one.txt\n",
+        "b/.git/HEAD": "ref: refs/heads/main\n",
+        "b/.git/info/exclude": "/two.txt\n",
+        "a/one.txt": "",
+        "a/two.txt": "",
+        "b/one.txt": "",
+        "b/two.txt": "",
+        "b/sub/two.txt": ""
+      },
+      "ignored": [
+        "a/one.txt",
+        "b/two.txt"
+      ]
+    },
+    {
+      "name": "info/exclude of a repository whose .git is a file",
+      "files": {
+        "main/.git/HEAD": "ref: refs/heads/main\n",
+        "main/.git/info/exclude": "private.txt\n",
+        "main/.git/worktrees/tree/commondir": "../..\n",
+        "tree/.git": "gitdir: ../main/.git/worktrees/tree\n",
+        "tree/private.txt": "",
+        "tree/open.txt": "",
+        "sub/.git": "gitdir: ../main/.git/modules/sub\n",
+        "main/.git/modules/sub/info/exclude": "open.txt\n",
+        "sub/private.txt": "",
+        "sub/open.txt": ""
+      },
+      "ignored": [
+        "tree/private.txt",
+        "sub/open.txt"
+      ]
+    },
+    {
+      "name": "rules above the scanned folder",
+      "root": "app/ui",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/info/exclude": "local.txt\n",
+        ".gitignore": "*.log.txt\n/app/ui/top.txt\nout/\n",
+        "app/.gitignore": "private.txt\n/ui/deep/one.txt\n",
+        "app/ui/.gitignore": "!kept.log.txt\n",
+        "app/ui/a.log.txt": "",
+        "app/ui/kept.log.txt": "",
+        "app/ui/top.txt": "",
+        "app/ui/deep/top.txt": "",
+        "app/ui/deep/private.txt": "",
+        "app/ui/deep/one.txt": "",
+        "app/ui/one.txt": "",
+        "app/ui/local.txt": "",
+        "app/ui/out/x.txt": ""
+      },
+      "ignored": [
+        "app/ui/a.log.txt",
+        "app/ui/top.txt",
+        "app/ui/deep/private.txt",
+        "app/ui/deep/one.txt",
+        "app/ui/local.txt",
+        "app/ui/out/x.txt"
+      ]
+    },
+    {
+      "name": "a scanned folder that the rules above it hide is scanned",
+      "root": "gen/api",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "/gen/*\nprivate.txt\n",
+        "gen/api/a.txt": "",
+        "gen/api/private.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "rules above the repository do not reach into it",
+      "root": "repo/app",
+      "files": {
+        ".gitignore": "*.txt\n",
+        "repo/.git/HEAD": "ref: refs/heads/main\n",
+        "repo/app/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "rules above a folder that is in no repository",
+      "root": "app",
+      "files": {
+        ".gitignore": "*.txt\n",
+        "app/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "general rules above the scanned folder do not count as hiding it",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "_*\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/_x.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt",
+        "app/_x.txt"
+      ]
+    },
+    {
+      "name": "a list of what to keep above the scanned folder",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "*\n!*/\n!*.txt\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt"
+      ]
     }
   ]
 }

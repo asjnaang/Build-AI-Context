@@ -8,14 +8,17 @@ The server reads the folders you name and nothing else. It writes no files and o
 
 ## Install
 
-The server is part of the Rust `baic`. The `baic` that `pip install build-ai-context` installs today is the Python
-CLI, which has no `mcp` command. Until the Rust CLI is on PyPI, build it with Rust 1.90 or newer and a C compiler, into
-a folder of its own so that it does not replace the `baic` from pip:
+The server is part of the Rust engine, which `pip install build-ai-context` brings along since 1.7.0 on common macOS,
+Linux and Windows systems:
 
 ```bash
-cargo install --git https://github.com/asjnaang/build-ai-context --locked --root ~/.baic baic
-~/.baic/bin/baic mcp --help
+uv tool install --python 3.13 build-ai-context    # or: pip install build-ai-context
+baic mcp --help
+which baic                                        # the full path, for the set-up below
 ```
+
+Where pip has no Rust engine for your system, build it with Rust 1.90 or newer and a C compiler, into a folder of its
+own: `cargo install --git https://github.com/asjnaang/build-ai-context --locked --root ~/.baic baic`.
 
 ## Connect your agent
 
@@ -23,14 +26,14 @@ Give the full path of the program and of the project, because agents differ in t
 
 | Agent | Set-up |
 | --- | --- |
-| Claude Code | `claude mcp add baic -- ~/.baic/bin/baic mcp /path/to/project` |
-| Codex | `codex mcp add baic -- ~/.baic/bin/baic mcp /path/to/project` |
+| Claude Code | `claude mcp add baic -- /path/to/baic mcp /path/to/project` |
+| Codex | `codex mcp add baic -- /path/to/baic mcp /path/to/project` |
 | Cursor and other clients with a JSON file | The entry below, in `.cursor/mcp.json` or your client's file |
 
 ```json
 {
   "mcpServers": {
-    "baic": { "command": "/path/to/.baic/bin/baic", "args": ["mcp", "/path/to/project"] }
+    "baic": { "command": "/path/to/baic", "args": ["mcp", "/path/to/project"] }
   }
 }
 ```

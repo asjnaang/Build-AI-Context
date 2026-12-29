@@ -48,6 +48,9 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 | VS Code | [Build AI Context (baic)](https://marketplace.visualstudio.com/items?itemName=asjnaang.baic) on the Visual Studio Marketplace | Open **Build AI Context** in the Activity Bar, tick files, click **Export** |
 | IntelliJ IDEA, Android Studio, PyCharm, WebStorm and other JetBrains IDEs | [Build AI Context (baic)](https://plugins.jetbrains.com/plugin/36665-build-ai-context) on JetBrains Marketplace | Open the **Build AI Context** tool window, tick files, click **Export** |
 
+`pip` needs no admin rights and no compiler. On common macOS, Linux and Windows systems it installs the fast Rust
+engine with the Python one, and `baic` uses Python by itself where the Rust program is missing or not allowed to run.
+
 No Python 3.13 yet? [uv](https://docs.astral.sh/uv/getting-started/installation/) fetches it with the command above. On an older
 Python, `pip` installs the last version that supported it. The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
 file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach the payload and manifest to your AI chat, then paste
@@ -141,8 +144,8 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
 `baic mcp` lets a coding agent ask for "the context for this folder, under this many tokens" and get one compact answer
 instead of reading the project file by file: the most relevant files in full, outlines with line numbers for the rest.
-It only reads, and only the folders you name. It is part of the Rust `baic`, which is not on PyPI yet, so for now you build
-it with one command. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
+It only reads, and only the folders you name. It needs the Rust engine, which pip installs on common
+systems. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
 
 ## Everything it can do
 
@@ -199,6 +202,8 @@ export, and you can run several exports in one session.
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
 | `--no-split` | Write each output as one file, whatever its size. By default no payload, text bundle, file tree or code graph is over 19.9 MB | `--no-split` |
+| `BAIC_ENGINE` | Environment variable: `python` always uses the Python engine, `rust` never falls back to it | `BAIC_ENGINE=python baic .` |
+| `--no-ids` | Leave the UI identifiers out of the code graph | `--graph --no-ids` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
@@ -375,7 +380,9 @@ baic --graph --format json .
 baic --tree --graph .
 ```
 
-Python is parsed with the stdlib `ast` module. TypeScript/JavaScript, Kotlin, Swift, Java, and Dart use tree-sitter when `build-ai-context[graph]` is installed (`pip install 'build-ai-context[graph]'`, Python 3.10+). Without that extra, those languages still get a heuristic catalog + imports so `--graph` never requires a native wheel.
+With the Rust engine, Python is parsed with tree-sitter and the other languages with patterns; `build-ai-context[graph]` changes nothing there.
+
+With the Python engine, Python is parsed with the stdlib `ast` module. TypeScript/JavaScript, Kotlin, Swift, Java, and Dart use tree-sitter when `build-ai-context[graph]` is installed (`pip install 'build-ai-context[graph]'`, Python 3.10+). Without that extra, those languages still get a heuristic catalog + imports so `--graph` never requires a native wheel.
 
 Example:
 
@@ -404,6 +411,35 @@ src/cli.py --> src/models.py,
 Files that many other files import come first (ranked with PageRank over the project's own imports, like
 Aider's repo map). Each definition carries its line number so the AI can point to it. `--format json` gives the
 same facts for other tools.
+
+**UI identifiers.** The graph ends with an `ids` section when the project has any: where each identifier is declared
+and used. An identifier seen in a running app, a UI test or a crash report then leads to its code.
+
+```
+ids:
+login_btn:
+  declared: android res/layout/fragment_login.xml @5 in LoginFragment > Button,
+  used: android LoginFragment.kt @88 in LoginFragment.onViewCreated,
+login_submit:
+  declared: android ui/Login.kt @12 in LoginScreen > Button = LoginTags.SUBMIT,
+row_*:
+  declared: android ui/Login.kt @14 in LoginScreen > Row = "row_$it",
+```
+
+| Platform | Declared by | Used by |
+| --- | --- | --- |
+| Android | `android:id`, `type="id"` items, Compose `testTag` | `R.id`, view binding (`binding.x`, `binding.apply { x }`), `onNodeWithTag`, `hasTestTag`, `By.res` |
+| iOS | `accessibilityIdentifier` in SwiftUI, UIKit and Objective-C | XCUITest queries such as `app.buttons["…"]` |
+| Web | `data-testid`, `data-test`, `data-cy`, `data-qa`, `id` | `getByTestId`, `getElementById`, `[data-testid=…]` |
+| React Native | `testID`, `nativeID` | `getByTestId`, `by.id` |
+| Flutter | `Key`, `ValueKey`, `Semantics(identifier:)` | `find.byKey`, `bySemanticsIdentifier` |
+
+- `com.app:id/login_btn`, `@+id/login_btn` and `R.id.login_btn` are all listed as `login_btn`.
+- After `=` comes what the source writes. A constant is followed to its text, and a part built at run time is `*`.
+- What cannot be read from the source is under `(set at run time)` with its expression, never guessed. In JSON its `id`
+  is `null`. A constant is followed only where it is in reach: in the same file, imported, or in the same package.
+- Storyboards and xibs are not read. The section comes from the Rust engine; the Python engine and the JetBrains
+  plugin do not write it. `--no-ids` leaves it out.
 
 It is not a full call graph. Imports of the project's own files are linked to those files where possible;
 third-party and standard-library imports stay as module names.
