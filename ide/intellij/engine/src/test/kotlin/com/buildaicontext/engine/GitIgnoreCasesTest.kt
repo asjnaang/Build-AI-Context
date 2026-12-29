@@ -20,7 +20,16 @@ class GitIgnoreCasesTest {
             }
             val scanned = case["root"] as String? ?: ""
             val wanted = files.keys.filter { it.endsWith(".txt") } - (case["ignored"] as List<*>).map { it as String }.toSet()
-            val found = scan(dir.resolve(scanned).toString()).files.map { it.relPath }.filter { it.endsWith(".txt") }
+            (case["ignorecase"] as Boolean?)?.let { anyCase ->
+                for (words in listOf(listOf("init", "-q"), listOf("config", "core.ignorecase", "$anyCase"))) {
+                    assertEquals(0, ProcessBuilder(listOf("git", "-C", "$dir") + words).start().waitFor())
+                }
+            }
+            fun list(key: String) = (case[key] as List<*>?).orEmpty().map { it as String }
+            val options = ScanOptions(
+                forceIgnoredPaths = list("force"), excludePaths = list("exclude"), excludeFormats = list("exclude_formats"),
+            )
+            val found = scan(dir.resolve(scanned).toString(), options).files.map { it.relPath }.filter { it.endsWith(".txt") }
             assertEquals(wanted.map { it.removePrefix(scanned).removePrefix("/") }.sorted(), found.sorted(), case["name"] as String)
         }
     }

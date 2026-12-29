@@ -86,6 +86,7 @@ EXTRA = {
         "paths-and-all": ["--all", "--paths", "sub", "--transport", "text"],
         "paths-ignored": ["--paths", "ignored_dir", "--transport", "text"],
         "forced-normal-folder": ["--paths", "sub", "--force-ignored", "--transport", "text"],
+        "forced-root": ["--paths", ".", "--force-ignored", "--exclude-paths", "docs", "--transport", "text"],
         "paths-tree": ["--tree", "--paths", "sub"],
         "forced-paths-graph": ["--graph", "--paths", "ignored_dir", "sub", "--force-ignored"],
         "keywords": ["--keywords", "LINE_7", "--transport", "text"],

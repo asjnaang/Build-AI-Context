@@ -42,8 +42,10 @@ options:
                         bundles).
   --force-ignored       Include supported files under explicit --paths even
                         when those paths are excluded by .gitignore or
-                        generated-file/default exclusion rules. Secret-like
-                        files still require --include-secret-files.
+                        generated-file/default exclusion rules. Dependency and
+                        build folders inside them, such as node_modules, need
+                        to be listed themselves. Secret-like files still
+                        require --include-secret-files.
   --force-include-formats EXT [EXT ...]
                         Include otherwise unsupported file extensions with
                         --transport tar-gz. Values may be written as rs, .rs,

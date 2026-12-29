@@ -2,7 +2,8 @@
 //! Mirrors `scan_supported_files` in the Python CLI.
 
 use crate::cancel::CANCELED;
-use crate::gitignore::{self, Above, PatternError, Spec};
+use crate::filetree::GENERATED_FILES_DIR;
+use crate::gitignore::{self, FolderRules, PatternError};
 use crate::glob::matches_any;
 use crate::paths::{self, as_posix};
 use crate::policy::scan_policy;
@@ -106,6 +107,8 @@ pub fn detect_category(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, extensions)| extensions.contains(&suffix))
         .map(|(category, _)| category.as_str())
+        // Reached only with --include-secret-files.
+        .or_else(|| (name == ".env" || name.starts_with(".env.")).then_some("config_docs"))
 }
 
 /// Whether a path looks like a credential file, which an export leaves out unless asked.
@@ -113,8 +116,20 @@ pub fn is_secret_like(rel: &str) -> bool {
     matches_any(rel, &scan_policy().secret_patterns)
 }
 
+/// `is_junk`: whether a path is a dependency, a build product or the like, going by its names.
+fn is_junk(rel: &str) -> bool {
+    let policy = scan_policy();
+    let junk = |part| part != GENERATED_FILES_DIR && policy.excluded_dirs.iter().any(|d| d == part);
+    rel.split('/').any(junk) || matches_any(rel, &policy.extra_excluded_patterns)
+}
+
 /// `is_ignored`: the first reason a root-relative path is skipped.
-fn ignore_reason(rel: &str, rules: &Rules, skip_secret_files: bool) -> Option<&'static str> {
+fn ignore_reason(
+    rel: &str,
+    rules: &Rules,
+    skip_secret_files: bool,
+    folder: bool,
+) -> Option<&'static str> {
     let policy = scan_policy();
     if rel
         .split('/')
@@ -129,7 +144,9 @@ fn ignore_reason(rel: &str, rules: &Rules, skip_secret_files: bool) -> Option<&'
     {
         return Some("default_excluded_prefix");
     }
-    if rules.matches(rel) {
+    // The slash lets rules for folders, such as `!docs/`, decide about this one.
+    let slash = if folder { "/" } else { "" };
+    if rules.found.matches(&format!("{rel}{slash}")) {
         return Some(".gitignore");
     }
     if matches_any(rel, &policy.extra_excluded_patterns) {
@@ -216,18 +233,7 @@ struct Pending {
 /// The ignore rules a folder's entries are matched against, shared by every folder that adds none.
 struct Rules {
     lines: Vec<String>,
-    spec: Spec,
-    above: Option<Arc<Above>>,
-}
-
-impl Rules {
-    fn matches(&self, rel: &str) -> bool {
-        match (self.spec.decide(rel), &self.above) {
-            (Some(hidden), _) => hidden,
-            (None, Some(above)) => above.matches(rel),
-            (None, None) => false,
-        }
-    }
+    found: FolderRules,
 }
 
 struct Folder {
@@ -235,6 +241,8 @@ struct Folder {
     rel: String,
     /// The rules of the folders above it.
     inherited: Arc<Rules>,
+    /// It is ignored, and only entered to reach a forced path in it.
+    ignored: bool,
 }
 
 /// What one folder adds to the scan. Folders are visited in parallel and merged in order.
@@ -245,7 +253,6 @@ struct Visit {
     skipped: HashMap<&'static str, u64>,
     unsupported: BTreeMap<String, u64>,
     skipped_folders: Vec<String>,
-    forced_roots: Vec<String>,
 }
 
 impl Visit {
@@ -258,8 +265,10 @@ struct Walker<'a> {
     options: &'a ScanOptions,
     forced: HashSet<String>,
     forced_parents: HashSet<String>,
-    /// Forced paths that are themselves ignored: everything inside them is included.
-    forced_roots: HashSet<String>,
+    /// How rules are read for letter case (`letter_case_readings`).
+    letter_case: Vec<bool>,
+    /// Leads from the rules to the scanned folder (`rules_above`).
+    prefix: String,
     scope: Option<HashSet<String>>,
     scope_parents: HashSet<String>,
     forced_formats: HashSet<String>,
@@ -280,24 +289,22 @@ impl Walker<'_> {
         }
     }
 
-    /// Force only a listed path that is itself ignored, never ignored items inside a normal one.
-    fn can_force_include(&self, rel: &str, rules: &Rules, visit: &mut Visit) -> bool {
+    /// Force a listed path, the folders on the way to it, and what it holds, but no junk in it.
+    /// A listed folder that is junk itself, such as `node_modules`, comes in whole.
+    fn can_force_include(&self, rel: &str) -> bool {
         if self.forced.is_empty() || rel.split('/').any(|part| part == ".git") {
             return false;
         }
         if self.options.skip_secret_files && matches_any(rel, &scan_policy().secret_patterns) {
             return false;
         }
-        let listed = self.forced.contains(rel);
-        // "out/*" ignores everything in out but not out itself, so probe a child too.
-        if listed
-            && (ignore_reason(rel, rules, false).is_some() || rules.matches(&format!("{rel}/_")))
-        {
-            visit.forced_roots.push(rel.to_string());
-        }
-        listed
+        let inside = |parent: &str| match parent {
+            "." => !is_junk(rel),
+            _ => is_junk(parent) || !is_junk(&rel[parent.len() + 1..]),
+        };
+        self.forced.contains(rel)
             || self.forced_parents.contains(rel)
-            || parents(rel).any(|p| self.forced_roots.contains(p))
+            || parents(rel).any(|p| self.forced.contains(p) && inside(p))
     }
 
     /// Walk one level of folders at a time, each level in parallel, so a deep tree cannot exhaust the stack.
@@ -306,6 +313,7 @@ impl Walker<'_> {
             path: root,
             rel: String::new(),
             inherited: Arc::new(rules),
+            ignored: false,
         }];
         while !level.is_empty() {
             let visits: Vec<Result<Visit, PatternError>> =
@@ -316,7 +324,6 @@ impl Walker<'_> {
                 level.extend(visit.folders);
                 self.pending.extend(visit.pending);
                 self.skipped_folders.extend(visit.skipped_folders);
-                self.forced_roots.extend(visit.forced_roots);
                 for (reason, count) in visit.skipped {
                     *self.skipped.entry(reason.to_string()).or_default() += count;
                 }
@@ -352,10 +359,9 @@ impl Walker<'_> {
             return Ok(folder.inherited.clone());
         }
         let mut lines = folder.inherited.lines.clone();
-        lines.extend(gitignore::rebase(&own, &folder.rel));
-        let spec = Spec::from_lines(&lines)?;
-        let above = folder.inherited.above.clone();
-        Ok(Arc::new(Rules { lines, spec, above }))
+        lines.extend(gitignore::rebase(&own, &joined(&self.prefix, &folder.rel)));
+        let found = FolderRules::new(&lines, &self.letter_case, &self.prefix)?;
+        Ok(Arc::new(Rules { lines, found }))
     }
 
     /// One folder's supported files, and its folders to walk with the ignore rules they inherit.
@@ -390,13 +396,7 @@ impl Walker<'_> {
             }
         }
         let rules = self.rules(folder, has_git, has_gitignore)?;
-        let join = |name: &str| {
-            if folder.rel.is_empty() {
-                name.to_string()
-            } else {
-                format!("{}/{name}", folder.rel)
-            }
-        };
+        let join = |name: &str| joined(&folder.rel, name);
         for (name, path, is_link) in dirs {
             let rel = join(&name);
             if !self.in_scope(&rel) && !self.scope_parents.contains(&rel) {
@@ -406,10 +406,13 @@ impl Walker<'_> {
                 visit.skip("excluded_path");
                 continue;
             }
-            let forced = self.can_force_include(&rel, &rules, &mut visit);
-            match ignore_reason(&rel, &rules, self.options.skip_secret_files) {
+            let reason = ignore_reason(&rel, &rules, self.options.skip_secret_files, true)
+                .or(folder.ignored.then_some(".gitignore"));
+            let forced = self.can_force_include(&rel);
+            match reason {
                 Some(reason) if !forced => {
-                    if reason == "default_excluded_dir" && !rules.matches(&format!("{rel}/")) {
+                    if reason == "default_excluded_dir" && !rules.found.matches(&format!("{rel}/"))
+                    {
                         visit.skipped_folders.push(rel);
                     }
                     visit.skip(reason)
@@ -421,6 +424,7 @@ impl Walker<'_> {
                     path,
                     rel,
                     inherited: rules.clone(),
+                    ignored: reason.is_some(),
                 }),
             }
         }
@@ -438,8 +442,10 @@ impl Walker<'_> {
                 visit.skip("excluded_format");
                 continue;
             }
-            if let Some(reason) = ignore_reason(&rel, &rules, self.options.skip_secret_files) {
-                if !self.can_force_include(&rel, &rules, &mut visit) {
+            let reason = ignore_reason(&rel, &rules, self.options.skip_secret_files, false)
+                .or(folder.ignored.then_some(".gitignore"));
+            if let Some(reason) = reason {
+                if !self.can_force_include(&rel) {
                     visit.skip(reason);
                     continue;
                 }
@@ -625,7 +631,8 @@ pub fn scan_counting_types(
         options,
         forced_parents: all_parents(&forced),
         forced,
-        forced_roots: HashSet::new(),
+        letter_case: Vec::new(),
+        prefix: String::new(),
         scope: options
             .only_paths
             .as_ref()
@@ -645,11 +652,16 @@ pub fn scan_counting_types(
         pending: Vec::new(),
     };
     let root = paths::resolve(root);
-    let mut lines = gitignore::read_exclude_lines(&root);
-    lines.extend(gitignore::read_lines(&root.join(".gitignore")));
-    let spec = Spec::from_lines(&lines)?;
-    let above = Above::of(&root).map(Arc::new);
-    walker.walk(root, Rules { lines, spec, above })?;
+    walker.letter_case = gitignore::letter_case_readings(&root);
+    let mut lines = Vec::new();
+    if let Some((above, prefix)) = gitignore::rules_above(&root, &walker.letter_case) {
+        (lines, walker.prefix) = (above, prefix);
+    }
+    let mut own = gitignore::read_exclude_lines(&root);
+    own.extend(gitignore::read_lines(&root.join(".gitignore")));
+    lines.extend(gitignore::rebase(&own, &walker.prefix));
+    let found = FolderRules::new(&lines, &walker.letter_case, &walker.prefix)?;
+    walker.walk(root, Rules { lines, found })?;
     let results: Vec<Result<SourceFile, &'static str>> = walker
         .pending
         .par_iter()
@@ -677,6 +689,16 @@ pub fn scan_counting_types(
         unsupported: walker.unsupported,
         skipped_folders: walker.skipped_folders,
     })
+}
+
+/// A path of a folder's entry, or of the folder itself when the name is empty.
+fn joined(folder: &str, name: &str) -> String {
+    let slash = if folder.is_empty() || name.is_empty() {
+        ""
+    } else {
+        "/"
+    };
+    format!("{folder}{slash}{name}")
 }
 
 /// Root-relative POSIX text of a path under `root`.
@@ -712,18 +734,50 @@ mod tests {
                 .map(|name| name.trim_start_matches('/'))
                 .collect();
             wanted.sort();
-            let (found, _) = scan(
-                &dir.path().join(root),
-                &ScanOptions::default(),
-                ReadMode::Paths,
-            )
-            .unwrap();
+            if let Some(any_case) = case["ignorecase"].as_bool() {
+                let any_case = any_case.to_string();
+                for words in [
+                    vec!["init", "-q"],
+                    vec!["config", "core.ignorecase", &any_case],
+                ] {
+                    let mut git = std::process::Command::new("git");
+                    git.arg("-C").arg(dir.path()).args(words);
+                    assert!(git.status().unwrap().success());
+                }
+            }
+            let list = |key: &str| {
+                let items = case[key].as_array().into_iter().flatten();
+                items.map(|p| p.as_str().unwrap().to_string()).collect()
+            };
+            let options = ScanOptions {
+                force_ignored_paths: list("force"),
+                prune_paths: list("exclude"),
+                exclude_formats: list("exclude_formats"),
+                ..Default::default()
+            };
+            let (found, _) = scan(&dir.path().join(root), &options, ReadMode::Paths).unwrap();
             let found: Vec<&str> = found
                 .iter()
                 .map(|f| f.rel_path.as_str())
                 .filter(|name| name.ends_with(".txt"))
                 .collect();
             assert_eq!(found, wanted, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn env_files_come_in_when_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".env", ".env.local"] {
+            std::fs::write(dir.path().join(name), "A=1\n").unwrap();
+        }
+        for (skip_secret_files, count) in [(true, 0), (false, 2)] {
+            let options = ScanOptions {
+                skip_secret_files,
+                ..Default::default()
+            };
+            let (files, _) = scan(dir.path(), &options, ReadMode::Paths).unwrap();
+            assert_eq!(files.len(), count);
         }
     }
 

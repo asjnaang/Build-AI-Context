@@ -131,17 +131,28 @@ class GzipExportTest {
     }
 
     @Test
-    fun forcingANormalFolderLeavesItsIgnoredFoldersOut(@TempDir root: Path) {
-        for ((index, pattern) in listOf("app/out/", "app/out/*", "app/out/**").withIndex()) {
+    fun envFilesComeInWhenAskedFor(@TempDir root: Path) {
+        for (name in listOf(".env", ".env.local")) Files.writeString(root.resolve(name), "A=1\n")
+        fun found(secrets: Boolean) = scan(root.toString(), ScanOptions(includeSecretFiles = secrets)).files.map { it.relPath }
+        assertEquals(emptyList<String>(), found(false))
+        assertEquals(listOf(".env", ".env.local"), found(true))
+    }
+
+    @Test
+    fun forcingANormalFolderBringsItsIgnoredFoldersIn(@TempDir root: Path) {
+        for ((index, pattern) in listOf("app/runs/", "app/runs/*", "app/runs/**").withIndex()) {
             val dir = root.resolve("case$index")
-            Files.createDirectories(dir.resolve("app/out"))
+            Files.createDirectories(dir.resolve("app/runs"))
             Files.writeString(dir.resolve(".gitignore"), "$pattern\n")
             Files.writeString(dir.resolve("app/main.py"), "a = 1\n")
-            Files.writeString(dir.resolve("app/out/run.json"), "{}\n")
+            Files.writeString(dir.resolve("app/runs/run.json"), "{}\n")
             fun forced(vararg paths: String) =
                 scan(dir.toString(), ScanOptions(forceIgnoredPaths = paths.toList())).files.map { it.relPath }.sorted()
-            assertEquals(listOf("app/main.py"), forced("app", root.toString()))
-            assertEquals(listOf("app/main.py", "app/out/run.json"), forced("app", "app/out"))
+            assertEquals(listOf("app/main.py"), forced(root.toString()))
+            assertEquals(listOf("app/main.py", "app/runs/run.json"), forced("app"))
+            assertEquals(forced("app"), forced("."))
+            val all = scan(dir.toString()).files
+            assertEquals(all, filterFilesByPaths(all, dir.toString(), listOf(dir.toString())).first)
         }
     }
 

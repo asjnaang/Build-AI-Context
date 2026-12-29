@@ -197,7 +197,7 @@ export, and you can run several exports in one session.
 | `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
 | `--non-interactive` | Run without prompts | `--non-interactive` |
 | `--max-file-lines` | Skip repo source files with ≥ N lines when bundling (default: 3000; `0` = no limit). Bundle output size stays fixed at 8000 lines. | `--max-file-lines 10000` |
-| `--force-ignored` | Include `--paths` entries that are ignored themselves; ignored items inside a normal folder stay out unless listed; secret-like files still require `--include-secret-files` | `--paths .gen_files/reports --force-ignored` |
+| `--force-ignored` | Include everything under `--paths`, also what `.gitignore` leaves out: a listed folder comes in with all supported files in it, earlier exports in `.gen_files` too. Dependency and build folders inside it, such as `node_modules`, come in only when listed themselves. Leave parts out with `--exclude-paths` or `--exclude-formats`; secret-like files still require `--include-secret-files` | `--paths .gen_files/reports --force-ignored` |
 | `--force-include-formats` | Include otherwise unsupported extensions in `tar-gz` transport; accepts `rs`, `.rs`, or `*.rs` | `--force-include-formats .rs .sqlite3` |
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
