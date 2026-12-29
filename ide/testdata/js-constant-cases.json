@@ -1,0 +1,99 @@
+{
+  "about": "TypeScript and JavaScript text and the exported constants the code graph lists for it, in order, as kind, name and line. The CLI, the Rust core and the Kotlin engine give the same answer.",
+  "cases": [
+    {
+      "name": "plain value",
+      "text": "export const LIMIT = 1;\n",
+      "constants": [
+        "const LIMIT @1"
+      ]
+    },
+    {
+      "name": "line number after blank lines",
+      "text": "// a\n\n\nexport const A = 1\n\nexport const B = 2\n",
+      "constants": [
+        "const A @4",
+        "const B @6"
+      ]
+    },
+    {
+      "name": "Windows line ends",
+      "text": "// a\r\n\r\nexport const A = 1\r\n",
+      "constants": [
+        "const A @3"
+      ]
+    },
+    {
+      "name": "type annotation",
+      "text": "export const ROUTES: Record<string, string> = {\n  home: '/',\n}\n",
+      "constants": [
+        "const ROUTES @1"
+      ]
+    },
+    {
+      "name": "value on the next line",
+      "text": "export const LONG\n  = 1\n",
+      "constants": [
+        "const LONG @1"
+      ]
+    },
+    {
+      "name": "declaration file",
+      "text": "export declare const VERSION: string;\n",
+      "constants": [
+        "const VERSION @1"
+      ]
+    },
+    {
+      "name": "indented in a namespace",
+      "text": "namespace N {\n  export const inner = 1;\n}\n",
+      "constants": [
+        "const inner @2"
+      ]
+    },
+    {
+      "name": "names with $, _ and other letters",
+      "text": "export const $a_1 = 1\nexport const café = 2\n",
+      "constants": [
+        "const $a_1 @1",
+        "const café @2"
+      ]
+    },
+    {
+      "name": "arrow functions stay functions",
+      "text": "export const f = () => 1\nexport const g = async (x) => x\n",
+      "constants": []
+    },
+    {
+      "name": "a type may share the name",
+      "text": "export const Mode = { on: 1 } as const\nexport type Mode = keyof typeof Mode\n",
+      "constants": [
+        "const Mode @1"
+      ]
+    },
+    {
+      "name": "repeated name is listed once",
+      "text": "export const A = 1\nexport const A = 2\n",
+      "constants": [
+        "const A @1"
+      ]
+    },
+    {
+      "name": "first name of a list only",
+      "text": "export const A = 1, B = 2\n",
+      "constants": [
+        "const A @1"
+      ]
+    },
+    {
+      "name": "not constants with a name of their own",
+      "text": "export const enum Color { Red }\nexport const { a, b } = c\nexport const [d] = e\nexport { a, b }\nexport default 1\n",
+      "constants": []
+    },
+    {
+      "name": "not exported, or not const",
+      "text": "const local = 1\nexport let counter = 0\nexport var old = 0\n// export const commented = 1\n",
+      "constants": []
+    }
+  ]
+}

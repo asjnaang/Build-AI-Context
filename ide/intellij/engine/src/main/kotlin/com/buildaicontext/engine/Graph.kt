@@ -137,8 +137,22 @@ private fun heuristicJsSymbols(text: String): List<Symbol> {
     )
     add(Regex("^\\s*(?:export\\s+)?interface\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "interface")
     add(Regex("^\\s*(?:export\\s+)?type\\s+([A-Za-z_$][\\w$]*)\\s*=", RegexOption.MULTILINE), "type")
+    // An exported arrow function is already listed as a function.
+    val functions = symbols.filter { it.kind == "fn" }.map { it.name }.toSet()
+    for (m in JS_CONSTANT.findAll(text)) {
+        if (m.groupValues[1] !in functions) symbols.add(Symbol("const", m.groupValues[1], lineAt(text, m.range.first)))
+    }
     return symbols
 }
+
+/** `(?U)` lets a name hold letters outside ASCII, as in the other engines. */
+private val JS_CONSTANT = Regex(
+    "(?mU)^[ \\t]*export[ \\t]+(?:declare[ \\t]+)?const[ \\t]+([A-Za-z_$][\\w$]*)\\s*[:=]",
+)
+
+/** The exported constants of a file as "kind name @line", for the cases shared with the other engines. */
+internal fun jsConstants(text: String): List<String> =
+    dedupeSymbols(heuristicJsSymbols(text)).filter { it.kind == "const" }.map { "${it.kind} ${it.name} @${it.line}" }
 
 private fun heuristicImportLines(text: String, pattern: Regex): List<String> {
     return pattern.findAll(text).map { it.groupValues[1].trimEnd(';') }.toList()

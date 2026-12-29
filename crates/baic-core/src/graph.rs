@@ -353,6 +353,20 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
                 cached!(r"(?m)^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
                 "type",
             );
+            // An exported arrow function is already listed as a function.
+            let functions: HashSet<String> = symbols
+                .iter()
+                .filter(|s| s.kind == "fn")
+                .map(|s| s.name.clone())
+                .collect();
+            let constant = cached!(
+                r"(?m)^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*[:=]"
+            );
+            for m in constant.captures_iter(text) {
+                if !functions.contains(&m[1]) {
+                    symbols.push(sym("const", &m[1], lines.at(m.get(0).unwrap().start())));
+                }
+            }
         }
         ".kt" | ".kts" => {
             imports.extend(import_lines(text, cached!(r"(?m)^import\s+([^\s;]+)")));
@@ -1219,6 +1233,32 @@ mod kotlin_outline {
                 file["symbols"],
                 "{}",
                 file["name"]
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod js_constants {
+    #[test]
+    fn shared_cases() {
+        let spec: serde_json::Value =
+            serde_json::from_str(include_str!("../../../ide/testdata/js-constant-cases.json"))
+                .unwrap();
+        for case in spec["cases"].as_array().unwrap() {
+            let facts =
+                super::extract_heuristic("a.ts".into(), ".ts", case["text"].as_str().unwrap());
+            let found: Vec<String> = facts
+                .symbols
+                .iter()
+                .filter(|s| s.kind == "const")
+                .map(|s| format!("{} {} @{}", s.kind, s.name, s.line.unwrap()))
+                .collect();
+            assert_eq!(
+                serde_json::json!(found),
+                case["constants"],
+                "{}",
+                case["name"]
             );
         }
     }

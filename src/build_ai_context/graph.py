@@ -213,6 +213,8 @@ def _extract_treesitter(path: str, suffix: str, text: str) -> FileFacts | None:
     _walk_treesitter(tree.root_node, src, symbols, imports, parent_class=None)
     if suffix in {".kt", ".kts"}:
         _merge_kotlin_object_interface(text, symbols)
+    elif suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}:
+        _add_js_constants(text, symbols)
     return FileFacts(
         path=path,
         symbols=_dedupe_symbols(symbols),
@@ -510,7 +512,20 @@ def _heuristic_js_symbols(text: str) -> list[Symbol]:
         r"^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=", text, re.MULTILINE
     ):
         symbols.append(Symbol("type", match.group(1), _line_at(text, match.start())))
+    _add_js_constants(text, symbols)
     return symbols
+
+
+def _add_js_constants(text: str, symbols: list[Symbol]) -> None:
+    """Add each ``export const`` that is not already listed as a function."""
+    functions = {s.name for s in symbols if s.kind == "fn"}
+    for match in re.finditer(
+        r"^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*[:=]",
+        text,
+        re.MULTILINE,
+    ):
+        if match.group(1) not in functions:
+            symbols.append(Symbol("const", match.group(1), _line_at(text, match.start())))
 
 
 def _heuristic_import_lines(text: str, pattern: str) -> list[str]:
