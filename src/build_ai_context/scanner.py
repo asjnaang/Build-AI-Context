@@ -498,6 +498,10 @@ def scan_supported_files(
             if path.is_symlink():
                 skipped_reasons["symbolic_link"] += 1
                 continue
+            # Opening a named pipe waits for a writer, so only regular files are read.
+            if not path.is_file() and path.exists():
+                skipped_reasons["special_file"] += 1
+                continue
             if not category:
                 category = "config_docs"
             encoding = policy_for_path(path).scanner_encoding
