@@ -48,6 +48,9 @@ On this repository's working copy it packs 176 of 12,284 files: 1.2 MB instead o
 | VS Code | [Build AI Context (baic)](https://marketplace.visualstudio.com/items?itemName=asjnaang.baic) on the Visual Studio Marketplace | Open **Build AI Context** in the Activity Bar, tick files, click **Export** |
 | IntelliJ IDEA, Android Studio, PyCharm, WebStorm and other JetBrains IDEs | [Build AI Context (baic)](https://plugins.jetbrains.com/plugin/36665-build-ai-context) on JetBrains Marketplace | Open the **Build AI Context** tool window, tick files, click **Export** |
 
+`pip` needs no admin rights and no compiler. On common macOS, Linux and Windows systems it installs the fast Rust
+engine with the Python one, and `baic` uses Python by itself where the Rust program is missing or not allowed to run.
+
 No Python 3.13 yet? [uv](https://docs.astral.sh/uv/getting-started/installation/) fetches it with the command above. On an older
 Python, `pip` installs the last version that supported it. The IDE plugins do not need Python. Each export lands in `.gen_files/` in your project: one payload text
 file, one `*_manifest_*.json` and one `baic_prompt.md`. Attach the payload and manifest to your AI chat, then paste
@@ -141,7 +144,7 @@ and [`ide/intellij/plugin/README.md`](ide/intellij/plugin/README.md).
 
 `baic mcp` lets a coding agent ask for "the context for this folder, under this many tokens" and get one compact answer
 instead of reading the project file by file: the most relevant files in full, outlines with line numbers for the rest.
-It only reads, and only the folders you name. It is part of the Rust `baic`, which is not on PyPI yet, so for now you build
+It only reads, and only the folders you name. It is part of the Rust `baic`. Until a release with the Rust engine is on PyPI, you build
 it with one command. Set-up, tools and limits: [docs/MCP.md](docs/MCP.md).
 
 ## Everything it can do
@@ -199,6 +202,7 @@ export, and you can run several exports in one session.
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
 | `--no-split` | Write each output as one file, whatever its size. By default no payload, text bundle, file tree or code graph is over 19.9 MB | `--no-split` |
+| `BAIC_ENGINE` | Environment variable: `python` always uses the Python engine, `rust` never falls back to it | `BAIC_ENGINE=python baic .` |
 | `--no-ids` | Leave the UI identifiers out of the code graph | `--graph --no-ids` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
@@ -376,7 +380,9 @@ baic --graph --format json .
 baic --tree --graph .
 ```
 
-Python is parsed with the stdlib `ast` module. TypeScript/JavaScript, Kotlin, Swift, Java, and Dart use tree-sitter when `build-ai-context[graph]` is installed (`pip install 'build-ai-context[graph]'`, Python 3.10+). Without that extra, those languages still get a heuristic catalog + imports so `--graph` never requires a native wheel.
+With the Rust engine, Python is parsed with tree-sitter and the other languages with patterns; `build-ai-context[graph]` changes nothing there.
+
+With the Python engine, Python is parsed with the stdlib `ast` module. TypeScript/JavaScript, Kotlin, Swift, Java, and Dart use tree-sitter when `build-ai-context[graph]` is installed (`pip install 'build-ai-context[graph]'`, Python 3.10+). Without that extra, those languages still get a heuristic catalog + imports so `--graph` never requires a native wheel.
 
 Example:
 
