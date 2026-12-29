@@ -221,12 +221,21 @@ pub fn read_archive(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             }
             b'0' | 0 => {
                 let name = pax_path.take().unwrap_or_else(|| {
-                    let raw: Vec<u8> = header[..100]
-                        .iter()
-                        .take_while(|&&b| b != 0)
-                        .copied()
-                        .collect();
-                    String::from_utf8_lossy(&raw).into_owned()
+                    let field = |bytes: &[u8]| {
+                        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                        String::from_utf8_lossy(&bytes[..end]).into_owned()
+                    };
+                    let name = field(&header[..100]);
+                    // GNU archives write "ustar " and keep other data where the prefix would be.
+                    let prefix = match &header[257..263] {
+                        b"ustar\0" => field(&header[345..500]),
+                        _ => String::new(),
+                    };
+                    if prefix.is_empty() {
+                        name
+                    } else {
+                        format!("{prefix}/{name}")
+                    }
                 });
                 members.push((name, data.to_vec()));
             }
@@ -242,6 +251,22 @@ pub fn read_archive(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The JetBrains plugin splits a path over 100 bytes into the header's name and prefix.
+    #[test]
+    fn a_path_split_into_name_and_prefix_is_joined() {
+        let mut header = header_block(b"File.kt", 0o644, 2, b'0');
+        let folder = "folder/".repeat(20);
+        let prefix = folder.trim_end_matches('/').as_bytes();
+        header[345..345 + prefix.len()].copy_from_slice(prefix);
+        header[148..156].fill(b' ');
+        let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        header.extend_from_slice(b"x\n");
+        pad(&mut header);
+        let read = read_archive(&gzip(&header, 1)).unwrap();
+        assert_eq!(read, [(format!("{folder}File.kt"), b"x\n".to_vec())]);
+    }
 
     #[test]
     fn archives_round_trip() {
