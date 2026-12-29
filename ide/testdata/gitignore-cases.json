@@ -211,6 +211,34 @@
         "app/a.txt": ""
       },
       "ignored": []
+    },
+    {
+      "name": "general rules above the scanned folder do not count as hiding it",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "_*\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/_x.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt",
+        "app/_x.txt"
+      ]
+    },
+    {
+      "name": "a list of what to keep above the scanned folder",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "*\n!*/\n!*.txt\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt"
+      ]
     }
   ]
 }

@@ -11,7 +11,7 @@ fn section(files: &[(&str, &str)], with_ids: bool, json: bool) -> String {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, body).unwrap();
     }
-    let (files, _) = scan(&root, &ScanOptions::default(), ReadMode::Graph).unwrap();
+    let (files, _) = scan(&root, &ScanOptions::default(), ReadMode::GraphWithIds).unwrap();
     graph::generate_parts(&files, &root, json, with_ids, usize::MAX).concat()
 }
 
@@ -300,5 +300,118 @@ fn minified_code_is_passed_over() {
     assert_eq!(
         ids(&[("dist.js", &format!("{line}\n")), ("last.js", &line)]),
         ""
+    );
+}
+
+#[test]
+fn a_property_is_not_a_constant_of_another_file() {
+    let found = ids(&[
+        ("app/User.tsx", "export function User({ user, tag }) {\n  return <a data-testid={user.id} data-cy={tag}>x</a>\n}\n"),
+        ("other/fixture.ts", "const user = { id: \"u-123\" }\nexport const tag = \"t-1\"\n"),
+        ("app/Box.kt", "const val tag = \"top\"\nfun Card(tag: String) {\n    Box(Modifier.testTag(tag))\n}\n"),
+    ]);
+    assert_eq!(
+        found,
+        "(set at run time):\n  declared: android app/Box.kt @3 in Card > Box = tag,\n  declared: web app/User.tsx @2 in User > a = user.id,\n  declared: web app/User.tsx @2 in User > a = tag,"
+    );
+}
+
+#[test]
+fn constants_of_the_same_package_and_module_need_no_import() {
+    let found = ids(&[
+        ("a/Tags.kt", "package a\nconst val TITLE = \"title\"\nobject Tags {\n    const val GO = \"go\"\n}\n"),
+        ("a/Use.kt", "package a\nfun A() {\n    Text(Modifier.testTag(TITLE))\n    Text(Modifier.testTag(Tags.GO))\n}\n"),
+        ("b/Use.kt", "package b\nimport a.*\nfun B() {\n    Text(Modifier.testTag(TITLE))\n}\n"),
+        ("c/Use.kt", "package c\nfun C() {\n    Text(Modifier.testTag(TITLE))\n}\n"),
+        ("s/Ids.swift", "let saveId = \"save\"\n"),
+        ("s/View.swift", "class V {\n    func make() {\n        button.accessibilityIdentifier = saveId\n    }\n}\n"),
+    ]);
+    assert_eq!(
+        found,
+        "\
+go:
+  declared: android a/Use.kt @4 in A > Text = Tags.GO,
+save:
+  declared: ios s/View.swift @3 in V.make > button = saveId,
+title:
+  declared: android a/Use.kt @3 in A > Text = TITLE,
+  declared: android b/Use.kt @4 in B > Text = TITLE,
+(set at run time):
+  declared: android c/Use.kt @3 in C > Text = TITLE,"
+    );
+}
+
+#[test]
+fn a_greater_than_sign_or_a_link_in_a_tag_hides_nothing() {
+    let found = ids(&[
+        ("a.vue", "<template>\n  <div v-if=\"n > 0\" data-testid=\"list\"></div>\n</template>\n"),
+        ("b.tsx", "export function B() {\n  return <p title=\"a > b\" data-testid=\"p\">See http://x.y <b data-testid=\"q\" /></p>\n}\n"),
+        ("res/layout/c.xml", "<TextView android:visibility=\"@{n > 0 ? 1 : 2}\" android:id=\"@+id/amount\" />\n"),
+    ]);
+    assert_eq!(
+        found,
+        "\
+amount:
+  declared: android res/layout/c.xml @1 in TextView,
+list:
+  declared: web a.vue @2 in div,
+p:
+  declared: web b.tsx @2 in B > p,
+q:
+  declared: web b.tsx @2 in B > b,"
+    );
+}
+
+#[test]
+fn view_binding_inside_a_scope_function() {
+    let found = ids(&[
+        ("res/layout/home.xml", "<Button android:id=\"@+id/pay_now\" />\n<Button android:id=\"@+id/cancel\" />\n"),
+        ("Home.kt", "import x.databinding.HomeBinding\nclass Home {\n    fun a() {\n        binding.apply {\n            payNow.setOnClickListener { }\n        }\n        payNow.x()\n    }\n    fun b() {\n        with(binding) { cancel.hide() }\n    }\n}\n"),
+    ]);
+    assert_eq!(
+        found,
+        "\
+cancel:
+  declared: android res/layout/home.xml @2 in Button,
+  used: android Home.kt @10 in Home.b,
+pay_now:
+  declared: android res/layout/home.xml @1 in Button,
+  used: android Home.kt @5 in Home.a,"
+    );
+}
+
+#[test]
+fn older_ios_forms_and_objective_c() {
+    let found = ids(&[
+        ("A.swift", "struct A {\n    var body: some View {\n        Text(\"x\").accessibility(identifier: \"old.style\")\n    }\n}\n"),
+        ("B.m", "@implementation B\n- (void)load {\n  self.save.accessibilityIdentifier = @\"objc.save\";\n  [title setAccessibilityIdentifier:@\"objc.title\"];\n}\n@end\n"),
+    ]);
+    assert_eq!(
+        found,
+        "\
+objc.save:
+  declared: ios B.m @3 in save,
+objc.title:
+  declared: ios B.m @4 in title,
+old.style:
+  declared: ios A.swift @3 in A,"
+    );
+}
+
+#[test]
+fn react_native_tests_and_wrapped_finders() {
+    let found = ids(&[
+        ("a.test.tsx", "import { render } from '@testing-library/react-native'\nscreen.getByTestId('home')\n"),
+        ("Home.tsx", "import { Card } from './Card'\nexport const Home = () => (\n  <Card testID=\"home\" />\n)\n"),
+        ("t.dart", "void main() {\n  tester.tap(find.byKey(\n    const Key('save'),\n  ));\n}\n"),
+    ]);
+    assert_eq!(
+        found,
+        "\
+home:
+  declared: react-native Home.tsx @3 in Home > Card,
+  used: react-native a.test.tsx @2,
+save:
+  used: flutter t.dart @3 in main,"
     );
 }

@@ -5,7 +5,7 @@
 //! up in a second pass that runs only when a file names one. Nothing is guessed: an identifier that cannot be
 //! read from the source is listed with its expression.
 
-use crate::graph::{self, FileFacts, Symbol};
+use crate::graph::{self, Symbol};
 use crate::scan::SourceFile;
 use rayon::prelude::*;
 use regex::Regex;
@@ -67,6 +67,7 @@ enum Lang {
     Kotlin,
     Java,
     Swift,
+    ObjC,
     Dart,
     Js,
     /// HTML, Vue and Svelte.
@@ -81,6 +82,7 @@ fn lang_of(rel_path: &str) -> Option<Lang> {
         ".kt" | ".kts" => Lang::Kotlin,
         ".java" => Lang::Java,
         ".swift" => Lang::Swift,
+        ".m" | ".mm" => Lang::ObjC,
         ".dart" => Lang::Dart,
         ".ts" | ".tsx" | ".js" | ".jsx" | ".mjs" | ".cjs" => Lang::Js,
         ".html" | ".vue" | ".svelte" => Lang::Markup,
@@ -89,9 +91,9 @@ fn lang_of(rel_path: &str) -> Option<Lang> {
     })
 }
 
-/// Files the graph reads only for their identifiers.
-pub fn is_markup(rel_path: &str) -> bool {
-    matches!(lang_of(rel_path), Some(Lang::Markup | Lang::Xml))
+/// Whether a file can hold identifiers: some are read for nothing else.
+pub fn can_hold(rel_path: &str) -> bool {
+    lang_of(rel_path).is_some()
 }
 
 /// What the source gives as an identifier.
@@ -114,38 +116,36 @@ struct Found {
 }
 
 #[derive(Default)]
-struct FileIds {
+pub(crate) struct FileIds {
     found: Vec<Found>,
+    /// Names that are parameters here, so no constant explains them.
+    parameters: HashSet<String>,
+    /// The package, and the names and packages the file imports.
+    package: String,
+    imports: HashSet<String>,
+    lang: Option<Lang>,
     /// View binding: classes such as `LoginBinding` the file imports, and the properties it reads.
     bindings: Vec<String>,
     reads: Vec<(String, Place)>,
 }
 
-/// Find the identifiers of `files`. `facts` are the graph's symbols of the same files.
-pub fn collect(files: &[SourceFile], facts: &[FileFacts]) -> UiIds {
-    let symbols: HashMap<&str, &[Symbol]> = facts
-        .iter()
-        .map(|f| (f.path.as_str(), f.symbols.as_slice()))
-        .collect();
-    let read: Vec<(&SourceFile, FileIds)> = files
-        .par_iter()
-        .filter_map(|file| {
-            let lang = lang_of(&file.rel_path)?;
-            let symbols = symbols.get(file.rel_path.as_str()).copied().unwrap_or(&[]);
-            let ids = read_file(&file.rel_path, lang, &graph::source_text(file), symbols)?;
-            Some((file, ids))
-        })
-        .collect();
-    let constants = Constants::of(files, &read);
+/// The identifiers of one file, before constants of other files are known. `symbols` are the graph's.
+pub(crate) fn of_file(file: &SourceFile, text: &str, symbols: &[Symbol]) -> Option<FileIds> {
+    read_file(&file.rel_path, lang_of(&file.rel_path)?, text, symbols)
+}
+
+/// Join what the files declare and use.
+pub(crate) fn collect(files: &[SourceFile], read: &[(&SourceFile, FileIds)]) -> UiIds {
+    let constants = Constants::of(files, read);
 
     let mut result = UiIds::default();
     let mut later = Vec::new();
-    for (file, ids) in &read {
+    for (file, ids) in read {
         for found in &ids.found {
             let mut place = found.place.clone();
             let id = match &found.value {
                 Value::Text(text) => Some(text.clone()),
-                Value::Name(name) => constants.resolve(name, file, found.offset),
+                Value::Name(name) => constants.resolve(name, &file.rel_path, found.offset),
                 Value::Unknown => None,
             };
             match id.map(|text| normalize(&text)) {
@@ -165,7 +165,7 @@ pub fn collect(files: &[SourceFile], facts: &[FileFacts]) -> UiIds {
         }
     }
     let bound = binding_properties(&result);
-    for (_, ids) in &read {
+    for (_, ids) in read {
         for (property, place) in &ids.reads {
             for class in &ids.bindings {
                 if let Some(id) = bound.get(&(class.clone(), property.clone())) {
@@ -311,7 +311,7 @@ fn patterns(lang: Lang) -> Vec<Pattern> {
             pattern(
                 Declared,
                 cached!(
-                    r"\.accessibilityIdentifier\s*\(\s*|\baccessibilityIdentifier\??\s*[=:]\s*"
+                    r"\.accessibilityIdentifier\s*\(\s*|\.accessibility\s*\(\s*identifier\s*:\s*|\baccessibilityIdentifier\??\s*[=:]\s*"
                 ),
             ),
             Pattern {
@@ -324,6 +324,10 @@ fn patterns(lang: Lang) -> Vec<Pattern> {
                 )
             },
         ],
+        Lang::ObjC => vec![pattern(
+            Declared,
+            cached!(r"\baccessibilityIdentifier\s*=\s*@?|\bsetAccessibilityIdentifier\s*:\s*@?"),
+        )],
         Lang::Dart => vec![
             Pattern {
                 report_unknown: false,
@@ -370,6 +374,7 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
             cached!(r"testTag|WithTag|TestTag|\bR\.id\.|\bBy\.res\b|databinding\.")
         }
         Lang::Swift => cached!(r"accessibilityIdentifier|XCUI|identifier:"),
+        Lang::ObjC => cached!(r"ccessibilityIdentifier"),
         Lang::Dart => cached!(r"Key(?:<[^<>()]*>)?\s*\(|dentifier"),
         Lang::Js | Lang::Markup => {
             cached!(r"data-(?:test|cy|qa)|testID|TestId|\bid\s*=|nativeID|ElementById|by\.id")
@@ -388,9 +393,9 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
     }
     let platform = match lang {
         Lang::Kotlin | Lang::Java => "android",
-        Lang::Swift => "ios",
+        Lang::Swift | Lang::ObjC => "ios",
         Lang::Dart => "flutter",
-        _ if cached!(r#"['"]react-native['"/]"#).is_match(text) => "react-native",
+        _ if cached!(r#"['"][\w@/.-]*react-native[\w@/.-]*['"]"#).is_match(text) => "react-native",
         _ => "web",
     };
     let place = |role: Role, at: usize| Place {
@@ -414,7 +419,7 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
             }
             let mut place = place(pattern.role, start + usize::from(pattern.attribute));
             let value = if pattern.attribute {
-                let Some(tag) = open_tag(&source.code, start) else {
+                let Some(tag) = open_tag(&source, start) else {
                     continue;
                 };
                 // The parts of a drawing refer to each other by id; none is an element a user meets.
@@ -422,6 +427,9 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
                     continue;
                 }
                 place.element = Some(tag.to_string());
+                if m.as_str().contains("testID") {
+                    place.platform = "react-native";
+                }
                 let bound = m.as_str().trim_start().starts_with([':', '[', 'v']);
                 attribute_value(&source.code, end, bound)
             } else {
@@ -429,8 +437,11 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
                     continue;
                 }
                 if lang == Lang::Dart
-                    && cached!(r"\bbyKey\s*\(\s*(?:const\s+)?$")
-                        .is_match(&source.code[line_start(&source.code, start)..start])
+                    && cached!(r"\bbyKey\s*\(\s*(?:const\s+)?$").is_match(before(
+                        &source.code,
+                        start,
+                        80,
+                    ))
                 {
                     place.role = Role::Used;
                 }
@@ -479,6 +490,23 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
                 let at = m.get(0).unwrap().start();
                 ids.reads.push((m[1].to_string(), place(Role::Used, at)));
             }
+            // `binding.apply { loginBtn.show() }`: every name inside may be one; only the layout's own are kept.
+            let scopes = cached!(
+                r"\b\w*[bB]inding(?:\?|!!)?\.(?:apply|run)\s*\{|\bwith\s*\(\s*\w*[bB]inding\s*\)\s*\{"
+            );
+            let inside: Vec<(usize, usize)> = scopes
+                .find_iter(&source.code)
+                .map(|m| (m.end(), source.block_end(m.end())))
+                .collect();
+            for (from, to) in inside {
+                for m in cached!(r"(?:^|[^\w.])([a-z]\w*)").captures_iter(&source.code[from..to]) {
+                    let name = m.get(1).unwrap();
+                    if !source.in_string(from + name.start()) {
+                        let read = place(Role::Used, from + name.start());
+                        ids.reads.push((name.as_str().to_string(), read));
+                    }
+                }
+            }
         }
     }
     if lang == Lang::Js {
@@ -494,6 +522,7 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
             });
         }
     }
+    ids.read_names(&source.code, lang);
     let mut asked: Vec<(usize, &mut Place)> = ids
         .found
         .iter_mut()
@@ -501,6 +530,7 @@ fn read_file(path: &str, lang: Lang, text: &str, symbols: &[Symbol]) -> Option<F
         .collect();
     asked.sort_by_key(|(at, _)| *at);
     source.fill_owners(symbols, &lines, lang, asked);
+    ids.reads.sort_by_key(|(_, p)| p.line);
     let reads = ids.reads.iter_mut().map(|(_, p)| {
         let at = lines.start(p.line);
         (at, p)
@@ -537,8 +567,9 @@ fn is_drawing(tag: &str) -> bool {
 }
 
 /// The tag whose attributes `at` lies among.
-fn open_tag(code: &str, at: usize) -> Option<&str> {
-    let bytes = code.as_bytes();
+fn open_tag(source: &Source, at: usize) -> Option<&str> {
+    // Without the insides of strings: a `>` in `v-if="n > 0"` ends no tag.
+    let (code, bytes) = (&source.code, &source.bare);
     let from = at.saturating_sub(4000);
     let mut depth = 0i32;
     for i in (from..at).rev() {
@@ -758,7 +789,7 @@ fn read_xml(path: &str, code: &str, lines: &graph::Lines, found: &mut Vec<Found>
                 .to_string()
         })
         .filter(|name| !name.is_empty());
-    for m in cached!(r#"<([A-Za-z][\w.]*)(\s[^<>]*)>"#).captures_iter(code) {
+    for m in cached!(r#"<([A-Za-z][\w.]*)(\s(?:"[^"]*"|'[^']*'|[^<>"'])*)>"#).captures_iter(code) {
         let attributes = m.get(2).unwrap();
         let tag = &m[1];
         if let Some(id) =
@@ -820,7 +851,11 @@ impl Source {
                 blank(&mut code[m.range()]);
             }
             let code = String::from_utf8(code).expect("whole characters are blanked");
-            let bare = code.clone().into_bytes();
+            let mut bare = code.clone().into_bytes();
+            for m in cached!(r#"=\s*(?:"[^"]*"|'[^']*')"#).find_iter(&code) {
+                let inside = m.start() + m.as_str().find(['"', '\'']).unwrap_or(0) + 1;
+                blank(&mut bare[inside..m.end() - 1]);
+            }
             return Source { code, bare };
         }
         let mut bare = code.clone();
@@ -834,7 +869,7 @@ impl Source {
                     .position(|w| w == end)
                     .map(|p| from + p + end.len())
             };
-            if rest.starts_with(b"//") {
+            if rest.starts_with(b"//") && !(lang == Lang::Js && i > 0 && bytes[i - 1] == b':') {
                 let len = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
                 blank(&mut code[i..i + len]);
                 blank(&mut bare[i..i + len]);
@@ -922,7 +957,7 @@ impl Source {
                 });
                 if place.element.is_none() && matches!(lang, Lang::Kotlin | Lang::Dart) {
                     place.element = parens.last().and_then(|&at| self.callee(at));
-                } else if lang == Lang::Swift && place.role == Role::Declared {
+                } else if matches!(lang, Lang::Swift | Lang::ObjC) && place.role == Role::Declared {
                     place.element = self.receiver(i);
                 }
             }
@@ -957,10 +992,24 @@ impl Source {
 
     /// The view whose property is set: `loginButton` in `loginButton.accessibilityIdentifier =`.
     fn receiver(&self, at: usize) -> Option<String> {
-        cached!(r"(\w+)[?!]?\.?$")
+        cached!(r"(\w+)[?!]?(?:\.|\s+)?$")
             .captures(&self.code[line_start(&self.code, at)..at])
             .map(|m| m[1].to_string())
             .filter(|name| name != "self")
+    }
+
+    /// Where the block that is open at `at` closes.
+    fn block_end(&self, at: usize) -> usize {
+        let mut depth = 0;
+        for (i, b) in self.bare[at..].iter().enumerate() {
+            match b {
+                b'{' => depth += 1,
+                b'}' if depth == 0 => return at + i,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+        }
+        self.bare.len()
     }
 
     fn blocks(&self) -> Vec<Block> {
@@ -968,11 +1017,7 @@ impl Source {
         let mut open = Vec::new();
         for (i, &b) in self.bare.iter().enumerate() {
             if b == b'{' {
-                let mut from = i.saturating_sub(200);
-                while !self.code.is_char_boundary(from) {
-                    from += 1;
-                }
-                let head = &self.code[from..i];
+                let head = before(&self.code, i, 200);
                 let head = &head[head.rfind([';', '{', '}']).map_or(0, |p| p + 1)..];
                 let label = cached!(
                     r"(?:\b(?:object|class|enum|struct|interface|extension|protocol|const|let|var|val)\s+(\w+)[^\n]*|\b(\w+)\s*:\s*)$"
@@ -994,6 +1039,15 @@ impl Source {
         }
         blocks
     }
+}
+
+/// At most `len` bytes before a position.
+fn before(code: &str, at: usize, len: usize) -> &str {
+    let mut from = at.saturating_sub(len);
+    while !code.is_char_boundary(from) {
+        from += 1;
+    }
+    &code[from..at]
 }
 
 fn line_start(code: &str, at: usize) -> usize {
@@ -1019,35 +1073,121 @@ fn string_len(bytes: &[u8]) -> Option<usize> {
 // ---------------------------------------------------------------------------------------------------
 // Constants
 
-struct Constant {
-    path: String,
-    value: String,
-    label: Option<String>,
-    /// Where the constant is visible by its bare name.
-    scope: (usize, usize),
+/// Languages that can name each other's constants.
+fn family(lang: Lang) -> u8 {
+    match lang {
+        Lang::Kotlin | Lang::Java => 0,
+        Lang::Swift | Lang::ObjC => 1,
+        Lang::Dart => 2,
+        Lang::Js | Lang::Markup | Lang::Xml => 3,
+    }
 }
 
-/// String constants by name, for the names the identifiers use.
-#[derive(Default)]
-struct Constants {
-    by_name: HashMap<String, Vec<Constant>>,
-    /// Names each file imports, among those asked for.
-    imported: HashSet<(String, String)>,
+fn package_of(code: &str) -> String {
+    cached!(r"(?m)^\s*package\s+([\w.]+)")
+        .captures(code)
+        .map_or(String::new(), |m| m[1].to_string())
 }
 
-impl Constants {
-    fn of(files: &[SourceFile], read: &[(&SourceFile, FileIds)]) -> Constants {
-        let last = |name: &str| name.rsplit('.').next().unwrap_or(name).to_string();
-        let names: HashSet<String> = read
+impl FileIds {
+    /// What decides whether a constant's name means that constant in this file.
+    fn read_names(&mut self, code: &str, lang: Lang) {
+        self.lang = Some(lang);
+        let names: HashSet<&str> = self
+            .found
             .iter()
-            .flat_map(|(_, ids)| &ids.found)
             .filter_map(|f| match &f.value {
-                Value::Name(name) => Some(last(name)),
+                Value::Name(name) => Some(name.split('.').next().unwrap_or(name)),
                 _ => None,
             })
             .collect();
         if names.is_empty() {
-            return Constants::default();
+            return;
+        }
+        self.package = package_of(code);
+        let statements = cached!(r"(?s)\bimport\b[^;\n{]*(?:\{[^}]*\})?[^;\n]*");
+        for statement in statements.find_iter(code) {
+            for m in cached!(r"[\w$]+(?:\.[\w$]+)*(?:\.\*)?").find_iter(statement.as_str()) {
+                let path = m.as_str();
+                self.imports
+                    .insert(path.rsplit('.').next().unwrap_or(path).to_string());
+                self.imports.insert(path.to_string());
+            }
+        }
+        // `tag: String`, `String tag,`, `(tag) =>`, `tag =>` and `function Row({ tag })`.
+        let typed = cached!(r"(?:\b(\w+)\s+)?\b([A-Za-z_$][\w$]*)\??\s*:\s*[A-Za-z(\[{]");
+        for m in typed.captures_iter(code) {
+            let keyword = m.get(1).map_or("", |k| k.as_str());
+            if !matches!(keyword, "val" | "var" | "let" | "const") && names.contains(&m[2]) {
+                self.parameters.insert(m[2].to_string());
+            }
+        }
+        let lists = cached!(
+            r"\bfunction\b[^(){}]*\(([^()]*)\)|\(([^()]*)\)\s*=>|\b([\w$]+)\s*=>|\(([^()]*\b(?:String|Key)\??\s+\w+[^()]*)\)\s*(?:async\s*)?\{"
+        );
+        for m in lists.captures_iter(code) {
+            for list in m.iter().skip(1).flatten() {
+                for word in cached!(r"[\w$]+").find_iter(list.as_str()) {
+                    if names.contains(word.as_str()) {
+                        self.parameters.insert(word.as_str().to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Constant {
+    value: String,
+    label: Option<String>,
+    family: u8,
+    package: String,
+    path: String,
+    /// Where the constant is visible by its bare name, or `None` for the whole file.
+    scope: Option<(usize, usize)>,
+}
+
+/// String constants by name, for the names the identifiers use.
+struct Constants<'a> {
+    by_name: HashMap<String, Vec<Constant>>,
+    /// The same by owner, `None` for constants outside any type: a common name can have thousands.
+    by_owner: HashMap<(Option<String>, String), Vec<usize>>,
+    by_file: HashMap<(String, String), Vec<usize>>,
+    users: HashMap<&'a str, &'a FileIds>,
+}
+
+impl<'a> Constants<'a> {
+    fn of(files: &[SourceFile], read: &'a [(&SourceFile, FileIds)]) -> Constants<'a> {
+        let mut result = Constants {
+            by_name: HashMap::new(),
+            by_owner: HashMap::new(),
+            by_file: HashMap::new(),
+            users: read
+                .iter()
+                .map(|(file, ids)| (file.rel_path.as_str(), ids))
+                .collect(),
+        };
+        // `item.id` can only mean a constant of its own file, which saves reading every other one for `id`.
+        let mut everywhere: HashSet<&str> = HashSet::new();
+        let mut nearby: HashSet<(&str, &str)> = HashSet::new();
+        for (file, ids) in read {
+            for found in &ids.found {
+                let Value::Name(name) = &found.value else {
+                    continue;
+                };
+                let first = name.split('.').next().unwrap_or(name);
+                let last = name.rsplit('.').next().unwrap_or(name);
+                if ids.parameters.contains(first) {
+                    continue;
+                }
+                nearby.insert((&file.rel_path, last));
+                if ids.can_reach(name) {
+                    everywhere.insert(last);
+                }
+            }
+        }
+        if nearby.is_empty() {
+            return result;
         }
         let definition =
             cached!(r#"\b([A-Za-z_$][\w$]*)\s*(?::\s*[\w.<>?]+\s*)?(?:=|:)\s*(?:["'`])"#);
@@ -1055,115 +1195,161 @@ impl Constants {
             .par_iter()
             .filter_map(|file| {
                 let lang = lang_of(&file.rel_path)?;
-                if matches!(lang, Lang::Xml | Lang::Markup) {
+                if matches!(lang, Lang::Xml | Lang::Markup | Lang::ObjC) {
                     return None;
                 }
                 let text = graph::source_text(file);
-                let wanted = |m: &regex::Captures| names.contains(&m[1]);
+                let wanted = |m: &regex::Captures| {
+                    let name = m.get(1).unwrap().as_str();
+                    everywhere.contains(name) || nearby.contains(&(file.rel_path.as_str(), name))
+                };
                 if !definition.captures_iter(&text).any(|m| wanted(&m)) {
                     return None;
                 }
-                let source = Source::of(&text, lang);
-                let blocks = source.blocks();
-                let mut constants = Vec::new();
-                for m in definition.captures_iter(&source.code).filter(wanted) {
-                    let (whole, name) = (m.get(0).unwrap(), m.get(1).unwrap());
-                    if source.in_string(name.start()) {
-                        continue;
-                    }
-                    // `name: "x"` is a constant in an object literal, and an argument anywhere else.
-                    let head =
-                        source.code[line_start(&source.code, name.start())..name.start()].trim();
-                    let declared =
-                        cached!(r"\b(?:val|let|const|static|final|case|String)\b").is_match(head);
-                    let member = lang == Lang::Js && head.is_empty();
-                    if !declared && !member {
-                        continue;
-                    }
-                    let Some((value, _)) = literal(&source.code[whole.end() - 1..]) else {
-                        continue;
-                    };
-                    let around: Vec<&Block> = blocks
-                        .iter()
-                        .filter(|b| b.start < name.start() && name.start() < b.end)
-                        .collect();
-                    let label = around.iter().rev().find_map(|b| b.label.clone());
-                    // What a companion object holds is visible in the class around it.
-                    let scope = around
-                        .iter()
-                        .rev()
-                        .find(|b| b.label.is_some() || !is_companion(&source.code, b.start))
-                        .map_or((0, source.code.len()), |b| (b.start, b.end));
-                    constants.push((
-                        name.as_str().to_string(),
-                        Constant {
-                            path: file.rel_path.clone(),
-                            value,
-                            label,
-                            scope,
-                        },
-                    ));
-                }
-                Some(constants)
+                Some(constants_in(file, lang, &text, definition, wanted))
             })
             .collect();
-        let mut result = Constants::default();
         for (name, constant) in found.into_iter().flatten() {
-            result.by_name.entry(name).or_default().push(constant);
-        }
-        for (file, ids) in read {
-            let mut text = None;
-            for f in &ids.found {
-                let Value::Name(name) = &f.value else {
-                    continue;
-                };
-                if name.contains('.') || !result.by_name.contains_key(name) {
-                    continue;
-                }
-                let text = text.get_or_insert_with(|| graph::source_text(file));
-                let imports = cached!(r"(?s)\bimport\b[^;\n{]*(?:\{[^}]*\})?[^;\n]*");
-                let whole =
-                    Regex::new(&format!(r"(?:^|[^\w$]){}(?:$|[^\w$])", regex::escape(name)));
-                if whole.is_ok_and(|w| imports.find_iter(text).any(|m| w.is_match(m.as_str()))) {
-                    result
-                        .imported
-                        .insert((file.rel_path.clone(), name.clone()));
-                }
+            let all = result.by_name.entry(name.clone()).or_default();
+            let top = constant.scope.is_none();
+            if constant.label.is_some() || top {
+                let owner = (constant.label.clone(), name.clone());
+                result.by_owner.entry(owner).or_default().push(all.len());
             }
+            let file = (constant.path.clone(), name);
+            result.by_file.entry(file).or_default().push(all.len());
+            all.push(constant);
         }
         result
     }
 
-    /// The one value a name can have, or `None` when there is none or more than one.
-    fn resolve(&self, name: &str, file: &SourceFile, at: usize) -> Option<String> {
+    /// The one value a name can have where it stands, or `None` when there is none or more than one.
+    fn resolve(&self, name: &str, path: &str, at: usize) -> Option<String> {
+        let ids = self.users.get(path)?;
         let mut parts = name.rsplit('.');
         let last = parts.next()?;
+        let owner = parts.next();
+        if ids.parameters.contains(name.split('.').next()?) {
+            return None;
+        }
         let all = self.by_name.get(last)?;
         let one = |found: Vec<&Constant>| {
             let first = found.first()?.value.clone();
             found.iter().all(|c| c.value == first).then_some(first)
         };
-        if let Some(owner) = parts.next() {
-            return one(all
-                .iter()
-                .filter(|c| c.label.as_deref() == Some(owner))
-                .collect());
-        }
-        let near: Vec<&Constant> = all
-            .iter()
-            .filter(|c| c.path == file.rel_path && c.scope.0 <= at && at <= c.scope.1)
+        let near: Vec<&Constant> = self
+            .by_file
+            .get(&(path.to_string(), last.to_string()))
+            .into_iter()
+            .flatten()
+            .map(|&i| &all[i])
+            .filter(|c| match owner {
+                Some(owner) => c.label.as_deref() == Some(owner),
+                None => c.scope.map_or(true, |(from, to)| from <= at && at <= to),
+            })
             .collect();
         if !near.is_empty() {
             return one(near);
         }
-        self.imported
-            .contains(&(file.rel_path.clone(), last.to_string()))
-            .then(|| one(all.iter().filter(|c| c.path != file.rel_path).collect()))?
+        if !ids.can_reach(name) {
+            return None;
+        }
+        let family = family(ids.lang?);
+        let far = self
+            .by_owner
+            .get(&(owner.map(str::to_string), last.to_string()))?
+            .iter()
+            .map(|&i| &all[i])
+            .filter(|c| c.family == family && c.path != path && ids.sees(name, c))
+            .collect();
+        one(far)
     }
 }
 
+impl FileIds {
+    /// Whether a name could stand for a constant of another file: `user.id` is a property, `Tags.ID` is not.
+    fn can_reach(&self, name: &str) -> bool {
+        let first = name.split('.').next().unwrap_or(name);
+        let type_name = first.starts_with(|c: char| c.is_uppercase());
+        match self.lang {
+            Some(Lang::Js) => self.imports.contains(first),
+            Some(Lang::Swift | Lang::Dart | Lang::Kotlin | Lang::Java) => {
+                type_name || !name.contains('.')
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the name means this constant here. Kotlin and Java have packages; the other languages import by
+    /// file or, in Swift, see the whole module.
+    fn sees(&self, name: &str, constant: &Constant) -> bool {
+        match self.lang {
+            Some(Lang::Kotlin | Lang::Java) => {
+                let first = name.split('.').next().unwrap_or(name);
+                constant.package == self.package
+                    || self.imports.contains(first)
+                    || self.imports.contains(&format!("{}.*", constant.package))
+            }
+            _ => true,
+        }
+    }
+}
+
+fn constants_in(
+    file: &SourceFile,
+    lang: Lang,
+    text: &str,
+    definition: &Regex,
+    wanted: impl Fn(&regex::Captures) -> bool,
+) -> Vec<(String, Constant)> {
+    let source = Source::of(text, lang);
+    let blocks = source.blocks();
+    let package = package_of(&source.code);
+    let mut constants = Vec::new();
+    for m in definition.captures_iter(&source.code) {
+        let (whole, name) = (m.get(0).unwrap(), m.get(1).unwrap());
+        if !wanted(&m) || source.in_string(name.start()) {
+            continue;
+        }
+        // `name: "x"` is a constant in an object literal, and an argument anywhere else.
+        let head = before(&source.code, name.start(), 200);
+        let head = head[head.rfind('\n').map_or(0, |i| i + 1)..].trim();
+        let declared = cached!(r"\b(?:val|let|const|static|final|case|String)\b").is_match(head);
+        let member = lang == Lang::Js && (head.is_empty() || head.ends_with(['{', ',']));
+        if !declared && !member {
+            continue;
+        }
+        let Some((value, _)) = literal(&source.code[whole.end() - 1..]) else {
+            continue;
+        };
+        let around: Vec<&Block> = blocks
+            .iter()
+            .filter(|b| b.start < name.start() && name.start() < b.end)
+            .collect();
+        let label = around.iter().rev().find_map(|b| b.label.clone());
+        // What a companion object holds is visible in the class around it.
+        let scope = around
+            .iter()
+            .rev()
+            .find(|b| b.label.is_some() || !is_companion(&source.code, b.start))
+            .map(|b| (b.start, b.end));
+        constants.push((
+            name.as_str().to_string(),
+            Constant {
+                value,
+                label,
+                family: family(lang),
+                package: package.clone(),
+                path: file.rel_path.clone(),
+                scope,
+            },
+        ));
+    }
+    constants
+}
+
 fn is_companion(code: &str, brace: usize) -> bool {
-    code[line_start(code, brace)..brace]
-        .trim()
+    before(code, brace, 200)
+        .trim_end()
         .ends_with("companion object")
 }

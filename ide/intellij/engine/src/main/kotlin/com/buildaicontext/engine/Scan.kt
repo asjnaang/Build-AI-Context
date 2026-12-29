@@ -311,7 +311,11 @@ private fun rulesAbove(folder: Path): RulesAbove? {
     val parts = prefix.split('/')
     val between = parts.indices.map { parts.take(it).joinToString("/") }
     val tree = GitIgnoreTree(between.associateWith { ignoreRules(top.resolve(it)) })
-    // "out/*" hides everything in out but not out itself, so probe a child too.
-    val hidden = (between.drop(1) + prefix).any { tree.ignores(it) || tree.ignores("$it/_") }
+    // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of another
+    // folder: a rule such as "_*" is not about this one.
+    val hidden = (between.drop(1) + prefix).any {
+        val other = it.substring(0, it.lastIndexOf('/') + 1) + "\u0001/_"
+        tree.ignores(it) || (tree.ignores("$it/_") && !tree.ignores(other))
+    }
     return if (hidden) null else RulesAbove(tree, prefix)
 }

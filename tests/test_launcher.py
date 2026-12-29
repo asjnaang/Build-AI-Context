@@ -95,3 +95,21 @@ def test_a_program_that_hangs_is_given_up(tmp_path, monkeypatch):
     program.chmod(0o755)
     monkeypatch.setattr(launcher, "START_SECONDS", 0.2)
     assert "did not start" in launcher.why_not(program)
+
+
+def test_a_program_refused_after_the_check_leaves_the_work_to_python(tmp_path, monkeypatch, capsys):
+    program = tmp_path / "baic"
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
+
+    def refuse(*_):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(launcher, "rust_program", lambda: program)
+    monkeypatch.setattr(launcher.os, "execv", refuse)
+    monkeypatch.setattr(sys, "argv", ["baic", "--help"])
+    monkeypatch.delenv("BAIC_ENGINE", raising=False)
+    with pytest.raises(SystemExit) as done:
+        launcher.main()
+    assert done.value.code == 0
+    assert "Operation not permitted" in capsys.readouterr().err

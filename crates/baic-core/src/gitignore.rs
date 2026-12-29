@@ -323,8 +323,15 @@ impl Above {
         let ends = prefix.match_indices('/').map(|(i, _)| i);
         for end in ends.chain([prefix.len()]) {
             let folder = &prefix[..end];
-            // "out/*" hides everything in out but not out itself, so probe a child too.
-            if spec.matches(&format!("{folder}/")) || spec.matches(&format!("{folder}/_")) {
+            // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of
+            // another folder: a rule such as "_*" is not about this one.
+            let other = format!(
+                "{}\u{1}/_",
+                &folder[..folder.rfind('/').map_or(0, |i| i + 1)]
+            );
+            if spec.matches(&format!("{folder}/"))
+                || spec.matches(&format!("{folder}/_")) && !spec.matches(&other)
+            {
                 return None;
             }
         }

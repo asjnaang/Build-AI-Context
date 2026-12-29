@@ -43,8 +43,10 @@ pub enum ReadMode {
     Metadata,
     /// Stat and classify only.
     Paths,
-    /// Read graphable source files in full and stat the rest (`--graph`).
+    /// Read graphable source files in full and stat the rest (`--graph --no-ids`).
     Graph,
+    /// The same, and read the files that can hold UI identifiers (`--graph`).
+    GraphWithIds,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -499,14 +501,16 @@ fn read_snapshot(path: &Path) -> Option<(u32, Vec<u8>)> {
 }
 
 fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'static str> {
+    // A graph names no hashes.
+    let hashed = !matches!(read_mode, ReadMode::Graph | ReadMode::GraphWithIds);
     let read_mode = match read_mode {
-        ReadMode::Graph
+        ReadMode::Graph | ReadMode::GraphWithIds
             if crate::graph::is_graphable(&pending.rel)
-                || crate::ui_ids::is_markup(&pending.rel) =>
+                || read_mode == ReadMode::GraphWithIds && crate::ui_ids::can_hold(&pending.rel) =>
         {
             ReadMode::Full
         }
-        ReadMode::Graph => ReadMode::Paths,
+        ReadMode::Graph | ReadMode::GraphWithIds => ReadMode::Paths,
         other => other,
     };
     let suffix = paths::suffix(paths::name(&pending.rel)).to_lowercase();
@@ -572,7 +576,11 @@ fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'stat
         category: pending.category.to_string(),
         line_count,
         size_bytes: size,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: if hashed {
+            format!("{:x}", Sha256::digest(&bytes))
+        } else {
+            String::new()
+        },
         encoding: encoding.to_string(),
         bytes: Some(bytes),
         mode,

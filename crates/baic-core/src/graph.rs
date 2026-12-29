@@ -6,7 +6,7 @@ use crate::pyjson;
 use crate::scan::SourceFile;
 use crate::sizecap::{self, JsonSection, Section};
 use crate::text;
-use crate::ui_ids::{self, Place, UiIds};
+use crate::ui_ids::{self, FileIds, Place, UiIds};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -89,13 +89,16 @@ fn dedupe_symbols(symbols: Vec<Symbol>) -> Vec<Symbol> {
 
 /// `extract_file`.
 pub fn extract_file(file: &SourceFile) -> FileFacts {
+    extract_text(file, &source_text(file))
+}
+
+fn extract_text(file: &SourceFile, text: &str) -> FileFacts {
     let path = file.rel_path.clone();
     let suffix = crate::paths::suffix(crate::paths::name(&path)).to_lowercase();
-    let text = source_text(file);
     if suffix == ".py" {
-        return extract_python(path, &text);
+        return extract_python(path, text);
     }
-    extract_heuristic(path, &suffix, &text)
+    extract_heuristic(path, &suffix, text)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -265,23 +268,27 @@ macro_rules! cached {
 }
 
 /// Line numbers of byte positions. Counting from the start for every symbol took a minute on a 2 MB bundle.
-pub(crate) struct Lines(Vec<usize>);
+pub(crate) struct Lines {
+    newlines: Vec<usize>,
+    len: usize,
+}
 
 impl Lines {
     pub(crate) fn of(text: &str) -> Self {
-        Lines(text.match_indices('\n').map(|(at, _)| at).collect())
+        Lines {
+            newlines: text.match_indices('\n').map(|(at, _)| at).collect(),
+            len: text.len(),
+        }
     }
 
     pub(crate) fn at(&self, index: usize) -> usize {
-        self.0.partition_point(|&newline| newline < index) + 1
+        self.newlines.partition_point(|&newline| newline < index) + 1
     }
 
     /// Whether a position lies on a line only a minifier writes.
     pub(crate) fn is_long(&self, index: usize) -> bool {
         let line = self.at(index);
-        self.start(line + 1).saturating_sub(self.start(line)) > 5000
-            && self.start(line + 1) != usize::MAX
-            || self.start(line + 1) == usize::MAX && index - self.start(line) > 5000
+        self.start(line + 1).min(self.len) - self.start(line) > 5000
     }
 
     /// Where a line starts, counted from 1.
@@ -289,7 +296,7 @@ impl Lines {
         match line {
             0 | 1 => 0,
             _ => self
-                .0
+                .newlines
                 .get(line - 2)
                 .map_or(usize::MAX, |&newline| newline + 1),
         }
@@ -836,12 +843,29 @@ pub(crate) struct GraphData {
 pub(crate) fn graph_data(files: &[SourceFile], root: &Path, with_ids: bool) -> GraphData {
     use rayon::prelude::*;
     let graphable: Vec<&SourceFile> = files.iter().filter(|f| is_graphable(&f.rel_path)).collect();
-    let facts: Vec<FileFacts> = graphable.par_iter().map(|f| extract_file(f)).collect();
-    let ids = if with_ids {
-        ui_ids::collect(files, &facts)
-    } else {
-        UiIds::default()
-    };
+    // Symbols and identifiers in one pass, so that a file is decoded once.
+    let read: Vec<(Option<FileFacts>, Option<FileIds>)> = files
+        .par_iter()
+        .map(|file| {
+            let graphable = is_graphable(&file.rel_path);
+            let can_hold = with_ids && ui_ids::can_hold(&file.rel_path);
+            if !graphable && !can_hold {
+                return (None, None);
+            }
+            let text = source_text(file);
+            let facts = graphable.then(|| extract_text(file, &text));
+            let symbols = facts.as_ref().map_or(&[][..], |f| f.symbols.as_slice());
+            let ids = can_hold.then(|| ui_ids::of_file(file, &text, symbols));
+            (facts, ids.flatten())
+        })
+        .collect();
+    let mut facts = Vec::with_capacity(graphable.len());
+    let mut found = Vec::new();
+    for (file, (file_facts, ids)) in files.iter().zip(read) {
+        facts.extend(file_facts);
+        found.extend(ids.map(|ids| (file, ids)));
+    }
+    let ids = ui_ids::collect(files, &found);
     let mut languages: BTreeMap<String, usize> = BTreeMap::new();
     for file in &graphable {
         *languages.entry(language_label(file)).or_default() += 1;

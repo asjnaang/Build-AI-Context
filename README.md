@@ -428,8 +428,8 @@ row_*:
 
 | Platform | Declared by | Used by |
 | --- | --- | --- |
-| Android | `android:id`, `type="id"` items, Compose `testTag` | `R.id`, view binding, `onNodeWithTag`, `hasTestTag`, `By.res` |
-| iOS | `accessibilityIdentifier` in SwiftUI and UIKit | XCUITest queries such as `app.buttons["…"]` |
+| Android | `android:id`, `type="id"` items, Compose `testTag` | `R.id`, view binding (`binding.x`, `binding.apply { x }`), `onNodeWithTag`, `hasTestTag`, `By.res` |
+| iOS | `accessibilityIdentifier` in SwiftUI, UIKit and Objective-C | XCUITest queries such as `app.buttons["…"]` |
 | Web | `data-testid`, `data-test`, `data-cy`, `data-qa`, `id` | `getByTestId`, `getElementById`, `[data-testid=…]` |
 | React Native | `testID`, `nativeID` | `getByTestId`, `by.id` |
 | Flutter | `Key`, `ValueKey`, `Semantics(identifier:)` | `find.byKey`, `bySemanticsIdentifier` |
@@ -437,7 +437,7 @@ row_*:
 - `com.app:id/login_btn`, `@+id/login_btn` and `R.id.login_btn` are all listed as `login_btn`.
 - After `=` comes what the source writes. A constant is followed to its text, and a part built at run time is `*`.
 - What cannot be read from the source is under `(set at run time)` with its expression, never guessed. In JSON its `id`
-  is `null`.
+  is `null`. A constant is followed only where it is in reach: in the same file, imported, or in the same package.
 - Storyboards and xibs are not read. The section comes from the Rust engine; the Python engine and the JetBrains
   plugin do not write it. `--no-ids` leaves it out.
 

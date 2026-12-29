@@ -842,8 +842,10 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
                 .then(|| select::resolve_scan_scope(&args.paths, &root)),
             ..Default::default()
         };
-        let read_mode = if args.graph {
+        let read_mode = if args.graph && args.no_ids {
             ReadMode::Graph
+        } else if args.graph {
+            ReadMode::GraphWithIds
         } else {
             ReadMode::Paths
         };

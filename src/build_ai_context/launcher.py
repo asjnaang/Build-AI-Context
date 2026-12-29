@@ -48,6 +48,7 @@ def why_not(program: Path) -> str | None:
 
 def run_rust(program: Path, args: Sequence[str]) -> int:
     if os.name != "nt":
+        sys.stdout.flush()
         os.execv(program, [str(program), *args])
     # Windows has no exec that keeps the console, so wait. The program answers Ctrl+C itself.
     process = subprocess.Popen([program, *args])
@@ -66,7 +67,10 @@ def main() -> int:
         program = rust_program()
         problem = why_not(program)
         if problem is None:
-            return run_rust(program, args)
+            try:
+                return run_rust(program, args)
+            except OSError as error:
+                problem = error.strerror or str(error)
         if rust_only or engine == "rust":
             print(f"baic: the Rust engine cannot run: {problem}.", file=sys.stderr)
             return 1
