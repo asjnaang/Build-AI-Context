@@ -353,18 +353,26 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
                 cached!(r"(?m)^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
                 "type",
             );
-            // An exported arrow function is already listed as a function.
-            let functions: HashSet<String> = symbols
+            let functions: HashSet<(String, Option<usize>)> = symbols
                 .iter()
                 .filter(|s| s.kind == "fn")
-                .map(|s| s.name.clone())
+                .map(|s| (s.name.clone(), s.line))
                 .collect();
             let constant = cached!(
                 r"(?m)^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*[:=]"
             );
+            // What follows the name when the value is a function: a type, then `function` or parameters and an arrow.
+            let function_value = cached!(
+                r"\A(?::[^=\n]*(?:=>[^=\n]*){0,20})?=\s*(?:async\b\s*)?(?:function\b|(?:<[^=()]*>\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|[A-Za-z_$][\w$]*)\s*=>)"
+            );
             for m in constant.captures_iter(text) {
-                if !functions.contains(&m[1]) {
-                    symbols.push(sym("const", &m[1], lines.at(m.get(0).unwrap().start())));
+                let whole = m.get(0).unwrap();
+                let line = lines.at(whole.start());
+                if !functions.contains(&(m[1].to_string(), Some(line))) {
+                    // The match ends with the `:` or `=` that the value pattern starts with.
+                    let is_function = function_value.is_match(&text[whole.end() - 1..]);
+                    let kind = if is_function { "fn" } else { "const" };
+                    symbols.push(sym(kind, &m[1], line));
                 }
             }
         }
@@ -1248,15 +1256,16 @@ mod js_constants {
         for case in spec["cases"].as_array().unwrap() {
             let facts =
                 super::extract_heuristic("a.ts".into(), ".ts", case["text"].as_str().unwrap());
-            let found: Vec<String> = facts
+            let mut found: Vec<String> = facts
                 .symbols
                 .iter()
-                .filter(|s| s.kind == "const")
+                .filter(|s| s.kind == "const" || s.kind == "fn")
                 .map(|s| format!("{} {} @{}", s.kind, s.name, s.line.unwrap()))
                 .collect();
+            found.sort();
             assert_eq!(
                 serde_json::json!(found),
-                case["constants"],
+                case["symbols"],
                 "{}",
                 case["name"]
             );

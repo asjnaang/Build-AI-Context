@@ -516,16 +516,24 @@ def _heuristic_js_symbols(text: str) -> list[Symbol]:
     return symbols
 
 
+_JS_CONSTANT = re.compile(
+    r"^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*(?=[:=])", re.MULTILINE
+)
+# What follows the name when the value is a function: a type, then `function` or parameters and an arrow.
+_JS_FUNCTION_VALUE = re.compile(
+    r"(?::[^=\n]*(?:=>[^=\n]*){0,20})?=\s*(?:async\b\s*)?(?:function\b|(?:<[^=()]*>\s*)?"
+    r"(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|[A-Za-z_$][\w$]*)\s*=>)"
+)
+
+
 def _add_js_constants(text: str, symbols: list[Symbol]) -> None:
-    """Add each ``export const`` that is not already listed as a function."""
-    functions = {s.name for s in symbols if s.kind == "fn"}
-    for match in re.finditer(
-        r"^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*[:=]",
-        text,
-        re.MULTILINE,
-    ):
-        if match.group(1) not in functions:
-            symbols.append(Symbol("const", match.group(1), _line_at(text, match.start())))
+    """Add each ``export const`` that is not listed yet, as a function when its value is one."""
+    functions = {(s.name, s.line) for s in symbols if s.kind == "fn"}
+    for match in _JS_CONSTANT.finditer(text):
+        name, line = match.group(1), _line_at(text, match.start())
+        if (name, line) not in functions:
+            kind = "fn" if _JS_FUNCTION_VALUE.match(text, match.end()) else "const"
+            symbols.append(Symbol(kind, name, line))
 
 
 def _heuristic_import_lines(text: str, pattern: str) -> list[str]:

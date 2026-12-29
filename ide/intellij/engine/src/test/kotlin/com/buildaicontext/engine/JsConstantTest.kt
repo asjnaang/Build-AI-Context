@@ -10,7 +10,8 @@ class JsConstantTest {
     fun sharedCases() {
         val spec = Json.parse(Files.readString(testdataRoot().resolve("js-constant-cases.json"))) as Map<*, *>
         for (case in (spec["cases"] as List<*>).map { it as Map<*, *> }) {
-            assertEquals(case["constants"], jsConstants(case["text"] as String), case["name"] as String)
+            val found = outlineLines(".ts", case["text"] as String).filter { it.startsWith("const ") || it.startsWith("fn ") }
+            assertEquals(case["symbols"], found.sorted(), case["name"] as String)
         }
     }
 }

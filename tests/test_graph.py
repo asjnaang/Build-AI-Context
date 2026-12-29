@@ -369,8 +369,8 @@ def test_js_constant_cases(engine):
             symbols = graph._extract_treesitter("a.ts", ".ts", case["text"]).symbols
         else:
             symbols = graph._extract_heuristic("a.ts", ".ts", case["text"]).symbols
-        found = [f"{s.kind} {s.name} @{s.line}" for s in symbols if s.kind == "const"]
-        assert found == case["constants"], case["name"]
+        found = sorted(f"{s.kind} {s.name} @{s.line}" for s in symbols if s.kind in {"const", "fn"})
+        assert found == case["symbols"], case["name"]
 
 
 def test_outline_line_cases():
