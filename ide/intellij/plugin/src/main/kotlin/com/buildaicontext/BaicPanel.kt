@@ -464,6 +464,9 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
         }
     }
 
+    /** The field whose change is being handled. */
+    private var editing: JBTextField? = null
+
     private fun listen(field: JBTextField, apply: () -> Unit) {
         field.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent) = onChange()
@@ -471,8 +474,13 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
             override fun changedUpdate(e: DocumentEvent) = onChange()
             private fun onChange() {
                 if (rebuilding) return
-                apply()
-                reload()
+                editing = field
+                try {
+                    apply()
+                    reload()
+                } finally {
+                    editing = null
+                }
             }
         })
     }
@@ -573,7 +581,8 @@ class BaicPanel(private val project: Project) : com.intellij.openapi.ui.SimpleTo
     }
 
     private fun syncField(field: JBTextField, value: String) {
-        if (field.text != value) field.text = value
+        // A field cannot be changed while it reports a change. The next reload shows the tidied text.
+        if (field !== editing && field.text != value) field.text = value
     }
 
     private fun updateFolder() {

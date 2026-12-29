@@ -529,6 +529,7 @@ impl Session {
                 &self.root,
                 &outcome.output_dir,
                 json_format,
+                true,
                 &outcome.timestamp,
                 params.no_split,
             )
@@ -579,6 +580,7 @@ impl Session {
                 &self.root,
                 &dir,
                 json_format,
+                true,
                 &stamp,
                 params.no_split,
             )

@@ -198,7 +198,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         return Err(refusal("No readable file matches the request.", &notes));
     }
     // Ranked over the whole project, so imports from outside the selection count.
-    let graph = graph::graph_data(&files, root);
+    let graph = graph::graph_data(&files, root, false, cancel);
     cancel.check()?;
     let outlines: HashMap<&str, &FileFacts> =
         graph.catalog.iter().map(|f| (f.path.as_str(), f)).collect();

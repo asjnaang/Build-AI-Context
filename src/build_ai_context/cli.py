@@ -201,6 +201,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--no-ids",
+        action="store_true",
+        help=(
+            "Leave the UI identifiers out of the code graph. The Rust engine lists where each "
+            "Android, iOS, web and Flutter identifier is declared and used; the Python engine "
+            "has no such section."
+        ),
+    )
+    parser.add_argument(
         "--binary-policy",
         choices=["include", "skip", "compressed-only"],
         default="include",

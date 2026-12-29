@@ -18,9 +18,10 @@ class GitIgnoreCasesTest {
                 Files.createDirectories(dir.resolve(name).parent)
                 Files.writeString(dir.resolve(name), body.ifEmpty { "x\n" })
             }
+            val scanned = case["root"] as String? ?: ""
             val wanted = files.keys.filter { it.endsWith(".txt") } - (case["ignored"] as List<*>).map { it as String }.toSet()
-            val found = scan(dir.toString()).files.map { it.relPath }.filter { it.endsWith(".txt") }
-            assertEquals(wanted.sorted(), found.sorted(), case["name"] as String)
+            val found = scan(dir.resolve(scanned).toString()).files.map { it.relPath }.filter { it.endsWith(".txt") }
+            assertEquals(wanted.map { it.removePrefix(scanned).removePrefix("/") }.sorted(), found.sorted(), case["name"] as String)
         }
     }
 }

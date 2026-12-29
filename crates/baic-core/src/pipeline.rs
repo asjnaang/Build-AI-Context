@@ -169,6 +169,7 @@ pub fn write_graph(
     root: &Path,
     dir: &Path,
     json_format: bool,
+    with_ids: bool,
     timestamp: &str,
     no_split: bool,
 ) -> std::io::Result<Vec<PathBuf>> {
@@ -177,7 +178,8 @@ pub fn write_graph(
         "{}_code_graph_{timestamp}.{ext}",
         filetree::folder_name(root)
     );
-    let parts = crate::graph::generate_parts(files, root, json_format, size_limit(no_split));
+    let parts =
+        crate::graph::generate_parts(files, root, json_format, with_ids, size_limit(no_split));
     sizecap::write_parts(&dir.join(name), &parts)
 }
 

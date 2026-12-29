@@ -3,7 +3,7 @@ usage: build-ai-context [-h] [--restore [EXPORT_PATH]] [--restore-output DIR]
                         [--force-ignored]
                         [--force-include-formats EXT [EXT ...]]
                         [--force-bundle] [--transport {tar-gz,text}]
-                        [--no-split]
+                        [--no-split] [--no-ids]
                         [--binary-policy {include,skip,compressed-only}]
                         [--output-dir OUTPUT_DIR] [--non-interactive] [--all]
                         [--categories [CATEGORIES ...]] [--paths [PATHS ...]]
@@ -62,6 +62,10 @@ options:
                         larger tar-gz payload, filetree or code graph is
                         written as numbered parts, and text bundles are closed
                         before the limit.
+  --no-ids              Leave the UI identifiers out of the code graph. The
+                        Rust engine lists where each Android, iOS, web and
+                        Flutter identifier is declared and used; the Python
+                        engine has no such section.
   --binary-policy {include,skip,compressed-only}
                         Binary-source policy (default: include). include
                         Base64-wraps binary formats in text transport; skip

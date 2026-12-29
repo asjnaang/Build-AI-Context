@@ -41,7 +41,7 @@ A parseable path list of the Catalog (not the Selection): one relative path per 
 _Avoid_: tree, pretty tree, directory listing
 
 **Code Graph**:
-A per-file catalog of definitions plus resolved local import edges, ordered by PageRank on those edges. Not a call graph.
+A per-file catalog of definitions plus resolved local import edges, ordered by PageRank on those edges, and the UI identifiers with where each is declared and used. Not a call graph.
 _Avoid_: call graph, dependency graph, repo map (Aider's term)
 
 **Redaction**:
