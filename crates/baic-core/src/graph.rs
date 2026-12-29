@@ -2,6 +2,7 @@
 //! the import list. Python files are read like the stdlib `ast` top level (via tree-sitter-python); other
 //! languages use the same regex engines as the Python CLI without its optional tree-sitter extra.
 
+use crate::cancel::Cancel;
 use crate::pyjson;
 use crate::scan::SourceFile;
 use crate::sizecap::{self, JsonSection, Section};
@@ -840,7 +841,13 @@ pub(crate) struct GraphData {
     ids: UiIds,
 }
 
-pub(crate) fn graph_data(files: &[SourceFile], root: &Path, with_ids: bool) -> GraphData {
+/// Once canceled, the files left are not read and the result is incomplete: the caller checks.
+pub(crate) fn graph_data(
+    files: &[SourceFile],
+    root: &Path,
+    with_ids: bool,
+    cancel: &Cancel,
+) -> GraphData {
     use rayon::prelude::*;
     let graphable: Vec<&SourceFile> = files.iter().filter(|f| is_graphable(&f.rel_path)).collect();
     // Symbols and identifiers in one pass, so that a file is decoded once.
@@ -849,7 +856,7 @@ pub(crate) fn graph_data(files: &[SourceFile], root: &Path, with_ids: bool) -> G
         .map(|file| {
             let graphable = is_graphable(&file.rel_path);
             let can_hold = with_ids && ui_ids::can_hold(&file.rel_path);
-            if !graphable && !can_hold {
+            if !graphable && !can_hold || cancel.is_canceled() {
                 return (None, None);
             }
             let text = source_text(file);
@@ -1099,7 +1106,7 @@ pub fn generate_parts(
     with_ids: bool,
     max_bytes: usize,
 ) -> Vec<String> {
-    let data = graph_data(files, root, with_ids);
+    let data = graph_data(files, root, with_ids, &Cancel::default());
     if json_format {
         let (header, sections) = json_sections(&data);
         return sizecap::split_json(&header, &sections, Some(max_bytes), None);
