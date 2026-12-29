@@ -546,7 +546,9 @@ fn paths_in_another_spelling_find_the_same_file() {
 fn a_miss_says_what_to_do_next() {
     let dir = project(&[
         ("src/a.py", "A = 1\n"),
-        (".github/workflows/ci.yml", "on: push\n"),
+        (".idea/a.yml", "a: 1\n"),
+        ("app/app.csproj", "<Project/>\n"),
+        ("app/bin/a.json", "{}\n"),
         ("config/id_rsa", "x\n"),
         ("Justfile", "all:\n"),
         ("build.zig", "x\n"),
@@ -554,10 +556,8 @@ fn a_miss_says_what_to_do_next() {
     ]);
     for (path, why) in [
         ("src/*.py", "wildcards are not supported, name the folder"),
-        (
-            ".github/workflows/ci.yml",
-            "in .github, which baic always skips",
-        ),
+        (".idea/a.yml", "in .idea, which baic skips"),
+        ("app/bin/a.json", "in bin, which baic skips"),
         ("config/id_rsa", "named like a secret"),
         ("Justfile", "not a type baic reads"),
         ("build.zig", "add .zig to include_formats"),
@@ -590,13 +590,14 @@ fn what_is_passed_over_is_named() {
         ("app/build/Gen.java", "class Gen {}\n"),
         ("src/a.py", "A = 1\n"),
         ("src/nul.py", "a\0b\n"),
-        (".github/workflows/ci.yml", "on: push\n"),
+        ("env/pyvenv.cfg", "x\n"),
+        ("env/a.py", "x = 1\n"),
         (".gradle/x.py", "x\n"),
     ]);
     let out = run(&request(&dir)).unwrap();
     // build is git-ignored and .gradle is a tool's folder: nobody misses them.
     assert!(
-        out.contains("Folders skipped by their name, not read: .github, app/src/out."),
+        out.contains("Folders skipped by their name, not read: app/src/out, env."),
         "{out}"
     );
     assert!(out.contains("though of a type baic reads: 1."), "{out}");

@@ -658,6 +658,105 @@
         ".gen_files/a.txt",
         "exported_sources_x/c.txt"
       ]
+    },
+    {
+      "name": "a bin folder with source stays in",
+      "files": {
+        "Cargo.toml": "",
+        "src/bin/a.txt": "",
+        "package.json": "",
+        "bin/b.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "a bin folder beside a .NET project file is skipped",
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "tools/bin/b.txt": ""
+      },
+      "ignored": [
+        "app/bin/a.txt"
+      ]
+    },
+    {
+      "name": "an env folder is skipped only as a Python environment",
+      "files": {
+        "env/a.txt": "",
+        "py/env/pyvenv.cfg": "",
+        "py/env/b.txt": ""
+      },
+      "ignored": [
+        "py/env/b.txt"
+      ]
+    },
+    {
+      "name": "a vendor folder is skipped only with downloaded packages",
+      "files": {
+        "vendor/a.txt": "",
+        "go/vendor/modules.txt": "",
+        "go/vendor/b.txt": "",
+        "php/vendor/autoload.php": "",
+        "php/vendor/c.txt": "",
+        "ruby/vendor/bundle/d.txt": ""
+      },
+      "ignored": [
+        "go/vendor/modules.txt",
+        "go/vendor/b.txt",
+        "php/vendor/c.txt",
+        "ruby/vendor/bundle/d.txt"
+      ]
+    },
+    {
+      "name": "workflows stay in",
+      "files": {
+        ".github/workflows/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "folder names with a wildcard are skipped, files with such a name are not",
+      "files": {
+        "cmake-build-debug/a.txt": "",
+        "x.egg-info/b.txt": "",
+        "bazel-notes.txt": "",
+        "s/bazel-out/c.txt": ""
+      },
+      "ignored": [
+        "cmake-build-debug/a.txt",
+        "x.egg-info/b.txt",
+        "s/bazel-out/c.txt"
+      ]
+    },
+    {
+      "name": "junk that depends on what is around it stays out of a forced folder",
+      "force": [
+        "app"
+      ],
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "app/s/env/pyvenv.cfg": "",
+        "app/s/env/b.txt": "",
+        "app/c.txt": ""
+      },
+      "ignored": [
+        "app/bin/a.txt",
+        "app/s/env/b.txt"
+      ]
+    },
+    {
+      "name": "junk that depends on what is around it comes in whole when listed",
+      "force": [
+        "app/bin"
+      ],
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "app/bin/dist/b.txt": ""
+      },
+      "ignored": []
     }
   ]
 }

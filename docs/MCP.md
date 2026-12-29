@@ -79,8 +79,8 @@ outlined, listed by path and not shown, and name the paths and keywords that mat
 - **Large answers in Claude Code.** It moves tool answers over 50,000 characters into a file by default. These tools ask
   for its highest limit, 500,000 characters, so that `max_tokens` decides the size.
 - **What is left out.** What Git ignores through `.gitignore` files and `.git/info/exclude`, also when they lie above the
-  served folder (unless they ignore that folder itself); folders baic always skips by name (such as `.github`, `build`,
-  `bin`, `env`, `out` and `node_modules`); links; other git worktrees inside the project; files that are not UTF-8 or
+  served folder (unless they ignore that folder itself); folders baic skips as dependencies or build output (such as
+  `build`, `out` and `node_modules`); links; other git worktrees inside the project; files that are not UTF-8 or
   similar text; text files of a type it does not know (`LICENSE`, `Makefile`). An answer names the skipped folders that no
   `.gitignore` covers, because ordinary source can lie in them. Letter case counts as Git's `core.ignorecase` says;
   outside a Git repository, a path that either reading ignores is left out. Not read for this: your global ignore file
