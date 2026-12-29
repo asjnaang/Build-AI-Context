@@ -500,7 +500,12 @@ fn read_snapshot(path: &Path) -> Option<(u32, Vec<u8>)> {
 
 fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'static str> {
     let read_mode = match read_mode {
-        ReadMode::Graph if crate::graph::is_graphable(&pending.rel) => ReadMode::Full,
+        ReadMode::Graph
+            if crate::graph::is_graphable(&pending.rel)
+                || crate::ui_ids::is_markup(&pending.rel) =>
+        {
+            ReadMode::Full
+        }
         ReadMode::Graph => ReadMode::Paths,
         other => other,
     };

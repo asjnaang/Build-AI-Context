@@ -391,6 +391,8 @@ def main() -> int:
                     a.replace("{first_dir}", dirs[0] if dirs else "").replace("{root}", str(project))
                     for a in case
                 ]
+                if "--graph" in argv:
+                    argv.append("--no-ids")  # only the Rust engine lists UI identifiers
                 scratch = tmp_path / "runs" / source.name / name
                 if args.catalog:
                     if "--tree" in argv or "--graph" in argv:

@@ -40,6 +40,7 @@ pub struct ExportArgs {
     pub binary_policy: String,
     pub split: bool,
     pub no_split: bool,
+    pub no_ids: bool,
     pub task: Option<String>,
     pub project_overview: bool,
     pub restore: Option<String>,
@@ -73,6 +74,7 @@ const OPTIONS: &[(&str, Kind)] = &[
     ("--transport", Kind::Value),
     ("--split", Kind::Flag),
     ("--no-split", Kind::Flag),
+    ("--no-ids", Kind::Flag),
     ("--binary-policy", Kind::Value),
     ("--output-dir", Kind::Value),
     ("--non-interactive", Kind::Flag),
@@ -221,6 +223,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 }
                 args.split = true;
             }
+            "--no-ids" => args.no_ids = true,
             "--no-split" => {
                 if args.split {
                     return Err("argument --no-split: not allowed with argument --split".into());
@@ -893,6 +896,7 @@ fn quick_artifacts(args: &ExportArgs) -> ExitCode {
                 &root,
                 &output_root,
                 json_format,
+                !args.no_ids,
                 &timestamp,
                 args.no_split,
             )

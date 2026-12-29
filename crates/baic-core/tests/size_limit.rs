@@ -118,7 +118,7 @@ fn split_maps_match_the_shared_part_sizes() {
             .collect();
         let parts = match kind {
             "tree" => baic_core::filetree::for_text(&files, root, Some(limit)).1,
-            _ => baic_core::graph::generate_parts(&files, root, kind == "json", limit),
+            _ => baic_core::graph::generate_parts(&files, root, kind == "json", true, limit),
         };
         let sizes: Vec<usize> = parts.iter().map(String::len).collect();
         assert_eq!(serde_json::json!(sizes), case["part_bytes"], "{kind}");

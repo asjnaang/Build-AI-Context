@@ -199,6 +199,7 @@ export, and you can run several exports in one session.
 | `--force-bundle` | Bundle selected files regardless of the per-file line limit; oversized JSON is sampled when possible | `--paths reports --force-bundle` |
 | `--transport` | `tar-gz` (default) or readable `text` bundles | `--transport text` |
 | `--no-split` | Write each output as one file, whatever its size. By default no payload, text bundle, file tree or code graph is over 19.9 MB | `--no-split` |
+| `--no-ids` | Leave the UI identifiers out of the code graph | `--graph --no-ids` |
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
@@ -404,6 +405,35 @@ src/cli.py --> src/models.py,
 Files that many other files import come first (ranked with PageRank over the project's own imports, like
 Aider's repo map). Each definition carries its line number so the AI can point to it. `--format json` gives the
 same facts for other tools.
+
+**UI identifiers.** The graph ends with an `ids` section when the project has any: where each identifier is declared
+and used. An identifier seen in a running app, a UI test or a crash report then leads to its code.
+
+```
+ids:
+login_btn:
+  declared: android res/layout/fragment_login.xml @5 in LoginFragment > Button,
+  used: android LoginFragment.kt @88 in LoginFragment.onViewCreated,
+login_submit:
+  declared: android ui/Login.kt @12 in LoginScreen > Button = LoginTags.SUBMIT,
+row_*:
+  declared: android ui/Login.kt @14 in LoginScreen > Row = "row_$it",
+```
+
+| Platform | Declared by | Used by |
+| --- | --- | --- |
+| Android | `android:id`, `type="id"` items, Compose `testTag` | `R.id`, view binding, `onNodeWithTag`, `hasTestTag`, `By.res` |
+| iOS | `accessibilityIdentifier` in SwiftUI and UIKit | XCUITest queries such as `app.buttons["…"]` |
+| Web | `data-testid`, `data-test`, `data-cy`, `data-qa`, `id` | `getByTestId`, `getElementById`, `[data-testid=…]` |
+| React Native | `testID`, `nativeID` | `getByTestId`, `by.id` |
+| Flutter | `Key`, `ValueKey`, `Semantics(identifier:)` | `find.byKey`, `bySemanticsIdentifier` |
+
+- `com.app:id/login_btn`, `@+id/login_btn` and `R.id.login_btn` are all listed as `login_btn`.
+- After `=` comes what the source writes. A constant is followed to its text, and a part built at run time is `*`.
+- What cannot be read from the source is under `(set at run time)` with its expression, never guessed. In JSON its `id`
+  is `null`.
+- Storyboards and xibs are not read. The section comes from the Rust engine; the Python engine and the JetBrains
+  plugin do not write it. `--no-ids` leaves it out.
 
 It is not a full call graph. Imports of the project's own files are linked to those files where possible;
 third-party and standard-library imports stay as module names.
