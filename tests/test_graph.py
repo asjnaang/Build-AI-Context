@@ -371,3 +371,10 @@ def test_js_constant_cases(engine):
             symbols = graph._extract_heuristic("a.ts", ".ts", case["text"]).symbols
         found = [f"{s.kind} {s.name} @{s.line}" for s in symbols if s.kind == "const"]
         assert found == case["constants"], case["name"]
+
+
+def test_outline_line_cases():
+    spec = json.loads((Path(__file__).parents[1] / "ide/testdata/outline-line-cases.json").read_text("utf-8"))
+    for case in spec["cases"]:
+        symbols = graph._extract_heuristic("a" + case["suffix"], case["suffix"], case["text"]).symbols
+        assert [f"{s.kind} {s.name} @{s.line}" for s in symbols] == case["symbols"], case["name"]

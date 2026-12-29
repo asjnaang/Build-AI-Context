@@ -331,26 +331,26 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
             };
             add(
                 cached!(
-                    r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)"
+                    r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)"
                 ),
                 "fn",
             );
             add(
-                cached!(r"(?m)^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"),
                 "class",
             );
             add(
                 cached!(
-                    r"(?m)^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"
+                    r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"
                 ),
                 "fn",
             );
             add(
-                cached!(r"(?m)^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)"),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)"),
                 "interface",
             );
             add(
-                cached!(r"(?m)^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
                 "type",
             );
             // An exported arrow function is already listed as a function.
@@ -564,11 +564,11 @@ fn java_symbols(text: &str) -> Vec<Symbol> {
 fn dart_symbols(text: &str) -> Vec<Symbol> {
     let lines = Lines::of(text);
     let mut symbols: Vec<Symbol> = Vec::new();
-    for m in cached!(r"(?m)^\s*(?:class|mixin)\s+([A-Za-z_][\w]*)").captures_iter(text) {
+    for m in cached!(r"(?m)^[ \t]*(?:class|mixin)\s+([A-Za-z_][\w]*)").captures_iter(text) {
         symbols.push(sym("class", &m[1], lines.at(m.get(0).unwrap().start())));
     }
     for m in cached!(
-        r"(?m)^\s*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
+        r"(?m)^[ \t]*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
     )
     .captures_iter(text)
     {
@@ -1257,6 +1257,35 @@ mod js_constants {
             assert_eq!(
                 serde_json::json!(found),
                 case["constants"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod outline_lines {
+    #[test]
+    fn shared_cases() {
+        let spec: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../ide/testdata/outline-line-cases.json"
+        ))
+        .unwrap();
+        for case in spec["cases"].as_array().unwrap() {
+            let facts = super::extract_heuristic(
+                "a".into(),
+                case["suffix"].as_str().unwrap(),
+                case["text"].as_str().unwrap(),
+            );
+            let found: Vec<String> = facts
+                .symbols
+                .iter()
+                .map(|s| format!("{} {} @{}", s.kind, s.name, s.line.unwrap()))
+                .collect();
+            assert_eq!(
+                serde_json::json!(found),
+                case["symbols"],
                 "{}",
                 case["name"]
             );

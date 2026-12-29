@@ -487,29 +487,29 @@ def _heuristic_js_imports(text: str) -> list[str]:
 def _heuristic_js_symbols(text: str) -> list[Symbol]:
     symbols: list[Symbol] = []
     for match in re.finditer(
-        r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)",
+        r"^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("fn", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)",
+        r"^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("class", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>",
+        r"^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("fn", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)", text, re.MULTILINE
+        r"^[ \t]*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)", text, re.MULTILINE
     ):
         symbols.append(Symbol("interface", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=", text, re.MULTILINE
+        r"^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=", text, re.MULTILINE
     ):
         symbols.append(Symbol("type", match.group(1), _line_at(text, match.start())))
     _add_js_constants(text, symbols)
@@ -677,10 +677,10 @@ def _heuristic_java_symbols(text: str) -> list[Symbol]:
 
 def _heuristic_dart_symbols(text: str) -> list[Symbol]:
     symbols: list[Symbol] = []
-    for match in re.finditer(r"^\s*(?:class|mixin)\s+([A-Za-z_][\w]*)", text, re.MULTILINE):
+    for match in re.finditer(r"^[ \t]*(?:class|mixin)\s+([A-Za-z_][\w]*)", text, re.MULTILINE):
         symbols.append(Symbol("class", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^\s*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{",
+        r"^[ \t]*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{",
         text,
         re.MULTILINE,
     ):

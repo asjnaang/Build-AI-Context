@@ -1,0 +1,17 @@
+package com.buildaicontext.engine
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+
+/** Cases are shared with the CLI and the Rust core. */
+class OutlineLineTest {
+    @Test
+    fun sharedCases() {
+        val spec = Json.parse(Files.readString(testdataRoot().resolve("outline-line-cases.json"))) as Map<*, *>
+        for (case in (spec["cases"] as List<*>).map { it as Map<*, *> }) {
+            val found = outlineLines(case["suffix"] as String, case["text"] as String)
+            assertEquals(case["symbols"], found, case["name"] as String)
+        }
+    }
+}
