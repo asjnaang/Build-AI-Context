@@ -2,10 +2,12 @@
 //! the import list. Python files are read like the stdlib `ast` top level (via tree-sitter-python); other
 //! languages use the same regex engines as the Python CLI without its optional tree-sitter extra.
 
+use crate::cancel::Cancel;
 use crate::pyjson;
 use crate::scan::SourceFile;
 use crate::sizecap::{self, JsonSection, Section};
 use crate::text;
+use crate::ui_ids::{self, FileIds, Place, UiIds};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -55,7 +57,7 @@ pub fn is_graphable(rel_path: &str) -> bool {
 }
 
 /// The text Python builds for a file: decoded lines joined with `\n`.
-fn source_text(file: &SourceFile) -> String {
+pub(crate) fn source_text(file: &SourceFile) -> String {
     match &file.bytes {
         Some(bytes) => text::splitlines(&text::decode(bytes)).join("\n"),
         None => String::new(),
@@ -88,13 +90,16 @@ fn dedupe_symbols(symbols: Vec<Symbol>) -> Vec<Symbol> {
 
 /// `extract_file`.
 pub fn extract_file(file: &SourceFile) -> FileFacts {
+    extract_text(file, &source_text(file))
+}
+
+fn extract_text(file: &SourceFile, text: &str) -> FileFacts {
     let path = file.rel_path.clone();
     let suffix = crate::paths::suffix(crate::paths::name(&path)).to_lowercase();
-    let text = source_text(file);
     if suffix == ".py" {
-        return extract_python(path, &text);
+        return extract_python(path, text);
     }
-    extract_heuristic(path, &suffix, &text)
+    extract_heuristic(path, &suffix, text)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -252,7 +257,7 @@ fn extract_python(path: String, text: &str) -> FileFacts {
 // ---------------------------------------------------------------------------------------------------
 // Regex engines for the other languages.
 
-fn re(pattern: &str) -> Regex {
+pub(crate) fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("graph patterns compile")
 }
 
@@ -264,15 +269,38 @@ macro_rules! cached {
 }
 
 /// Line numbers of byte positions. Counting from the start for every symbol took a minute on a 2 MB bundle.
-struct Lines(Vec<usize>);
+pub(crate) struct Lines {
+    newlines: Vec<usize>,
+    len: usize,
+}
 
 impl Lines {
-    fn of(text: &str) -> Self {
-        Lines(text.match_indices('\n').map(|(at, _)| at).collect())
+    pub(crate) fn of(text: &str) -> Self {
+        Lines {
+            newlines: text.match_indices('\n').map(|(at, _)| at).collect(),
+            len: text.len(),
+        }
     }
 
-    fn at(&self, index: usize) -> usize {
-        self.0.partition_point(|&newline| newline < index) + 1
+    pub(crate) fn at(&self, index: usize) -> usize {
+        self.newlines.partition_point(|&newline| newline < index) + 1
+    }
+
+    /// Whether a position lies on a line only a minifier writes.
+    pub(crate) fn is_long(&self, index: usize) -> bool {
+        let line = self.at(index);
+        self.start(line + 1).min(self.len) - self.start(line) > 5000
+    }
+
+    /// Where a line starts, counted from 1.
+    pub(crate) fn start(&self, line: usize) -> usize {
+        match line {
+            0 | 1 => 0,
+            _ => self
+                .newlines
+                .get(line - 2)
+                .map_or(usize::MAX, |&newline| newline + 1),
+        }
     }
 }
 
@@ -810,12 +838,41 @@ pub(crate) struct GraphData {
     pub(crate) catalog: Vec<FileFacts>,
     pub(crate) ranks: HashMap<String, f64>,
     imports: Vec<(String, String)>,
+    ids: UiIds,
 }
 
-pub(crate) fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
+/// Once canceled, the files left are not read and the result is incomplete: the caller checks.
+pub(crate) fn graph_data(
+    files: &[SourceFile],
+    root: &Path,
+    with_ids: bool,
+    cancel: &Cancel,
+) -> GraphData {
     use rayon::prelude::*;
     let graphable: Vec<&SourceFile> = files.iter().filter(|f| is_graphable(&f.rel_path)).collect();
-    let facts: Vec<FileFacts> = graphable.par_iter().map(|f| extract_file(f)).collect();
+    // Symbols and identifiers in one pass, so that a file is decoded once.
+    let read: Vec<(Option<FileFacts>, Option<FileIds>)> = files
+        .par_iter()
+        .map(|file| {
+            let graphable = is_graphable(&file.rel_path);
+            let can_hold = with_ids && ui_ids::can_hold(&file.rel_path);
+            if !graphable && !can_hold || cancel.is_canceled() {
+                return (None, None);
+            }
+            let text = source_text(file);
+            let facts = graphable.then(|| extract_text(file, &text));
+            let symbols = facts.as_ref().map_or(&[][..], |f| f.symbols.as_slice());
+            let ids = can_hold.then(|| ui_ids::of_file(file, &text, symbols));
+            (facts, ids.flatten())
+        })
+        .collect();
+    let mut facts = Vec::with_capacity(graphable.len());
+    let mut found = Vec::new();
+    for (file, (file_facts, ids)) in files.iter().zip(read) {
+        facts.extend(file_facts);
+        found.extend(ids.map(|ids| (file, ids)));
+    }
+    let ids = ui_ids::collect(files, &found);
     let mut languages: BTreeMap<String, usize> = BTreeMap::new();
     for file in &graphable {
         *languages.entry(language_label(file)).or_default() += 1;
@@ -866,6 +923,7 @@ pub(crate) fn graph_data(files: &[SourceFile], root: &Path) -> GraphData {
         catalog,
         ranks,
         imports: rows.into_iter().map(|(s, d, _)| (s, d)).collect(),
+        ids,
     }
 }
 
@@ -874,6 +932,47 @@ fn symbol_line(symbol: &Symbol) -> String {
         Some(line) if line > 0 => format!("{}: {} @{line},", symbol.kind, symbol.name),
         _ => format!("{}: {},", symbol.kind, symbol.name),
     }
+}
+
+/// `  declared: android res/layout/login.xml @42 in LoginFragment, Button = Tags.LOGIN,`
+fn place_line(place: &Place) -> String {
+    let mut line = format!(
+        "  {}: {} {} @{}",
+        place.role.name(),
+        place.platform,
+        place.path,
+        place.line
+    );
+    let around: Vec<&str> = [&place.owner, &place.element]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    if !around.is_empty() {
+        line += &format!(" in {}", around.join(" > "));
+    }
+    if let Some(source) = &place.source {
+        line += &format!(" = {source}");
+    }
+    line + ","
+}
+
+fn place_json(place: &Place) -> Value {
+    let mut entry = Map::new();
+    entry.insert("role".into(), json!(place.role.name()));
+    entry.insert("platform".into(), json!(place.platform));
+    entry.insert("path".into(), json!(place.path));
+    entry.insert("line".into(), json!(place.line));
+    for (key, value) in [
+        ("owner", &place.owner),
+        ("element", &place.element),
+        ("source", &place.source),
+    ] {
+        if let Some(value) = value {
+            entry.insert(key.into(), json!(value));
+        }
+    }
+    Value::Object(entry)
 }
 
 fn txt_layout(data: &GraphData) -> (Vec<String>, Vec<Section>) {
@@ -914,13 +1013,23 @@ fn txt_layout(data: &GraphData) -> (Vec<String>, Vec<Section>) {
         .iter()
         .map(|(s, d)| format!("{s} --> {d},"))
         .collect();
-    (
-        header,
-        vec![
-            ("catalog:".to_string(), catalog),
-            ("imports:".to_string(), imports),
-        ],
-    )
+    let mut sections = vec![
+        ("catalog:".to_string(), catalog),
+        ("imports:".to_string(), imports),
+    ];
+    if !data.ids.is_empty() {
+        let block = |id: &str, places: &[Place]| {
+            let mut lines = vec![format!("{id}:")];
+            lines.extend(places.iter().map(place_line));
+            lines.join("\n")
+        };
+        let mut ids: Vec<String> = data.ids.ids.iter().map(|(id, p)| block(id, p)).collect();
+        if !data.ids.unresolved.is_empty() {
+            ids.push(block("(set at run time)", &data.ids.unresolved));
+        }
+        sections.push(("ids:".to_string(), ids));
+    }
+    (header, sections)
 }
 
 fn json_sections(data: &GraphData) -> (Map<String, Value>, Vec<JsonSection>) {
@@ -969,13 +1078,24 @@ fn json_sections(data: &GraphData) -> (Map<String, Value>, Vec<JsonSection>) {
         .iter()
         .map(|(s, d)| json!({"from": s, "to": d}))
         .collect();
-    (
-        header,
-        vec![
-            ("catalog".to_string(), catalog),
-            ("imports".to_string(), imports),
-        ],
-    )
+    let mut sections = vec![
+        ("catalog".to_string(), catalog),
+        ("imports".to_string(), imports),
+    ];
+    if !data.ids.is_empty() {
+        let entry = |id: Value, places: &[Place]| {
+            let places: Vec<Value> = places.iter().map(place_json).collect();
+            json!({"id": id, "places": places})
+        };
+        let mut ids: Vec<Value> = (data.ids.ids.iter())
+            .map(|(id, places)| entry(json!(id), places))
+            .collect();
+        if !data.ids.unresolved.is_empty() {
+            ids.push(entry(Value::Null, &data.ids.unresolved));
+        }
+        sections.push(("ids".to_string(), ids));
+    }
+    (header, sections)
 }
 
 /// `generate_graph_parts`: the graph as one string, or parts that each fit the size cap.
@@ -983,9 +1103,10 @@ pub fn generate_parts(
     files: &[SourceFile],
     root: &Path,
     json_format: bool,
+    with_ids: bool,
     max_bytes: usize,
 ) -> Vec<String> {
-    let data = graph_data(files, root);
+    let data = graph_data(files, root, with_ids, &Cancel::default());
     if json_format {
         let (header, sections) = json_sections(&data);
         return sizecap::split_json(&header, &sections, Some(max_bytes), None);

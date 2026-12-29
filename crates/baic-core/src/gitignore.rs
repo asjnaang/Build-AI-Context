@@ -4,7 +4,7 @@
 use crate::text::py_rstrip;
 use regex::Regex;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const DIR_MARK_CG: &str = "(?P<ps_d>/)";
@@ -226,6 +226,11 @@ impl Spec {
 
     /// `match_file` on a root-relative POSIX path.
     pub fn matches(&self, path: &str) -> bool {
+        self.decide(path).unwrap_or(false)
+    }
+
+    /// Whether the rules hide a path or bring it back, or `None` when no rule names it.
+    pub fn decide(&self, path: &str) -> Option<bool> {
         let path = path
             .strip_prefix('/')
             .or_else(|| path.strip_prefix("./"))
@@ -234,7 +239,7 @@ impl Spec {
             .iter()
             .rev()
             .find(|(regex, _)| regex.is_match(path))
-            .is_some_and(|(_, include)| *include)
+            .map(|(_, include)| *include)
     }
 }
 
@@ -262,6 +267,80 @@ pub fn read_lines(path: &Path) -> Vec<String> {
         .filter(|line| compile(line).is_ok())
         .map(str::to_string)
         .collect()
+}
+
+/// The rules of a repository's `info/exclude`, when `folder` is the top of one.
+pub fn read_exclude_lines(folder: &Path) -> Vec<String> {
+    match git_dir(folder) {
+        Some(dir) => read_lines(&dir.join("info/exclude")),
+        None => Vec::new(),
+    }
+}
+
+/// The folder git keeps a repository's shared files in. Worktrees and submodules have a `.git` file that names theirs.
+fn git_dir(folder: &Path) -> Option<PathBuf> {
+    let git = folder.join(".git");
+    if git.is_dir() {
+        return Some(git);
+    }
+    if !git.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(git).ok()?;
+    let dir = folder.join(text.strip_prefix("gitdir:")?.trim());
+    Some(match std::fs::read_to_string(dir.join("commondir")) {
+        Ok(common) => dir.join(common.trim()),
+        Err(_) => dir,
+    })
+}
+
+/// The rules of the folders above the scanned one, up to the top of its repository.
+pub struct Above {
+    /// The scanned folder, relative to the top.
+    prefix: String,
+    spec: Spec,
+}
+
+impl Above {
+    /// `None` when `root` is the top of a repository or in none, or when these rules hide `root` itself:
+    /// whoever scans an ignored folder wants what is in it.
+    pub fn of(root: &Path) -> Option<Above> {
+        if root.join(".git").exists() {
+            return None;
+        }
+        let top = root.ancestors().skip(1).find(|p| p.join(".git").exists())?;
+        let prefix = crate::scan::rel_text(root, top)?;
+        let mut lines = read_exclude_lines(top);
+        lines.extend(read_lines(&top.join(".gitignore")));
+        for (slash, _) in prefix.match_indices('/') {
+            let folder = &prefix[..slash];
+            lines.extend(rebase(
+                &read_lines(&top.join(folder).join(".gitignore")),
+                folder,
+            ));
+        }
+        let spec = Spec::from_lines(&lines).ok()?;
+        let ends = prefix.match_indices('/').map(|(i, _)| i);
+        for end in ends.chain([prefix.len()]) {
+            let folder = &prefix[..end];
+            // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of
+            // another folder: a rule such as "_*" is not about this one.
+            let other = format!(
+                "{}\u{1}/_",
+                &folder[..folder.rfind('/').map_or(0, |i| i + 1)]
+            );
+            if spec.matches(&format!("{folder}/"))
+                || spec.matches(&format!("{folder}/_")) && !spec.matches(&other)
+            {
+                return None;
+            }
+        }
+        Some(Above { prefix, spec })
+    }
+
+    pub fn matches(&self, path: &str) -> bool {
+        self.spec.matches(&format!("{}/{path}", self.prefix))
+    }
 }
 
 /// cp1252 with Python's `errors="ignore"`: the five undefined bytes are dropped.

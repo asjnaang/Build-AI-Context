@@ -253,18 +253,69 @@ private fun walkFiles(root: Path): List<Path> {
 }
 
 private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<String>): GitIgnoreTree {
-    val files = HashMap<String, GitIgnore>()
+    val folders = sortedSetOf("")
     for (path in walked) {
-        if (path.fileName.toString() != ".gitignore") continue
         val rel = posixRel(root, path)
-        if (shouldSkipByDir(rel, excludedDirs)) continue
-        // Bytes that are not UTF-8 must not switch the other rules off.
-        val text = try {
-            String(Files.readAllBytes(path), StandardCharsets.UTF_8)
-        } catch (_: java.io.IOException) {
-            continue
+        val folder = when {
+            path.fileName.toString() == ".gitignore" || path.fileName.toString() == ".git" -> rel.substringBeforeLast('/', "")
+            rel.endsWith("/.git/HEAD") -> rel.removeSuffix("/.git/HEAD")
+            else -> continue
         }
-        files[rel.substringBeforeLast('/', "")] = GitIgnore(text)
+        if (!shouldSkipByDir(folder, excludedDirs)) folders.add(folder)
     }
-    return GitIgnoreTree(files)
+    return GitIgnoreTree(folders.associateWith { ignoreRules(root.resolve(it)) }, rulesAbove(root))
+}
+
+/** The rules a folder adds: a repository's `info/exclude`, then its `.gitignore`, which wins. */
+private fun ignoreRules(folder: Path): List<GitIgnore> =
+    listOfNotNull(gitDir(folder)?.resolve("info/exclude"), folder.resolve(".gitignore")).mapNotNull { file ->
+        // Bytes that are not UTF-8 must not switch the other rules off.
+        try {
+            if (Files.isRegularFile(file)) GitIgnore(String(Files.readAllBytes(file), StandardCharsets.UTF_8)) else null
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
+
+/** The folder git keeps a repository's shared files in. Worktrees and submodules have a `.git` file that names theirs. */
+private fun gitDir(folder: Path): Path? {
+    val git = folder.resolve(".git")
+    if (Files.isDirectory(git)) return git
+    if (!Files.isRegularFile(git)) return null
+    return try {
+        val text = Files.readString(git)
+        if (!text.startsWith("gitdir:")) return null
+        val dir = folder.resolve(text.removePrefix("gitdir:").trim())
+        val common = dir.resolve("commondir")
+        if (Files.isRegularFile(common)) dir.resolve(Files.readString(common).trim()) else dir
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: java.nio.file.InvalidPathException) {
+        null
+    }
+}
+
+/**
+ * The rules above the scanned folder, up to the top of its repository. Null when it is the top or in no repository,
+ * or when these rules hide the folder itself: whoever scans an ignored folder wants what is in it.
+ */
+private fun rulesAbove(folder: Path): RulesAbove? {
+    val root = try {
+        folder.toRealPath()
+    } catch (_: java.io.IOException) {
+        return null
+    }
+    if (Files.exists(root.resolve(".git"))) return null
+    val top = generateSequence(root.parent) { it.parent }.firstOrNull { Files.exists(it.resolve(".git")) } ?: return null
+    val prefix = posixRel(top, root)
+    val parts = prefix.split('/')
+    val between = parts.indices.map { parts.take(it).joinToString("/") }
+    val tree = GitIgnoreTree(between.associateWith { ignoreRules(top.resolve(it)) })
+    // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of another
+    // folder: a rule such as "_*" is not about this one.
+    val hidden = (between.drop(1) + prefix).any {
+        val other = it.substring(0, it.lastIndexOf('/') + 1) + "\u0001/_"
+        tree.ignores(it) || (tree.ignores("$it/_") && !tree.ignores(other))
+    }
+    return if (hidden) null else RulesAbove(tree, prefix)
 }
