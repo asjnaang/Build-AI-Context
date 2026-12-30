@@ -94,6 +94,7 @@ private class SkippedFolders(private val root: Path, private val policy: EngineP
         val rules = policy.excludedDirsWhen[name]
         when {
             rules == null -> name != GENERATED_FILES_DIR && isSkippedName(name)
+            place.parent.fileName?.toString() in rules["in"].orEmpty() -> true
             rules["holds"].orEmpty().any { Files.exists(place.resolve(it)) } -> true
             else -> rules["beside"]?.let { patterns -> hasFile(place.parent, patterns) } ?: false
         }

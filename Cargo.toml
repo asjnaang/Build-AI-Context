@@ -16,7 +16,7 @@ typeshare = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 sha2 = "0.10"
 rayon = "1"
-tree-sitter = "0.25"
+tree-sitter = "0.27"
 tree-sitter-python = "0.25"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 libz-sys = { version = "1", default-features = false, features = ["static"] }

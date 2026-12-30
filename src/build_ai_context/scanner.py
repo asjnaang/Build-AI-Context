@@ -319,8 +319,10 @@ def is_junk_folder(folder: Path, beside: Iterable[str]) -> bool:
     when = EXCLUDED_DIRS_WHEN.get(folder.name)
     if when is None:
         return _is_skipped_name(folder.name)
-    return any(path_matches_any_pattern(name, when.get("beside", ())) for name in beside) or any(
-        (folder / name).exists() for name in when.get("holds", ())
+    return (
+        folder.parent.name in when.get("in", ())
+        or any(path_matches_any_pattern(name, when.get("beside", ())) for name in beside)
+        or any((folder / name).exists() for name in when.get("holds", ()))
     )
 
 

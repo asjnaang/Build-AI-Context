@@ -114,7 +114,7 @@ data class EnginePolicy(
     val categoryDescriptions: Map<String, String>,
     val specialFilenames: List<String>,
     val defaultExcludedDirs: List<String>,
-    /** Folders skipped only with a file of the "beside" names next to them, or one of the "holds" entries in them. */
+    /** Folders skipped only in an "in" folder, with a "beside" file next to them, or with a "holds" entry in them. */
     val excludedDirsWhen: Map<String, Map<String, List<String>>>,
     val defaultExcludedPrefixes: List<String>,
     val extraExcludedPatterns: List<String>,
