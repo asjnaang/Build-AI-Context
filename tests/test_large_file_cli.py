@@ -929,7 +929,7 @@ def test_force_ignored_brings_in_all_of_a_listed_folder(tmp_path, pattern):
 
 def test_credential_files_come_in_when_asked_for(tmp_path):
     root = _mixed_workspace(tmp_path)
-    names = [".env", ".env.local", "id_rsa", "server.key", "server.pem"]
+    names = [".env", ".env.local", "id_ed25519", "id_rsa", "server.key", "server.pem"]
     for name in [*names, "upper.PEM"]:
         (root / "plain" / name).write_text("A=1\n")
     if os.name == "nt":  # capitals count there, as in the check that keeps these files out

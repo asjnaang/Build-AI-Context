@@ -109,7 +109,7 @@ options:
                         pbpaste.
   --include-secret-files
                         Include text files that look like secrets: .env files,
-                        *.pem, *.key, id_rsa and Firebase configs.
+                        *.pem, *.key, id_rsa, id_ed25519 and Firebase configs.
                         Certificates and keystores also need their extension
                         in --force-include-formats.
   --fancy-ui            Use checkbox-style interactive selection with

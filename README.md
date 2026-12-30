@@ -207,7 +207,7 @@ export, and you can run several exports in one session.
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
-| `--include-secret-files` | Include `.env` files, `*.pem`, `*.key`, `id_rsa` and Firebase configs (careful!) | `--include-secret-files` |
+| `--include-secret-files` | Include `.env` files, `*.pem`, `*.key`, `id_rsa`, `id_ed25519` and Firebase configs (careful!) | `--include-secret-files` |
 | `--redact` | Redact secrets from output | `--redact` |
 | `--restore` | Rebuild the exact files from a `tar-gz` export | `baic --restore ./export-dir` |
 | `--update-headers` | Add or repair path headers in Python and front-end source files | `baic --update-headers .` |
@@ -508,7 +508,7 @@ baic . --non-interactive --paths .gen_files/git_commit_exports/run \
 ### Secrets (Known secret-like paths skipped by default; include with `--include-secret-files`)
 
 - `.env` files and variants
-- Private keys (`*.pem`, `*.key`, `id_rsa`)
+- Private keys (`*.pem`, `*.key`, `id_rsa`, `id_ed25519`)
 - Certificates, keystores, Firebase configs. Certificates and keystores also need their extension in
   `--force-include-formats`, such as `.crt` or `.p12`
 

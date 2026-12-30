@@ -850,6 +850,7 @@ mod tests {
         let all = [
             ".env",
             ".env.local",
+            "id_ed25519",
             "id_rsa",
             "server.key",
             "server.pem",
@@ -858,7 +859,7 @@ mod tests {
         for name in all {
             std::fs::write(dir.path().join(name), "A=1\n").unwrap();
         }
-        let names: &[&str] = if cfg!(windows) { &all } else { &all[..5] };
+        let names: &[&str] = if cfg!(windows) { &all } else { &all[..6] };
         std::fs::write(dir.path().join("slides.key"), "PK\0\0").unwrap();
         for (skip_secret_files, wanted) in [(true, &names[..0]), (false, names)] {
             let options = ScanOptions {

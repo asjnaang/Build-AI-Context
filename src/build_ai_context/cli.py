@@ -316,8 +316,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-secret-files",
         action="store_true",
-        help="Include text files that look like secrets: .env files, *.pem, *.key, id_rsa and "
-        "Firebase configs. Certificates and keystores also need their extension in --force-include-formats.",
+        help="Include text files that look like secrets: .env files, *.pem, *.key, id_rsa, "
+        "id_ed25519 and Firebase configs. Certificates and keystores also need their extension in --force-include-formats.",
     )
     parser.add_argument(
         "--fancy-ui",
