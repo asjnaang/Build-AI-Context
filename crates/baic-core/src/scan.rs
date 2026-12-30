@@ -858,7 +858,7 @@ mod tests {
         }
         let names: &[&str] = if cfg!(windows) { &all } else { &all[..5] };
         std::fs::write(dir.path().join("slides.key"), "PK\0\0").unwrap();
-        for (skip_secret_files, wanted) in [(true, &names[..0]), (false, &names[..])] {
+        for (skip_secret_files, wanted) in [(true, &names[..0]), (false, names)] {
             let options = ScanOptions {
                 skip_secret_files,
                 ..Default::default()
