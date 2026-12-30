@@ -94,8 +94,8 @@ options:
                         files they import and the diff.
   --keywords [KEYWORDS ...]
                         Keywords to search in file content (non-interactive
-                        mode), separated by spaces or commas. Quote a keyword
-                        with spaces, and write \, for a comma in one.
+                        mode), separated by spaces. Quote a keyword with
+                        spaces; a comma is part of the keyword.
   --exclude-paths [EXCLUDE_PATHS ...]
                         Files or folders to skip, separated by spaces or
                         commas: existing ones are never scanned or read.
