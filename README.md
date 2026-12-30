@@ -476,8 +476,8 @@ Redaction covers patterns such as API keys, tokens, passwords, and private keys 
 - **Dependencies and build output**: `node_modules`, `__pycache__`, `.venv`, `.gradle`, `Pods`, `build`, `dist`, `out`, `target`
   and many more, for web, Python, Java, iOS, Android, Flutter, .NET, C++, Rust, Go, PHP, Ruby and others. The whole
   list is in [`ide/policy/policy.json`](ide/policy/policy.json)
-- **Only sometimes**: `bin` beside a .NET project file, `env` when it is a Python environment, and `vendor` when it holds
-  downloaded packages. Otherwise their files are exported like any others
+- **Only sometimes**: `bin` beside a .NET project file, `env` when it is a Python or conda environment, `vendor` when it holds
+  downloaded Go or PHP packages, and `vendor/bundle`. Otherwise their files are exported like any others
 - **Tool folders**: `.git`, `.idea`, `.vscode` and the like, but not `.github`
 - **Generated outputs**: `.gen_files` folders, plus legacy `exported_sources*` folders for backward compatibility
 - **Lock files**: `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`

@@ -243,8 +243,9 @@
   ],
   "excludedDirsWhen": {
     "bin": { "beside": ["*.csproj", "*.fsproj", "*.vbproj"] },
-    "env": { "holds": ["pyvenv.cfg"] },
-    "vendor": { "holds": ["modules.txt", "autoload.php", "bundle"] }
+    "bundle": { "in": ["vendor"] },
+    "env": { "holds": ["pyvenv.cfg", "conda-meta"] },
+    "vendor": { "holds": ["modules.txt", "autoload.php"] }
   },
   "defaultExcludedPrefixes": [
     "exported_sources"

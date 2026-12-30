@@ -681,13 +681,16 @@
       ]
     },
     {
-      "name": "an env folder is skipped only as a Python environment",
+      "name": "an env folder is skipped only as a Python or conda environment",
       "files": {
         "env/a.txt": "",
+        "conda/env/conda-meta/history": "",
+        "conda/env/lib/python3.12/site-packages/pkg/a.txt": "",
         "py/env/pyvenv.cfg": "",
         "py/env/b.txt": ""
       },
       "ignored": [
+        "conda/env/lib/python3.12/site-packages/pkg/a.txt",
         "py/env/b.txt"
       ]
     },
@@ -698,14 +701,36 @@
         "go/vendor/modules.txt": "",
         "go/vendor/b.txt": "",
         "php/vendor/autoload.php": "",
-        "php/vendor/c.txt": "",
-        "ruby/vendor/bundle/d.txt": ""
+        "php/vendor/c.txt": ""
       },
       "ignored": [
         "go/vendor/modules.txt",
         "go/vendor/b.txt",
-        "php/vendor/c.txt",
-        "ruby/vendor/bundle/d.txt"
+        "php/vendor/c.txt"
+      ]
+    },
+    {
+      "name": "code beside vendor/bundle stays in, and so does a bundle folder elsewhere",
+      "files": {
+        "vendor/bundle/d.txt": "",
+        "vendor/mylib/own.txt": "",
+        "src/bundle/e.txt": ""
+      },
+      "ignored": [
+        "vendor/bundle/d.txt"
+      ]
+    },
+    {
+      "name": "vendor/bundle stays out of a forced folder",
+      "force": [
+        "app"
+      ],
+      "files": {
+        "app/vendor/bundle/d.txt": "",
+        "app/vendor/mylib/own.txt": ""
+      },
+      "ignored": [
+        "app/vendor/bundle/d.txt"
       ]
     },
     {
