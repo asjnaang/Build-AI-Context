@@ -409,7 +409,8 @@ src/cli.py --> src/models.py,
 ```
 
 Files that many other files import come first (ranked with PageRank over the project's own imports, like
-Aider's repo map). Each definition carries its line number so the AI can point to it. `--format json` gives the
+Aider's repo map). Each definition carries its line number so the AI can point to it. In TypeScript and JavaScript,
+exported constants (`export const NAME`) are listed as `const`; local ones are not. `--format json` gives the
 same facts for other tools.
 
 **UI identifiers.** The graph ends with an `ids` section when the project has any: where each identifier is declared

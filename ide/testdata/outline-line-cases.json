@@ -1,0 +1,62 @@
+{
+  "about": "Source text and the outline it gets, as kind, name and the line the definition stands on. The CLI, the Rust core and the Kotlin engine give the same answer.",
+  "cases": [
+    {
+      "name": "TypeScript after blank lines",
+      "suffix": ".ts",
+      "text": "// a\n\n\nexport function f() {}\n\n\nclass C {}\n\n\nconst g = () => 1\n\n\ninterface I {}\n\n\ntype T = 1\n",
+      "symbols": [
+        "fn f @4",
+        "class C @7",
+        "fn g @10",
+        "interface I @13",
+        "type T @16"
+      ]
+    },
+    {
+      "name": "Windows line ends",
+      "suffix": ".ts",
+      "text": "// a\r\n\r\n\r\nfunction f() {}\r\n\r\nclass C {}\r\n",
+      "symbols": [
+        "fn f @4",
+        "class C @6"
+      ]
+    },
+    {
+      "name": "blank lines that hold spaces, indented code",
+      "suffix": ".js",
+      "text": "{\n  \n\t\n  function f() {}\n\n\tclass C {}\n}\n",
+      "symbols": [
+        "fn f @4",
+        "class C @6"
+      ]
+    },
+    {
+      "name": "blank lines at the start of the file",
+      "suffix": ".js",
+      "text": "\n\n\nfunction f() {}\n",
+      "symbols": [
+        "fn f @4"
+      ]
+    },
+    {
+      "name": "no blank lines",
+      "suffix": ".js",
+      "text": "function f() {}\nclass C {}\n",
+      "symbols": [
+        "fn f @1",
+        "class C @2"
+      ]
+    },
+    {
+      "name": "Dart after blank lines",
+      "suffix": ".dart",
+      "text": "// a\n\n\nclass D {}\n\n\nmixin M {}\n\n\nvoid f() {}\n",
+      "symbols": [
+        "class D @4",
+        "class M @7",
+        "fn f @10"
+      ]
+    }
+  ]
+}
