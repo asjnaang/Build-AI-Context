@@ -29,6 +29,8 @@ EXCLUDED_DIRS_WHEN: dict[str, dict[str, list[str]]] = _policy["excludedDirsWhen"
 DEFAULT_EXCLUDED_PREFIXES: set[str] = set(_policy["defaultExcludedPrefixes"])
 EXTRA_EXCLUDED_PATTERNS: set[str] = set(_policy["extraExcludedPatterns"])
 DEFAULT_SECRET_PATTERNS: set[str] = set(_policy["defaultSecretPatterns"])
+# Those of them that --include-secret-files brings in as text.
+TEXT_SECRET_PATTERNS: set[str] = set(_policy["textSecretPatterns"])
 CATEGORY_DESCRIPTIONS: dict[str, str] = dict(_policy["categoryDescriptions"])
 CATEGORY_ALIASES: dict[str, str] = dict(_policy["categoryAliases"])
 

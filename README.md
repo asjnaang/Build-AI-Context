@@ -207,7 +207,7 @@ export, and you can run several exports in one session.
 | `--binary-policy` | `include` (default), `skip`, or `compressed-only` | `--binary-policy compressed-only` |
 | `--output-dir` | Custom output folder | `--output-dir ./my-bundles` |
 | `--project-overview` | Generate architecture overview | `--project-overview` |
-| `--include-secret-files` | Include .env, keys, etc. (careful!) | `--include-secret-files` |
+| `--include-secret-files` | Include `.env` files, `*.pem`, `*.key`, `id_rsa` and Firebase configs (careful!) | `--include-secret-files` |
 | `--redact` | Redact secrets from output | `--redact` |
 | `--restore` | Rebuild the exact files from a `tar-gz` export | `baic --restore ./export-dir` |
 | `--update-headers` | Add or repair path headers in Python and front-end source files | `baic --update-headers .` |
@@ -508,7 +508,8 @@ baic . --non-interactive --paths .gen_files/git_commit_exports/run \
 
 - `.env` files and variants
 - Private keys (`*.pem`, `*.key`, `id_rsa`)
-- Certificates, keystores, Firebase configs
+- Certificates, keystores, Firebase configs. Certificates and keystores also need their extension in
+  `--force-include-formats`, such as `.crt` or `.p12`
 
 These exclusions match known file and path patterns; they do not detect or remove credentials embedded in ordinary source files. `--redact` replaces common credential patterns only in text transport, and is off by default. Review the selected files and output before sharing.
 

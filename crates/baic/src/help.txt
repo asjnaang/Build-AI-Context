@@ -108,8 +108,10 @@ options:
                         Read the Task Contract from the macOS clipboard using
                         pbpaste.
   --include-secret-files
-                        Include files that look like secrets (.env, *.pem,
-                        *.key, keystores, etc.).
+                        Include text files that look like secrets: .env files,
+                        *.pem, *.key, id_rsa and Firebase configs.
+                        Certificates and keystores also need their extension
+                        in --force-include-formats.
   --fancy-ui            Use checkbox-style interactive selection with
                         questionary.
   --project-overview    Generate PROJECT_OVERVIEW.txt alongside the manifest
