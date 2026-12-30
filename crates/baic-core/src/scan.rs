@@ -128,10 +128,12 @@ fn is_skipped_name(name: &str) -> bool {
 /// to it matches one of the patterns.
 fn is_junk_folder(folder: &Path, name: &str, beside: impl Fn(&[String]) -> bool) -> bool {
     let when = &scan_policy().excluded_dirs_when;
-    match when.iter().find(|(dir, _, _)| dir == name) {
-        Some((_, near, holds)) => {
-            !near.is_empty() && beside(near)
-                || holds.iter().any(|entry| folder.join(entry).exists())
+    match when.iter().find(|(dir, _)| dir == name) {
+        Some((_, when)) => {
+            let parent = folder.parent().and_then(Path::file_name);
+            when.inside.iter().any(|dir| parent == Some(dir.as_ref()))
+                || !when.beside.is_empty() && beside(&when.beside)
+                || when.holds.iter().any(|entry| folder.join(entry).exists())
         }
         None => name != GENERATED_FILES_DIR && is_skipped_name(name),
     }
