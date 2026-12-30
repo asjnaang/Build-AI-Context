@@ -68,16 +68,11 @@ from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_a
 
 
 class SplitListAction(argparse.Action):
-    """Take values separated by spaces, commas or both.
-
-    A keyword keeps the spaces it is quoted with, and "\\," in it is a comma.
-    """
+    """Take values separated by spaces, commas or both."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         del parser, option_string
-        separator = "," if self.dest == "keywords" else r"[,;\s]"
-        parts = [p for v in values for p in re.split(separator, v.replace("\\,", "\0"))]
-        found = [part.replace("\0", ",").strip() for part in parts if part.strip()]
+        found = [part for value in values for part in re.split(r"[,;\s]", value) if part]
         if values and not found:
             raise argparse.ArgumentError(self, "no value given")
         setattr(namespace, self.dest, found)
@@ -287,11 +282,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--keywords",
-        action=SplitListAction,
         nargs="*",
         default=[],
-        help="Keywords to search in file content (non-interactive mode), separated by spaces or "
-        "commas. Quote a keyword with spaces, and write \\, for a comma in one.",
+        help="Keywords to search in file content (non-interactive mode), separated by spaces. "
+        "Quote a keyword with spaces; a comma is part of the keyword.",
     )
     parser.add_argument(
         "--exclude-paths",

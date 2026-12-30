@@ -90,7 +90,7 @@ EXTRA = {
         "paths-tree": ["--tree", "--paths", "sub"],
         "forced-paths-graph": ["--graph", "--paths", "ignored_dir", "sub", "--force-ignored"],
         "keywords": ["--keywords", "LINE_7", "--transport", "text"],
-        "keywords-commas": ["--keywords", "LINE_7,no\\,such", "zzz", "--transport", "text"],
+        "keywords-commas": ["--keywords", "LINE_7,x", "LINE_7", "--transport", "text"],
         "categories-commas": ["--categories", "python,config_docs", "web_ui", "--transport", "text"],
         "formats-commas": ["--all", "--force-include-formats", ".rs,.zip", "--exclude-formats", ".md,json"],
         "categories": ["--categories", "python", "--transport", "text"],

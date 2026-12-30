@@ -126,19 +126,13 @@ fn lookup(option: &str) -> Result<(&'static str, Kind), String> {
     }
 }
 
-/// `SplitListAction`: values separated by spaces, commas or both. A keyword keeps the spaces it is quoted with,
-/// and `\\,` in it is a comma.
+/// `SplitListAction`: values separated by spaces, commas or both.
 fn split_list(name: &str, values: &[String]) -> Result<Vec<String>, String> {
-    let separates = |c: char| c == ',' || name != "--keywords" && (c == ';' || is_py_space(c));
     let found: Vec<String> = values
         .iter()
-        .flat_map(|value| {
-            let value = value.replace("\\,", "\0");
-            let parts = value.split(separates).map(|p| p.replace('\0', ","));
-            parts.collect::<Vec<_>>()
-        })
-        .map(|part| part.trim_matches(is_py_space).to_string())
+        .flat_map(|value| value.split(|c: char| matches!(c, ',' | ';') || is_py_space(c)))
         .filter(|part| !part.is_empty())
+        .map(str::to_string)
         .collect();
     if found.is_empty() && !values.is_empty() {
         return Err(format!("argument {name}: no value given"));
@@ -226,7 +220,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 args.paths = values;
             }
             "--changed" => args.changed = Some(one()),
-            "--keywords" => args.keywords = split_list(name, &values)?,
+            "--keywords" => args.keywords = values,
             "--exclude-paths" => args.exclude_paths = values,
             "--exclude-formats" => args.exclude_formats = values,
             "--force-ignored" => args.force_ignored = true,
@@ -1217,9 +1211,9 @@ mod tests {
         assert_eq!(args.categories, ["python", "web_ui", "go"]);
         let args = parsed(&["--force-include-formats", ".rs, .zip"]).unwrap();
         assert_eq!(args.force_include_formats, [".rs", ".zip"]);
-        let args = parsed(&["--keywords", r"add(a\, b),x", "def login"]).unwrap();
-        assert_eq!(args.keywords, ["add(a, b)", "x", "def login"]);
-        let error = parsed(&["--keywords", ","]).unwrap_err();
-        assert_eq!(error, "argument --keywords: no value given");
+        let args = parsed(&["--keywords", "add(a, b)", "def login"]).unwrap();
+        assert_eq!(args.keywords, ["add(a, b)", "def login"]);
+        let error = parsed(&["--categories", ","]).unwrap_err();
+        assert_eq!(error, "argument --categories: no value given");
     }
 }

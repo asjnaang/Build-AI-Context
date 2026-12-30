@@ -214,9 +214,9 @@ export, and you can run several exports in one session.
 | `--version` | Show version | `--version` |
 
 Options that take several values accept spaces, commas or both: `--exclude-formats .json .md` and
-`--exclude-formats .json,.md` do the same. Commas separate keywords too. Quote a keyword that holds spaces, and write
-`\,` for a comma in one: `--keywords "def login" 'add(a\, b)'`. A path with a comma in its name can't be given; name the
-folder around it.
+`--exclude-formats .json,.md` do the same. `--keywords` is the exception: only spaces separate keywords, a comma is part
+of one, and a keyword that holds spaces is quoted, as in `--keywords "def login" "add(a, b)"`. In the VS Code and
+JetBrains panels, spaces and commas both separate keywords. A path with a comma in its name can't be given; name the folder around it.
 
 ### Including project-specific formats
 
