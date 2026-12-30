@@ -38,6 +38,10 @@ jobs:
       - name: Builds on the oldest Rust that crates/baic/Cargo.toml promises
         run: |
           oldest=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' crates/baic/Cargo.toml)
+          if [ -z "$oldest" ]; then
+            echo "::error file=crates/baic/Cargo.toml::No rust-version found, so there is no oldest Rust to build with."
+            exit 1
+          fi
           rustup toolchain install "$oldest" --profile minimal
           cargo "+$oldest" check --workspace --locked
       - name: Plugin engine layout
