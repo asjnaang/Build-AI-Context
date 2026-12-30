@@ -157,7 +157,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Include supported files under explicit --paths even when those paths "
             "are excluded by .gitignore or generated-file/default exclusion rules. "
-            "Secret-like files still require --include-secret-files."
+            "Dependency and build folders inside them, such as node_modules, need to be "
+            "listed themselves. Secret-like files still require --include-secret-files."
         ),
     )
     parser.add_argument(

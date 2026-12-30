@@ -24,6 +24,8 @@ CATEGORY_EXTENSIONS: dict[str, set[str]] = {
 }
 SPECIAL_FILENAMES: set[str] = set(_policy["specialFilenames"])
 DEFAULT_EXCLUDED_DIRS: set[str] = set(_policy["defaultExcludedDirs"])
+# Skipped even in a folder given with --force-ignored, unlike earlier exports.
+JUNK_DIRS: set[str] = DEFAULT_EXCLUDED_DIRS - {GENERATED_FILES_DIR}
 DEFAULT_EXCLUDED_PREFIXES: set[str] = set(_policy["defaultExcludedPrefixes"])
 EXTRA_EXCLUDED_PATTERNS: set[str] = set(_policy["extraExcludedPatterns"])
 DEFAULT_SECRET_PATTERNS: set[str] = set(_policy["defaultSecretPatterns"])
