@@ -844,10 +844,19 @@ mod tests {
     #[test]
     fn credential_files_come_in_when_asked_for() {
         let dir = tempfile::tempdir().unwrap();
-        let names = [".env", ".env.local", "id_rsa", "server.key", "server.pem"];
-        for name in names.iter().chain(&["upper.PEM"]) {
+        // Capitals count on Windows only, as in the check that keeps these files out.
+        let all = [
+            ".env",
+            ".env.local",
+            "id_rsa",
+            "server.key",
+            "server.pem",
+            "upper.PEM",
+        ];
+        for name in all {
             std::fs::write(dir.path().join(name), "A=1\n").unwrap();
         }
+        let names: &[&str] = if cfg!(windows) { &all } else { &all[..5] };
         std::fs::write(dir.path().join("slides.key"), "PK\0\0").unwrap();
         for (skip_secret_files, wanted) in [(true, &names[..0]), (false, &names[..])] {
             let options = ScanOptions {

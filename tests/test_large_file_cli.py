@@ -1,5 +1,6 @@
 """Tests for oversized-file UX and non-interactive all-file exports."""
 import json
+import os
 import pytest
 from pathlib import Path
 
@@ -931,6 +932,8 @@ def test_credential_files_come_in_when_asked_for(tmp_path):
     names = [".env", ".env.local", "id_rsa", "server.key", "server.pem"]
     for name in [*names, "upper.PEM"]:
         (root / "plain" / name).write_text("A=1\n")
+    if os.name == "nt":  # capitals count there, as in the check that keeps these files out
+        names.append("upper.PEM")
     (root / "plain/slides.key").write_bytes(b"PK\0\0")
     (root / ".gitignore").write_text("plain/*\n!plain/notes.md\n")
     paths = ["--force-ignored", "--paths", "plain"]
