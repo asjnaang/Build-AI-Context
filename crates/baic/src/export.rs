@@ -8,6 +8,7 @@ use baic_core::paths::{expanduser, resolve};
 use baic_core::pipeline;
 use baic_core::scan::{self, ReadMode, ScanOptions, SourceFile};
 use baic_core::select;
+use baic_core::text::is_py_space;
 use baic_core::writer;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -125,6 +126,20 @@ fn lookup(option: &str) -> Result<(&'static str, Kind), String> {
     }
 }
 
+/// `SplitListAction`: values separated by spaces, commas or both.
+fn split_list(name: &str, values: &[String]) -> Result<Vec<String>, String> {
+    let found: Vec<String> = values
+        .iter()
+        .flat_map(|value| value.split(|c: char| matches!(c, ',' | ';') || is_py_space(c)))
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect();
+    if found.is_empty() && !values.is_empty() {
+        return Err(format!("argument {name}: no value given"));
+    }
+    Ok(found)
+}
+
 fn is_option(arg: &str) -> bool {
     arg.starts_with('-') && arg.len() > 1 && arg.parse::<f64>().is_err()
 }
@@ -198,7 +213,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
                 args.select_all = true;
                 args.non_interactive = true;
             }
-            "--categories" => args.categories = values,
+            "--categories" => args.categories = split_list(name, &values)?,
             // Naming paths is already the selection, so nothing is asked.
             "--paths" => {
                 args.non_interactive |= !values.is_empty();
@@ -209,7 +224,7 @@ pub fn parse(argv: &[String]) -> Result<ExportArgs, String> {
             "--exclude-paths" => args.exclude_paths = values,
             "--exclude-formats" => args.exclude_formats = values,
             "--force-ignored" => args.force_ignored = true,
-            "--force-include-formats" => args.force_include_formats = values,
+            "--force-include-formats" => args.force_include_formats = split_list(name, &values)?,
             "--include-secret-files" => args.include_secret_files = true,
             "--restore" => args.restore = Some(one()),
             "--restore-output" => args.restore_output = Some(one()),
@@ -1179,5 +1194,26 @@ impl baic_core::pipeline::Reporter for CliReporter {
         wizard::select_oversized(files, skipped).map_err(|error| match error {
             Fail::Stderr(m) | Fail::Unexpected(m) => m,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_are_split_at_spaces_and_commas() {
+        let parsed = |words: &[&str]| {
+            let argv: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            parse(&argv)
+        };
+        let args = parsed(&["--categories", "python,web_ui,", "go"]).unwrap();
+        assert_eq!(args.categories, ["python", "web_ui", "go"]);
+        let args = parsed(&["--force-include-formats", ".rs, .zip"]).unwrap();
+        assert_eq!(args.force_include_formats, [".rs", ".zip"]);
+        let args = parsed(&["--keywords", "add(a, b)", "def login"]).unwrap();
+        assert_eq!(args.keywords, ["add(a, b)", "def login"]);
+        let error = parsed(&["--categories", ","]).unwrap_err();
+        assert_eq!(error, "argument --categories: no value given");
     }
 }

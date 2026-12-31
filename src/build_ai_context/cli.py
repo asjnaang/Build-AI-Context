@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +66,16 @@ class ExportPathsAction(argparse.Action):
             setattr(namespace, "non_interactive", True)
 from build_ai_context.update_source_file_headers import DEFAULT_EXCLUDES, walk_and_update
 
+
+class SplitListAction(argparse.Action):
+    """Take values separated by spaces, commas or both."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        del parser, option_string
+        found = [part for value in values for part in re.split(r"[,;\s]", value) if part]
+        if values and not found:
+            raise argparse.ArgumentError(self, "no value given")
+        setattr(namespace, self.dest, found)
 
 
 def report_unmatched_paths(
@@ -157,17 +168,19 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Include supported files under explicit --paths even when those paths "
             "are excluded by .gitignore or generated-file/default exclusion rules. "
-            "Secret-like files still require --include-secret-files."
+            "Dependency and build folders inside them, such as node_modules, need to be "
+            "listed themselves. Secret-like files still require --include-secret-files."
         ),
     )
     parser.add_argument(
         "--force-include-formats",
+        action=SplitListAction,
         nargs="+",
         default=[],
         metavar="EXT",
         help=(
             "Include otherwise unsupported file extensions with --transport tar-gz. "
-            "Values may be written as rs, .rs, or *.rs. Binary files are preserved "
+            "Values may be written as rs, .rs, or *.rs, separated by spaces or commas. Binary files are preserved "
             "byte-for-byte in the compressed payload."
         ),
     )
@@ -243,16 +256,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--categories",
+        action=SplitListAction,
         nargs="*",
         default=[],
-        help="Categories to include in non-interactive mode. Example: --categories python typescript web_ui",
+        help="Categories to include in non-interactive mode, separated by spaces or commas. "
+        "Example: --categories python typescript web_ui",
     )
     parser.add_argument(
         "--paths",
         action=ExportPathsAction,
         nargs="*",
         default=[],
-        help="Relative paths, absolute paths, or filenames to export without prompts. "
+        help="Relative paths, absolute paths, or filenames to export without prompts, separated by "
+        "spaces or commas. "
         "Only these paths are scanned, unless --all is also given.",
     )
     parser.add_argument(
@@ -268,19 +284,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--keywords",
         nargs="*",
         default=[],
-        help="Keywords to search in file content (non-interactive mode).",
+        help="Keywords to search in file content (non-interactive mode), separated by spaces. "
+        "Quote a keyword with spaces; a comma is part of the keyword.",
     )
     parser.add_argument(
         "--exclude-paths",
         nargs="*",
         default=[],
-        help="Files or folders to skip: existing ones are never scanned or read.",
+        help="Files or folders to skip, separated by spaces or commas: existing ones are never "
+        "scanned or read.",
     )
     parser.add_argument(
         "--exclude-formats",
         nargs="*",
         default=[],
-        help="File extensions to remove from the final selected set, such as .json py or *.md.",
+        help="File extensions to remove from the final selected set, such as .json .md, "
+        "separated by spaces or commas.",
     )
     task_group = parser.add_mutually_exclusive_group()
     task_group.add_argument(
@@ -297,7 +316,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-secret-files",
         action="store_true",
-        help="Include files that look like secrets (.env, *.pem, *.key, keystores, etc.).",
+        help="Include text files that look like secrets: .env files, *.pem, *.key, id_rsa, "
+        "id_ed25519 and Firebase configs. Certificates and keystores also need their extension in --force-include-formats.",
     )
     parser.add_argument(
         "--fancy-ui",

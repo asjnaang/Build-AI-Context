@@ -37,6 +37,8 @@ tasks.processResources {
 
 tasks.test {
     useJUnitPlatform()
+    // Shared with the other engines: a change there must rerun these tests.
+    inputs.dir(rootProject.projectDir.resolve("../testdata"))
     systemProperty("baic.testdata", rootProject.projectDir.resolve("../testdata").absolutePath)
     systemProperty("baic.policy", rootProject.projectDir.resolve("../policy/policy.json").absolutePath)
 }

@@ -32,7 +32,8 @@ fun detectCategory(filePath: String): String? {
     for ((category, extensions) in policy.categoryExtensions) {
         if (suffix in extensions) return category
     }
-    return null
+    // Reached only with the option to include secret-like files.
+    return if (pathMatchesAnyPattern(name, policy.textSecretPatterns)) "config_docs" else null
 }
 
 fun splitLines(text: String): List<String> {
@@ -70,12 +71,61 @@ fun sha256OfBytes(data: ByteArray): String {
     return digest.joinToString("") { b -> "%02x".format(b) }
 }
 
-fun matchesForcedPath(rel: String, forced: List<String>): Boolean {
-    val posix = rel.replace('\\', '/').trimEnd('/')
-    if (posix.isEmpty()) return false
-    return forced.any { raw ->
-        val want = raw.replace('\\', '/').trim().trimEnd('/')
-        want.isNotEmpty() && (posix == want || posix.startsWith("$want/") || want.startsWith("$posix/"))
+/** The folders skipped by their name, or by their name and what is around them. Paths are relative to [root]. */
+private class SkippedFolders(private val root: Path, private val policy: EnginePolicy) {
+    private val exact = policy.defaultExcludedDirs.filter { '*' !in it }.toSet()
+    private val wild = policy.defaultExcludedDirs.filter { '*' in it }
+    private val names = HashMap<String, Boolean>()
+    private val junk = HashMap<String, Boolean>()
+    private val within = HashMap<String, Boolean>()
+
+    /** Whether [folder] or one above it is skipped. */
+    fun holds(folder: String): Boolean = folder.isNotEmpty() && within.getOrPut(folder) {
+        holds(parent(folder)) || isSkippedName(name(folder)) || isJunk(folder)
+    }
+
+    /** Whether [folder], or one above it but below [top], holds dependencies, build products or the like. */
+    fun junkIn(folder: String, top: String = ""): Boolean =
+        folder.length > top.length && (isJunk(folder) || junkIn(parent(folder), top))
+
+    private fun isJunk(folder: String): Boolean = junk.getOrPut(folder) {
+        val name = name(folder)
+        val place = root.resolve(folder)
+        val rules = policy.excludedDirsWhen[name]
+        when {
+            rules == null -> name != GENERATED_FILES_DIR && isSkippedName(name)
+            place.parent.fileName?.toString() in rules["in"].orEmpty() -> true
+            rules["holds"].orEmpty().any { Files.exists(place.resolve(it)) } -> true
+            else -> rules["beside"]?.let { patterns -> hasFile(place.parent, patterns) } ?: false
+        }
+    }
+
+    private fun hasFile(folder: Path, patterns: List<String>): Boolean = Files.newDirectoryStream(folder).use { entries ->
+        entries.any { pathMatchesAnyPattern(it.fileName.toString(), patterns) && !Files.isDirectory(it) }
+    }
+
+    private fun isSkippedName(name: String): Boolean =
+        name in exact || names.getOrPut(name) { pathMatchesAnyPattern(name, wild) }
+
+    private fun parent(folder: String) = folder.substringBeforeLast('/', "")
+
+    private fun name(folder: String) = folder.substringAfterLast('/')
+}
+
+/**
+ * Whether the file [rel] is listed or lies in a listed folder, and is no junk in it.
+ * Junk that is listed itself comes in whole.
+ */
+private fun isForced(rel: String, forced: List<String>, folders: SkippedFolders, policy: EnginePolicy): Boolean {
+    val folder = rel.substringBeforeLast('/', "")
+    return forced.any { want ->
+        val top = if (want == ".") "" else want
+        when {
+            rel == want -> true
+            top.isNotEmpty() && !rel.startsWith("$top/") -> false
+            folders.junkIn(top) -> true
+            else -> !folders.junkIn(folder, top) && !pathMatchesAnyPattern(rel, policy.extraExcludedPatterns)
+        }
     }
 }
 
@@ -83,18 +133,9 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     val policy = loadPolicy()
     val root = Path.of(workspace).toAbsolutePath().normalize()
     val walked = walkFiles(root)
-    val gitignore = loadGitignores(root, walked, policy.defaultExcludedDirs)
-    // Force only a listed path that is itself ignored, never ignored items inside a normal one.
-    // "out/*" ignores everything in out but not out itself, so probe a child too.
-    val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString()).filter { raw ->
-        val want = raw.replace('\\', '/').trimEnd('/')
-        want.isNotEmpty() && (
-            shouldSkipByDir(want, policy.defaultExcludedDirs) ||
-                shouldSkipByPrefix(want, policy.defaultExcludedPrefixes) ||
-                pathMatchesAnyPattern(want, policy.extraExcludedPatterns) ||
-                gitignore.ignores(want) || gitignore.ignores("$want/_")
-            )
-    }
+    val folders = SkippedFolders(root, policy)
+    val gitignore = loadGitignores(root, walked, folders)
+    val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString())
     val excludedFormats = options.excludeFormats.flatMap { it.split(',', ';', ' ', '\n', '\r') }
         .mapNotNull { raw ->
             val value = raw.trim().lowercase()
@@ -119,7 +160,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("excluded_format")
             continue
         }
-        val forceThis = matchesForcedPath(rel, forcedPaths) &&
+        val forceThis = isForced(rel, forcedPaths, folders, policy) &&
             ".git" !in rel.split('/') &&
             (options.includeSecretFiles || !pathMatchesAnyPattern(rel, policy.defaultSecretPatterns))
         if (options.excludePaths.any { ex ->
@@ -130,7 +171,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("excluded_path")
             continue
         }
-        if (shouldSkipByDir(rel, policy.defaultExcludedDirs) && !forceThis) {
+        if (folders.holds(rel.substringBeforeLast('/', "")) && !forceThis) {
             bump("default_excluded_dir")
             continue
         }
@@ -222,10 +263,6 @@ internal fun suffixOf(name: String): String {
     return name.substring(i).lowercase()
 }
 
-private fun shouldSkipByDir(relPath: String, dirs: List<String>): Boolean {
-    return relPath.split('/').any { it in dirs }
-}
-
 private fun shouldSkipByPrefix(relPath: String, prefixes: List<String>): Boolean {
     return prefixes.any { relPath.startsWith(it) }
 }
@@ -252,7 +289,7 @@ private fun walkFiles(root: Path): List<Path> {
     return out
 }
 
-private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<String>): GitIgnoreTree {
+private fun loadGitignores(root: Path, walked: List<Path>, skipped: SkippedFolders): GitIgnoreReadings {
     val folders = sortedSetOf("")
     for (path in walked) {
         val rel = posixRel(root, path)
@@ -261,17 +298,23 @@ private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<St
             rel.endsWith("/.git/HEAD") -> rel.removeSuffix("/.git/HEAD")
             else -> continue
         }
-        if (!shouldSkipByDir(folder, excludedDirs)) folders.add(folder)
+        if (!skipped.holds(folder)) folders.add(folder)
     }
-    return GitIgnoreTree(folders.associateWith { ignoreRules(root.resolve(it)) }, rulesAbove(root))
+    val readings = letterCaseReadings(root)
+    val (prefix, above) = rulesAbove(root, readings)
+    val own = folders.associate { listOf(prefix, it).filter(String::isNotEmpty).joinToString("/") to ignoreRules(root.resolve(it)) }
+    return GitIgnoreReadings(treesOf(above + own, readings), prefix, (above + own).values.none { it.any(::hasCapital) })
 }
 
-/** The rules a folder adds: a repository's `info/exclude`, then its `.gitignore`, which wins. */
-private fun ignoreRules(folder: Path): List<GitIgnore> =
+private fun treesOf(rules: Map<String, List<String>>, readings: List<Boolean>): List<GitIgnoreTree> =
+    readings.map { anyCase -> GitIgnoreTree(rules.mapValues { (_, texts) -> texts.map { GitIgnore(it, anyCase) } }) }
+
+/** The rules a folder adds: the text of a repository's `info/exclude`, then of its `.gitignore`, which wins. */
+private fun ignoreRules(folder: Path): List<String> =
     listOfNotNull(gitDir(folder)?.resolve("info/exclude"), folder.resolve(".gitignore")).mapNotNull { file ->
         // Bytes that are not UTF-8 must not switch the other rules off.
         try {
-            if (Files.isRegularFile(file)) GitIgnore(String(Files.readAllBytes(file), StandardCharsets.UTF_8)) else null
+            if (Files.isRegularFile(file)) String(Files.readAllBytes(file), StandardCharsets.UTF_8) else null
         } catch (_: java.io.IOException) {
             null
         }
@@ -296,26 +339,22 @@ private fun gitDir(folder: Path): Path? {
 }
 
 /**
- * The rules above the scanned folder, up to the top of its repository. Null when it is the top or in no repository,
- * or when these rules hide the folder itself: whoever scans an ignored folder wants what is in it.
+ * The way from the top of the repository to the scanned folder, and the rules between them, by folder. Nothing when it
+ * is the top or in no repository, or when these rules hide the folder itself: whoever scans an ignored folder wants
+ * what is in it.
  */
-private fun rulesAbove(folder: Path): RulesAbove? {
+private fun rulesAbove(folder: Path, readings: List<Boolean>): Pair<String, Map<String, List<String>>> {
+    val none = "" to emptyMap<String, List<String>>()
     val root = try {
         folder.toRealPath()
     } catch (_: java.io.IOException) {
-        return null
+        return none
     }
-    if (Files.exists(root.resolve(".git"))) return null
-    val top = generateSequence(root.parent) { it.parent }.firstOrNull { Files.exists(it.resolve(".git")) } ?: return null
+    if (Files.exists(root.resolve(".git"))) return none
+    val top = generateSequence(root.parent) { it.parent }.firstOrNull { Files.exists(it.resolve(".git")) } ?: return none
     val prefix = posixRel(top, root)
     val parts = prefix.split('/')
-    val between = parts.indices.map { parts.take(it).joinToString("/") }
-    val tree = GitIgnoreTree(between.associateWith { ignoreRules(top.resolve(it)) })
-    // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of another
-    // folder: a rule such as "_*" is not about this one.
-    val hidden = (between.drop(1) + prefix).any {
-        val other = it.substring(0, it.lastIndexOf('/') + 1) + "\u0001/_"
-        tree.ignores(it) || (tree.ignores("$it/_") && !tree.ignores(other))
-    }
-    return if (hidden) null else RulesAbove(tree, prefix)
+    val rules = parts.indices.map { parts.take(it).joinToString("/") }.associateWith { ignoreRules(top.resolve(it)) }
+    val above = GitIgnoreReadings(treesOf(rules, readings))
+    return if (above.surelyIgnores("$prefix/") || above.hidesAllIn(prefix)) none else prefix to rules
 }

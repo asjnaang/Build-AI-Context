@@ -86,9 +86,13 @@ EXTRA = {
         "paths-and-all": ["--all", "--paths", "sub", "--transport", "text"],
         "paths-ignored": ["--paths", "ignored_dir", "--transport", "text"],
         "forced-normal-folder": ["--paths", "sub", "--force-ignored", "--transport", "text"],
+        "forced-root": ["--paths", ".", "--force-ignored", "--exclude-paths", "docs", "--transport", "text"],
         "paths-tree": ["--tree", "--paths", "sub"],
         "forced-paths-graph": ["--graph", "--paths", "ignored_dir", "sub", "--force-ignored"],
         "keywords": ["--keywords", "LINE_7", "--transport", "text"],
+        "keywords-commas": ["--keywords", "LINE_7,x", "LINE_7", "--transport", "text"],
+        "categories-commas": ["--categories", "python,config_docs", "web_ui", "--transport", "text"],
+        "formats-commas": ["--all", "--force-include-formats", ".rs,.zip", "--exclude-formats", ".md,json"],
         "categories": ["--categories", "python", "--transport", "text"],
         "secrets-included": ["--all", "--transport", "text", "--include-secret-files"],
     },
@@ -306,7 +310,7 @@ def make_patterns(dest: Path) -> Path:
         "Makefile": "all:\n\techo\n", "Podfile": "pod\n", "dir.with.dots/file.TS": "t\n",
         "upper/README.MD": "# R\n", "ff.py": "a\x0cb\u2028c\n", "empty.py": "",
         "node_modules/m.js": "m\n", "exported_sources_x/e.py": "e\n", "pkg/yarn.lock": "y\n",
-        "pkg/.env.local": "SECRET=1\n", "pkg/id_rsa": "k\n",
+        "pkg/.env.local": "SECRET=1\n", "pkg/id_rsa": "k\n", "pkg/id_ed25519": "k\n",
     }
     records = [{"id": i, "name": f"n{i}", "tags": ["a", "b"], "meta": {"ok": i % 2 == 0, "score": i / 7}} for i in range(400)]
     files["data/big.json"] = json.dumps({"_meta": {"v": 1}, "records": records, "extra": {"x": 1, "y": "é"}}, indent=2)

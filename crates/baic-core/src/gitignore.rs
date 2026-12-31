@@ -3,8 +3,10 @@
 
 use crate::text::py_rstrip;
 use regex::Regex;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const DIR_MARK_CG: &str = "(?P<ps_d>/)";
@@ -208,6 +210,54 @@ fn compile(line: &str) -> Compiled {
     compiled
 }
 
+/// Ends the last name of every rule and path, so a rule cannot match a path through a folder above it.
+const END: char = '\x01';
+
+/// Names with little in common: rules that hide every one hide a whole folder (`out/*`), not some names in it (`_*`).
+const UNLIKE_NAMES: [&str; 5] = ["_", "a", "A", "0", "_a0"];
+
+/// `FolderByFolderRules._end_rule`.
+fn end_rule(line: &str) -> Vec<String> {
+    // git drops spaces at the end, but no tabs.
+    let trimmed = line.trim_end_matches(' ');
+    let rule = if trimmed.len() < line.len() && trimmed.ends_with('\\') {
+        &line[..trimmed.len() + 1]
+    } else {
+        trimmed
+    };
+    if rule.is_empty() || rule.starts_with('#') || rule == "/" || rule == "!/" {
+        return Vec::new();
+    }
+    let (name, slash) = match rule.strip_suffix('/') {
+        Some(name) => (name, "/"),
+        None => (rule, ""),
+    };
+    let mut plain = String::new();
+    for c in name.chars() {
+        if !(c == '*' && plain.ends_with("**") && !plain.ends_with("\\**")) {
+            plain.push(c);
+        }
+    }
+    let mut names = vec![plain.clone()];
+    // In a rule with a slash, git lets "**" cross folders after a plain name too: "/logs**", "/logs**/*.txt".
+    let wild = plain.find(['*', '?', '[', '\\']).unwrap_or(plain.len());
+    let (start, rest) = plain.split_at(wild);
+    if plain.contains('/') && !matches!(start.chars().last(), None | Some('/' | '!')) {
+        if rest == "**" {
+            names = vec![format!("{start}*"), format!("{start}*/**")];
+        } else if let Some(rest) = rest.strip_prefix("**/") {
+            names = vec![format!("{start}*/**/{rest}"), format!("{start}{rest}")];
+        }
+    }
+    let end = |name: &String| {
+        let above = name.strip_suffix("**");
+        let whole = above.is_some_and(|a| a.is_empty() || a == "!" || a.ends_with('/'));
+        let all = if whole { "/*" } else { "" };
+        format!("{name}{all}{END}{slash}")
+    };
+    names.iter().map(end).collect()
+}
+
 /// A `PathSpec.from_lines("gitwildmatch", lines)`.
 pub struct Spec {
     patterns: Vec<(Arc<Regex>, bool)>,
@@ -226,11 +276,6 @@ impl Spec {
 
     /// `match_file` on a root-relative POSIX path.
     pub fn matches(&self, path: &str) -> bool {
-        self.decide(path).unwrap_or(false)
-    }
-
-    /// Whether the rules hide a path or bring it back, or `None` when no rule names it.
-    pub fn decide(&self, path: &str) -> Option<bool> {
         let path = path
             .strip_prefix('/')
             .or_else(|| path.strip_prefix("./"))
@@ -239,7 +284,17 @@ impl Spec {
             .iter()
             .rev()
             .find(|(regex, _)| regex.is_match(path))
-            .map(|(_, include)| *include)
+            .is_some_and(|(_, include)| *include)
+    }
+
+    /// Whether a rule hides one path, is not about the other, and none after it says otherwise.
+    fn hides_only(&self, inside: &str, beside: &str) -> bool {
+        for (regex, include) in self.patterns.iter().rev() {
+            if regex.is_match(inside) && !(*include && regex.is_match(beside)) {
+                return *include;
+            }
+        }
+        false
     }
 }
 
@@ -294,52 +349,174 @@ fn git_dir(folder: &Path) -> Option<PathBuf> {
     })
 }
 
-/// The rules of the folders above the scanned one, up to the top of its repository.
-pub struct Above {
-    /// The scanned folder, relative to the top.
-    prefix: String,
-    spec: Spec,
+/// The rules of the folders above the scanned one, up to the top of its repository, and the way from there to it.
+/// Nothing when `root` is the top of a repository or in none, or when these rules hide `root` itself: whoever scans an
+/// ignored folder wants what is in it.
+pub fn rules_above(root: &Path, readings: &[bool]) -> Option<(Vec<String>, String)> {
+    if root.join(".git").exists() {
+        return None;
+    }
+    let top = root.ancestors().skip(1).find(|p| p.join(".git").exists())?;
+    let prefix = crate::scan::rel_text(root, top)?;
+    let mut lines = read_exclude_lines(top);
+    lines.extend(read_lines(&top.join(".gitignore")));
+    let ends: Vec<usize> = prefix.match_indices('/').map(|(i, _)| i).collect();
+    for &end in &ends {
+        let folder = &prefix[..end];
+        lines.extend(rebase(
+            &read_lines(&top.join(folder).join(".gitignore")),
+            folder,
+        ));
+    }
+    let rules = FolderRules::new(&lines, readings, "").ok()?;
+    let mut folders = ends.into_iter().chain([prefix.len()]);
+    if rules.hide_all_in(&prefix) || folders.any(|end| rules.surely_hide(&prefix[..end])) {
+        return None;
+    }
+    Some((lines, prefix))
 }
 
-impl Above {
-    /// `None` when `root` is the top of a repository or in none, or when these rules hide `root` itself:
-    /// whoever scans an ignored folder wants what is in it.
-    pub fn of(root: &Path) -> Option<Above> {
-        if root.join(".git").exists() {
-            return None;
+/// `letter_case_readings`: whether rules match any letter case, as git reads them in this project. Both answers when
+/// there is no Git repository or git does not say: a path then counts as ignored when either reading hides it.
+pub fn letter_case_readings(root: &Path) -> Vec<bool> {
+    let both = vec![false, true];
+    let Ok(root) = std::path::absolute(root) else {
+        return both;
+    };
+    // On a Mac without the developer tools, starting git opens an install window.
+    if !root.ancestors().any(|dir| dir.join(".git").exists()) {
+        return both;
+    }
+    let git = |words: &[&str]| {
+        let done = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(words)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        Some((done.status.code()?, done.stdout.trim_ascii() == b"true"))
+    };
+    match (
+        git(&["rev-parse", "--git-dir"]),
+        git(&["config", "--type=bool", "core.ignorecase"]),
+    ) {
+        // 1: not set, so git tells case apart.
+        (Some((0, _)), Some((0 | 1, any_case))) => vec![any_case],
+        _ => both,
+    }
+}
+
+/// `_any_case`: the rule for a path in lower case. Git does not fold `\A` and `[A]`, so these match nothing.
+fn any_case(rule: &str) -> String {
+    static TOKENS: OnceLock<(Regex, Regex)> = OnceLock::new();
+    let (tokens, members) = TOKENS.get_or_init(|| {
+        let tokens = r"\\.|\[([!^]?\]?[^\]]*)\]|[A-Z]+";
+        (
+            Regex::new(tokens).unwrap(),
+            Regex::new("(.-.)|[A-Z]").unwrap(),
+        )
+    });
+    let folded = tokens.replace_all(rule, |found: &regex::Captures| {
+        if let Some(class) = found.get(1) {
+            let fold = |m: &regex::Captures| match m.get(1) {
+                Some(range) => range.as_str().to_ascii_lowercase(),
+                None => "\x02".to_string(),
+            };
+            return format!("[{}]", members.replace_all(class.as_str(), fold));
         }
-        let top = root.ancestors().skip(1).find(|p| p.join(".git").exists())?;
-        let prefix = crate::scan::rel_text(root, top)?;
-        let mut lines = read_exclude_lines(top);
-        lines.extend(read_lines(&top.join(".gitignore")));
-        for (slash, _) in prefix.match_indices('/') {
-            let folder = &prefix[..slash];
-            lines.extend(rebase(
-                &read_lines(&top.join(folder).join(".gitignore")),
-                folder,
-            ));
+        match found[0].strip_prefix('\\') {
+            Some(c) if c.chars().all(|c| c.is_ascii_uppercase()) => "\x02".to_string(),
+            Some(_) => found[0].to_string(),
+            None => found[0].to_ascii_lowercase(),
         }
-        let spec = Spec::from_lines(&lines).ok()?;
-        let ends = prefix.match_indices('/').map(|(i, _)| i);
-        for end in ends.chain([prefix.len()]) {
-            let folder = &prefix[..end];
-            // "out/*" hides everything in out but not out itself, so probe a child too, and the same child of
-            // another folder: a rule such as "_*" is not about this one.
-            let other = format!(
-                "{}\u{1}/_",
-                &folder[..folder.rfind('/').map_or(0, |i| i + 1)]
-            );
-            if spec.matches(&format!("{folder}/"))
-                || spec.matches(&format!("{folder}/_")) && !spec.matches(&other)
-            {
-                return None;
-            }
-        }
-        Some(Above { prefix, spec })
+    });
+    match compile(&folded) {
+        Ok(Some(_)) => folded.into_owned(),
+        _ => rule.to_string(),
+    }
+}
+
+/// `FolderByFolderRules`: ignore rules as git applies them, each about a path itself, not what lies below. The scan
+/// leaves ignored folders out, so a rule that brings a folder back (`!*/`) says nothing about the files in it.
+pub struct FolderRules {
+    /// Leads from the rules to the paths: empty, or ends with a slash.
+    prefix: String,
+    readings: Vec<(bool, Spec)>,
+    /// No rule holds a capital, so all readings agree on a path without one.
+    lower: bool,
+}
+
+impl FolderRules {
+    /// `readings` as from `letter_case_readings`.
+    pub fn new<S: AsRef<str>>(
+        lines: &[S],
+        readings: &[bool],
+        prefix: &str,
+    ) -> Result<Self, PatternError> {
+        let rules: Vec<String> = lines.iter().flat_map(|l| end_rule(l.as_ref())).collect();
+        let read = |&fold: &bool| {
+            let spec = if fold {
+                Spec::from_lines(&rules.iter().map(|r| any_case(r)).collect::<Vec<_>>())
+            } else {
+                Spec::from_lines(&rules)
+            };
+            spec.map(|spec| (fold, spec))
+        };
+        let slash = if prefix.is_empty() { "" } else { "/" };
+        Ok(FolderRules {
+            lower: rules.iter().all(|rule| !has_capital(rule)),
+            prefix: format!("{prefix}{slash}"),
+            readings: readings.iter().map(read).collect::<Result<_, _>>()?,
+        })
     }
 
+    /// Whether any reading hides a path, a folder when it ends with a slash.
     pub fn matches(&self, path: &str) -> bool {
-        self.spec.matches(&format!("{}/{path}", self.prefix))
+        let name = self.name(path);
+        let agree = self.lower && !has_capital(&name);
+        let count = if agree { 1 } else { self.readings.len() };
+        let hides = |(fold, spec): &(bool, Spec)| spec.matches(&cased(&name, *fold));
+        self.readings.iter().take(count).any(hides)
+    }
+
+    /// Whether every reading hides this folder.
+    pub fn surely_hide(&self, folder: &str) -> bool {
+        let name = self.name(&format!("{folder}/"));
+        let hides = |(fold, spec): &(bool, Spec)| spec.matches(&cased(&name, *fold));
+        self.readings.iter().all(hides)
+    }
+
+    fn name(&self, path: &str) -> String {
+        match path.strip_suffix('/') {
+            Some(folder) => format!("{}{folder}{END}/", self.prefix),
+            None => format!("{}{path}{END}", self.prefix),
+        }
+    }
+
+    /// Whether rules about this folder (`out/*`), not about any (`*`), hide all in it.
+    pub fn hide_all_in(&self, folder: &str) -> bool {
+        let folder = format!("{}{folder}", self.prefix);
+        let parent = &folder[..folder.rfind('/').map_or(0, |i| i + 1)];
+        UNLIKE_NAMES.iter().all(|name| {
+            let inside = format!("{folder}/{name}{END}");
+            let beside = format!("{parent}{name}{END}");
+            self.readings
+                .iter()
+                .all(|(fold, spec)| spec.hides_only(&cased(&inside, *fold), &cased(&beside, *fold)))
+        })
+    }
+}
+
+fn has_capital(text: &str) -> bool {
+    text.bytes().any(|b| b.is_ascii_uppercase())
+}
+
+fn cased(path: &str, fold: bool) -> Cow<'_, str> {
+    if fold {
+        path.to_ascii_lowercase().into()
+    } else {
+        path.into()
     }
 }
 
