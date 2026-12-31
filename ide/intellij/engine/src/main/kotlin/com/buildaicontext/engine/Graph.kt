@@ -126,17 +126,17 @@ private fun heuristicJsSymbols(text: String): List<Symbol> {
             symbols.add(Symbol(kind, m.groupValues[1], lineAt(text, m.range.first)))
         }
     }
-    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "fn")
-    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?class\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "class")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+((?:[^\\W\\d]|\\$)[\\w$]*)", RegexOption.MULTILINE), "fn")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?class\\s+((?:[^\\W\\d]|\\$)[\\w$]*)", RegexOption.MULTILINE), "class")
     add(
         Regex(
-            "(?U)^[ \\t]*(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>",
+            "(?U)^[ \\t]*(?:export\\s+)?(?:const|let|var)\\s+((?:[^\\W\\d]|\\$)[\\w$]*)\\s*=\\s*(?:async\\s*)?(?:\\([^)]*\\)|(?:[^\\W\\d]|\\$)[\\w$]*)\\s*=>",
             RegexOption.MULTILINE,
         ),
         "fn",
     )
-    add(Regex("(?U)^[ \\t]*(?:export\\s+)?interface\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "interface")
-    add(Regex("(?U)^[ \\t]*(?:export\\s+)?type\\s+([A-Za-z_$][\\w$]*)\\s*=", RegexOption.MULTILINE), "type")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?interface\\s+((?:[^\\W\\d]|\\$)[\\w$]*)", RegexOption.MULTILINE), "interface")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?type\\s+((?:[^\\W\\d]|\\$)[\\w$]*)\\s*=", RegexOption.MULTILINE), "type")
     val functions = symbols.filter { it.kind == "fn" }.map { it.name to it.line }.toSet()
     for (m in JS_CONSTANT.findAll(text)) {
         val name = m.groupValues[1]
@@ -151,13 +151,13 @@ private fun heuristicJsSymbols(text: String): List<Symbol> {
 
 // `(?U)` lets a name hold letters outside ASCII, as in the other engines.
 private val JS_CONSTANT = Regex(
-    "(?mU)^[ \\t]*export[ \\t]+(?:declare[ \\t]+)?const[ \\t]+([A-Za-z_$][\\w$]*)\\s*[:=]",
+    "(?mU)^[ \\t]*export[ \\t]+(?:declare[ \\t]+)?const[ \\t]+((?:[^\\W\\d]|\\$)[\\w$]*)\\s*[:=]",
 )
 
 /** What follows the name when the value is a function: a type, then `function` or parameters and an arrow. */
 private val JS_FUNCTION_VALUE = Regex(
     "(?U)(?::[^=\\n]*(?:=>[^=\\n]*){0,20})?=\\s*(?:async\\b\\s*)?(?:function\\b|(?:<[^=()]*>\\s*)?" +
-        "(?:\\([^()]*(?:\\([^()]*\\)[^()]*){0,20}\\)(?:\\s*:[^=\\n]*)?|[A-Za-z_$][\\w$]*)\\s*=>)",
+        "(?:\\([^()]*(?:\\([^()]*\\)[^()]*){0,20}\\)(?:\\s*:[^=\\n]*)?|(?:[^\\W\\d]|\\$)[\\w$]*)\\s*=>)",
 )
 
 private fun heuristicImportLines(text: String, pattern: Regex): List<String> {
@@ -166,14 +166,14 @@ private fun heuristicImportLines(text: String, pattern: Regex): List<String> {
 
 private const val KOTLIN_ANNOTATIONS = "(?:@[\\w.:]+(?:\\([^()]*\\))?\\s+)*"
 private val KOTLIN_TYPE = Regex(
-    "^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline" +
-        "|annotation|companion|expect|actual|external|fun)\\s+)*(class|object|interface|enum\\s+class)\\s+([A-Za-z_][\\w]*)",
+    "(?U)^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline" +
+        "|annotation|companion|expect|actual|external|fun)\\s+)*(class|object|interface|enum\\s+class)\\s+([^\\W\\d][\\w]*)",
 )
 
 /** Type parameters and the receiver of an extension stand before the name. */
 private val KOTLIN_FUNCTION = Regex(
-    "^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix" +
-        "|operator|tailrec|external|expect|actual)\\s+)*fun\\s+(?:[^()]*[.\\s>])?([A-Za-z_][\\w]*)\\s*\\(",
+    "(?U)^$KOTLIN_ANNOTATIONS(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix" +
+        "|operator|tailrec|external|expect|actual)\\s+)*fun\\s+(?:[^()]*[.\\s>])?([^\\W\\d][\\w]*)\\s*\\(",
 )
 
 /** The kind and name of each symbol, for the cases shared with the other engines. */
@@ -253,7 +253,7 @@ private fun heuristicSwift(text: String): List<Symbol> {
     text.split('\n').forEachIndexed { idx, raw ->
         val line = raw.trim()
         val typeMatch = Regex(
-            "(?:(?:public|private|internal|open|final|fileprivate)\\s+)*(class|struct|enum|protocol|actor)\\s+([A-Za-z_][\\w]*)",
+            "(?U)(?:(?:public|private|internal|open|final|fileprivate)\\s+)*(class|struct|enum|protocol|actor)\\s+([^\\W\\d][\\w]*)",
         ).find(line)
         if (typeMatch != null) {
             current = typeMatch.groupValues[1] to typeMatch.groupValues[2]
@@ -261,7 +261,7 @@ private fun heuristicSwift(text: String): List<Symbol> {
             return@forEachIndexed
         }
         val fnMatch = Regex(
-            "(?:(?:public|private|internal|open|override|static|mutating)\\s+)*func\\s+([A-Za-z_][\\w]*)\\s*\\(",
+            "(?U)(?:(?:public|private|internal|open|override|static|mutating)\\s+)*func\\s+([^\\W\\d][\\w]*)\\s*\\(",
         ).find(line)
         if (fnMatch != null) {
             val name = fnMatch.groupValues[1]
@@ -282,7 +282,7 @@ private fun heuristicJava(text: String): List<Symbol> {
     text.split('\n').forEachIndexed { idx, raw ->
         val line = raw.trim()
         val typeMatch = Regex(
-            "(?:(?:public|private|protected|abstract|final|static)\\s+)*(class|interface|enum)\\s+([A-Za-z_][\\w]*)",
+            "(?U)(?:(?:public|private|protected|abstract|final|static)\\s+)*(class|interface|enum)\\s+([^\\W\\d][\\w]*)",
         ).find(line)
         if (typeMatch != null) {
             current = typeMatch.groupValues[2]
@@ -290,7 +290,7 @@ private fun heuristicJava(text: String): List<Symbol> {
             return@forEachIndexed
         }
         val methodMatch = Regex(
-            "(?:(?:public|private|protected|static|final|synchronized|abstract)\\s+)+(?:[\\w.<>,\\[\\]?]+\\s+)+([A-Za-z_][\\w]*)\\s*\\(",
+            "(?U)(?:(?:public|private|protected|static|final|synchronized|abstract)\\s+)+(?:[\\w.<>,\\[\\]?]+\\s+)+([^\\W\\d][\\w]*)\\s*\\(",
         ).find(line)
         if (methodMatch != null && current != null && methodMatch.groupValues[1] !in setOf("if", "for", "while", "switch", current)) {
             symbols.add(Symbol("method", "$current.${methodMatch.groupValues[1]}", idx + 1))
@@ -301,11 +301,11 @@ private fun heuristicJava(text: String): List<Symbol> {
 
 private fun heuristicDart(text: String): List<Symbol> {
     val symbols = ArrayList<Symbol>()
-    val classRe = Regex("^[ \\t]*(?:class|mixin)\\s+([A-Za-z_][\\w]*)", RegexOption.MULTILINE)
+    val classRe = Regex("(?U)^[ \\t]*(?:class|mixin)\\s+([^\\W\\d][\\w]*)", RegexOption.MULTILINE)
     for (m in classRe.findAll(text)) {
         symbols.add(Symbol("class", m.groupValues[1], lineAt(text, m.range.first)))
     }
-    val fnRe = Regex("^[ \\t]*(?:[A-Za-z_][\\w<>,\\s?]*\\s+)?([A-Za-z_][\\w]*)\\s*\\([^;]*\\)\\s*(?:async\\s*)?\\{", RegexOption.MULTILINE)
+    val fnRe = Regex("(?U)^[ \\t]*(?:[^\\W\\d][\\w<>,\\s?]*\\s+)?([^\\W\\d][\\w]*)\\s*\\([^;]*\\)\\s*(?:async\\s*)?\\{", RegexOption.MULTILINE)
     for (m in fnRe.findAll(text)) {
         val name = m.groupValues[1]
         if (name in setOf("if", "for", "while", "switch", "catch")) continue
@@ -325,7 +325,7 @@ private fun extractHeuristic(path: String, suffix: String, text: String): FileFa
         imports = heuristicImportLines(text, Regex("^import\\s+([^\\s;]+)", RegexOption.MULTILINE))
         symbols = heuristicKotlin(text)
     } else if (suffix == ".swift") {
-        imports = heuristicImportLines(text, Regex("^import\\s+([A-Za-z_][\\w.]*)", RegexOption.MULTILINE))
+        imports = heuristicImportLines(text, Regex("(?U)^import\\s+([^\\W\\d][\\w.]*)", RegexOption.MULTILINE))
         symbols = heuristicSwift(text)
     } else if (suffix == ".java") {
         imports = heuristicImportLines(text, Regex("^import\\s+(?:static\\s+)?([^\\s;]+)", RegexOption.MULTILINE))
