@@ -33,7 +33,7 @@ fun detectCategory(filePath: String): String? {
         if (suffix in extensions) return category
     }
     // Reached only with the option to include secret-like files.
-    return if (name == ".env" || name.startsWith(".env.")) "config_docs" else null
+    return if (pathMatchesAnyPattern(name, policy.textSecretPatterns)) "config_docs" else null
 }
 
 fun splitLines(text: String): List<String> {

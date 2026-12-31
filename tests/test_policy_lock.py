@@ -32,3 +32,5 @@ def test_categories_match_constants():
     assert sorted(data["defaultExcludedPrefixes"]) == sorted(constants.DEFAULT_EXCLUDED_PREFIXES)
     assert sorted(data["extraExcludedPatterns"]) == sorted(constants.EXTRA_EXCLUDED_PATTERNS)
     assert sorted(data["defaultSecretPatterns"]) == sorted(constants.DEFAULT_SECRET_PATTERNS)
+    # A name in only the first list would come in without --include-secret-files.
+    assert set(data["textSecretPatterns"]) <= set(data["defaultSecretPatterns"])

@@ -25,6 +25,7 @@ fun loadPolicy(): EnginePolicy {
         defaultExcludedPrefixes = raw.strList("defaultExcludedPrefixes"),
         extraExcludedPatterns = raw.strList("extraExcludedPatterns"),
         defaultSecretPatterns = raw.strList("defaultSecretPatterns"),
+        textSecretPatterns = raw.strList("textSecretPatterns"),
         redactionMark = raw.strVal("redactionMark"),
     )
     cached = policy

@@ -119,5 +119,7 @@ data class EnginePolicy(
     val defaultExcludedPrefixes: List<String>,
     val extraExcludedPatterns: List<String>,
     val defaultSecretPatterns: List<String>,
+    /** Those of them that the option for secret-like files brings in as text. */
+    val textSecretPatterns: List<String>,
     val redactionMark: String,
 )

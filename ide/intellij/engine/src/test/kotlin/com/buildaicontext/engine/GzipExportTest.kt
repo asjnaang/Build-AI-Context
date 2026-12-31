@@ -131,11 +131,13 @@ class GzipExportTest {
     }
 
     @Test
-    fun envFilesComeInWhenAskedFor(@TempDir root: Path) {
-        for (name in listOf(".env", ".env.local")) Files.writeString(root.resolve(name), "A=1\n")
+    fun credentialFilesComeInWhenAskedFor(@TempDir root: Path) {
+        val names = listOf(".env", ".env.local", "id_ed25519", "id_rsa", "server.key", "server.pem")
+        for (name in names + "upper.PEM") Files.writeString(root.resolve(name), "A=1\n")
+        Files.write(root.resolve("slides.key"), byteArrayOf(80, 75, 0, 0))
         fun found(secrets: Boolean) = scan(root.toString(), ScanOptions(includeSecretFiles = secrets)).files.map { it.relPath }
         assertEquals(emptyList<String>(), found(false))
-        assertEquals(listOf(".env", ".env.local"), found(true))
+        assertEquals(names, found(true))
     }
 
     @Test

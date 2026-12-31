@@ -108,7 +108,7 @@ pub fn detect_category(name: &str) -> Option<&'static str> {
         .find(|(_, extensions)| extensions.contains(&suffix))
         .map(|(category, _)| category.as_str())
         // Reached only with --include-secret-files.
-        .or_else(|| (name == ".env" || name.starts_with(".env.")).then_some("config_docs"))
+        .or_else(|| matches_any(name, &policy.text_secret_patterns).then_some("config_docs"))
 }
 
 /// Whether a path looks like a credential file, which an export leaves out unless asked.
@@ -844,18 +844,31 @@ mod tests {
     }
 
     #[test]
-    fn env_files_come_in_when_asked_for() {
+    fn credential_files_come_in_when_asked_for() {
         let dir = tempfile::tempdir().unwrap();
-        for name in [".env", ".env.local"] {
+        // Capitals count on Windows only, as in the check that keeps these files out.
+        let all = [
+            ".env",
+            ".env.local",
+            "id_ed25519",
+            "id_rsa",
+            "server.key",
+            "server.pem",
+            "upper.PEM",
+        ];
+        for name in all {
             std::fs::write(dir.path().join(name), "A=1\n").unwrap();
         }
-        for (skip_secret_files, count) in [(true, 0), (false, 2)] {
+        let names: &[&str] = if cfg!(windows) { &all } else { &all[..6] };
+        std::fs::write(dir.path().join("slides.key"), "PK\0\0").unwrap();
+        for (skip_secret_files, wanted) in [(true, &names[..0]), (false, names)] {
             let options = ScanOptions {
                 skip_secret_files,
                 ..Default::default()
             };
-            let (files, _) = scan(dir.path(), &options, ReadMode::Paths).unwrap();
-            assert_eq!(files.len(), count);
+            let (files, _) = scan(dir.path(), &options, ReadMode::Full).unwrap();
+            let found: Vec<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+            assert_eq!(found, wanted);
         }
     }
 

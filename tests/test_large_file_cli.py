@@ -1,5 +1,6 @@
 """Tests for oversized-file UX and non-interactive all-file exports."""
 import json
+import os
 import pytest
 from pathlib import Path
 
@@ -926,16 +927,20 @@ def test_force_ignored_brings_in_all_of_a_listed_folder(tmp_path, pattern):
     assert selected_paths(manifest) == normal
 
 
-def test_env_files_come_in_when_asked_for(tmp_path):
+def test_credential_files_come_in_when_asked_for(tmp_path):
     root = _mixed_workspace(tmp_path)
-    for name in (".env", ".env.local"):
+    names = [".env", ".env.local", "id_ed25519", "id_rsa", "server.key", "server.pem"]
+    for name in [*names, "upper.PEM"]:
         (root / "plain" / name).write_text("A=1\n")
-    (root / ".gitignore").write_text(".env*\n")
+    if os.name == "nt":  # capitals count there, as in the check that keeps these files out
+        names.append("upper.PEM")
+    (root / "plain/slides.key").write_bytes(b"PK\0\0")
+    (root / ".gitignore").write_text("plain/*\n!plain/notes.md\n")
     paths = ["--force-ignored", "--paths", "plain"]
     manifest = _export_paths(root, tmp_path / "a", *paths)
     assert selected_paths(manifest) == ["plain/notes.md"]
     manifest = _export_paths(root, tmp_path / "b", "--include-secret-files", *paths)
-    assert selected_paths(manifest) == ["plain/.env", "plain/.env.local", "plain/notes.md"]
+    assert selected_paths(manifest) == sorted(f"plain/{name}" for name in [*names, "notes.md"])
 
 
 def test_missing_name_never_widens_the_scan(tmp_path, monkeypatch, capsys):

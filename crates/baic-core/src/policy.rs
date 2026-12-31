@@ -29,6 +29,8 @@ pub struct ScanPolicy {
     pub excluded_prefixes: Vec<String>,
     pub extra_excluded_patterns: Vec<String>,
     pub secret_patterns: Vec<String>,
+    /// Those of them that `--include-secret-files` brings in as text.
+    pub text_secret_patterns: Vec<String>,
 }
 
 /// What makes an export skip a folder: any one of these is enough.
@@ -93,6 +95,7 @@ pub fn scan_policy() -> &'static ScanPolicy {
             excluded_prefixes: strings(&p["defaultExcludedPrefixes"]),
             extra_excluded_patterns: strings(&p["extraExcludedPatterns"]),
             secret_patterns: strings(&p["defaultSecretPatterns"]),
+            text_secret_patterns: strings(&p["textSecretPatterns"]),
         }
     })
 }

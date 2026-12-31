@@ -33,6 +33,7 @@ from build_ai_context.constants import (
     EXTRA_EXCLUDED_PATTERNS,
     GENERATED_FILES_DIR,
     SPECIAL_FILENAMES,
+    TEXT_SECRET_PATTERNS,
 )
 from build_ai_context.formats import policy_for_path
 from build_ai_context.models import SourceFile
@@ -379,7 +380,7 @@ def detect_category(path: Path) -> str | None:
         if suffix in extensions:
             return category
     # Reached only with --include-secret-files.
-    return "config_docs" if name == ".env" or name.startswith(".env.") else None
+    return "config_docs" if path_matches_any_pattern(name, TEXT_SECRET_PATTERNS) else None
 
 
 def is_probably_binary(path: Path) -> bool:
