@@ -49,8 +49,8 @@ options:
   --force-include-formats EXT [EXT ...]
                         Include otherwise unsupported file extensions with
                         --transport tar-gz. Values may be written as rs, .rs,
-                        or *.rs. Binary files are preserved byte-for-byte in
-                        the compressed payload.
+                        or *.rs, separated by spaces or commas. Binary files
+                        are preserved byte-for-byte in the compressed payload.
   --force-bundle        Bundle selected files regardless of --max-file-lines.
                         Oversized JSON is sampled in memory when possible;
                         source files are never modified.
@@ -83,23 +83,25 @@ options:
                         --force-ignored, only ignored files under those paths
                         are additionally included.
   --categories [CATEGORIES ...]
-                        Categories to include in non-interactive mode.
-                        Example: --categories python typescript web_ui
+                        Categories to include in non-interactive mode,
+                        separated by spaces or commas. Example: --categories
+                        python typescript web_ui
   --paths [PATHS ...]   Relative paths, absolute paths, or filenames to export
-                        without prompts. Only these paths are scanned, unless
-                        --all is also given.
+                        without prompts, separated by spaces or commas. Only
+                        these paths are scanned, unless --all is also given.
   --changed [BRANCH]    Export the files that differ from BRANCH (default: the
                         main branch), uncommitted ones too, with the project
                         files they import and the diff.
   --keywords [KEYWORDS ...]
                         Keywords to search in file content (non-interactive
-                        mode).
+                        mode), separated by spaces. Quote a keyword with
+                        spaces; a comma is part of the keyword.
   --exclude-paths [EXCLUDE_PATHS ...]
-                        Files or folders to skip: existing ones are never
-                        scanned or read.
+                        Files or folders to skip, separated by spaces or
+                        commas: existing ones are never scanned or read.
   --exclude-formats [EXCLUDE_FORMATS ...]
                         File extensions to remove from the final selected set,
-                        such as .json py or *.md.
+                        such as .json .md, separated by spaces or commas.
   --task TASK           Replace the Task placeholder in the generated
                         transport-specific prompt.
   --task-clipboard, --tc

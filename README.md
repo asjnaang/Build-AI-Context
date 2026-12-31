@@ -192,7 +192,7 @@ export, and you can run several exports in one session.
 | `--changed [BRANCH]` | Export what differs from a branch (default: the main one), uncommitted files too, with the project files those import and the diff | `baic --changed main` |
 | `--keywords` | Search in code content | `--keywords TODO FIXME` |
 | `--exclude-paths` | Skip files/folders during the scan (never read) | `--exclude-paths tests fixtures` |
-| `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json *.md` |
+| `--exclude-formats` | Remove file extensions from the final selected set | `--exclude-formats .json .md` |
 | `--task` | Write your task into the generated prompt | `--task "Fix the reported issue"` |
 | `--task-clipboard`, `--tc` | Write the task from the macOS clipboard into the prompt | `--tc` |
 | `--non-interactive` | Run without prompts | `--non-interactive` |
@@ -212,6 +212,12 @@ export, and you can run several exports in one session.
 | `--restore` | Rebuild the exact files from a `tar-gz` export | `baic --restore ./export-dir` |
 | `--update-headers` | Add or repair path headers in Python and front-end source files | `baic --update-headers .` |
 | `--version` | Show version | `--version` |
+
+Options that take several values accept spaces, commas or both: `--exclude-formats .json .md` and
+`--exclude-formats .json,.md` do the same. `--keywords` is the exception: only spaces separate keywords, a comma is part
+of one, and a keyword that holds spaces is quoted, as in `--keywords "def login" "add(a, b)"`. In the VS Code and
+JetBrains panels, spaces and commas both separate keywords. A path with a comma in its name can't be given; name the
+folder around it.
 
 ### Including project-specific formats
 
@@ -525,7 +531,7 @@ path that matches nothing on disk) are removed from the selected set just before
 # Include src and tests, then remove fixtures and all JSON/Markdown files
 baic . --non-interactive --paths src tests \
     --exclude-paths tests/fixtures \
-    --exclude-formats .json md
+    --exclude-formats .json .md
 ```
 
 `--exclude-paths` accepts the same relative paths, absolute paths, filenames, folders, commas,
