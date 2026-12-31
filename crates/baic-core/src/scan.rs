@@ -7,9 +7,9 @@ use crate::gitignore::{self, FolderRules, PatternError};
 use crate::glob::{fnmatch, matches_any};
 use crate::paths::{self, as_posix};
 use crate::policy::scan_policy;
+use crate::targz::sha256_hex;
 use crate::text;
 use rayon::prelude::*;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -661,7 +661,7 @@ fn classify(pending: &Pending, read_mode: ReadMode) -> Result<SourceFile, &'stat
         line_count,
         size_bytes: size,
         sha256: if hashed {
-            format!("{:x}", Sha256::digest(&bytes))
+            sha256_hex(&bytes)
         } else {
             String::new()
         },

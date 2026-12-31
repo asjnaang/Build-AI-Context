@@ -10,7 +10,10 @@ pub const BLOCK: usize = 512;
 const RECORD: usize = BLOCK * 20;
 
 pub fn sha256_hex(data: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(data))
+    Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// `stn`: a string field, cut or padded with NULs.
