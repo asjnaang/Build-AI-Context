@@ -126,19 +126,39 @@ private fun heuristicJsSymbols(text: String): List<Symbol> {
             symbols.add(Symbol(kind, m.groupValues[1], lineAt(text, m.range.first)))
         }
     }
-    add(Regex("^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "fn")
-    add(Regex("^\\s*(?:export\\s+)?(?:default\\s+)?class\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "class")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "fn")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?(?:default\\s+)?class\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "class")
     add(
         Regex(
-            "^\\s*(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>",
+            "(?U)^[ \\t]*(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>",
             RegexOption.MULTILINE,
         ),
         "fn",
     )
-    add(Regex("^\\s*(?:export\\s+)?interface\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "interface")
-    add(Regex("^\\s*(?:export\\s+)?type\\s+([A-Za-z_$][\\w$]*)\\s*=", RegexOption.MULTILINE), "type")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?interface\\s+([A-Za-z_$][\\w$]*)", RegexOption.MULTILINE), "interface")
+    add(Regex("(?U)^[ \\t]*(?:export\\s+)?type\\s+([A-Za-z_$][\\w$]*)\\s*=", RegexOption.MULTILINE), "type")
+    val functions = symbols.filter { it.kind == "fn" }.map { it.name to it.line }.toSet()
+    for (m in JS_CONSTANT.findAll(text)) {
+        val name = m.groupValues[1]
+        val line = lineAt(text, m.range.first)
+        if (name to line in functions) continue
+        // The match ends with the `:` or `=` that the value pattern starts with.
+        val isFunction = JS_FUNCTION_VALUE.matchAt(text, m.range.last) != null
+        symbols.add(Symbol(if (isFunction) "fn" else "const", name, line))
+    }
     return symbols
 }
+
+// `(?U)` lets a name hold letters outside ASCII, as in the other engines.
+private val JS_CONSTANT = Regex(
+    "(?mU)^[ \\t]*export[ \\t]+(?:declare[ \\t]+)?const[ \\t]+([A-Za-z_$][\\w$]*)\\s*[:=]",
+)
+
+/** What follows the name when the value is a function: a type, then `function` or parameters and an arrow. */
+private val JS_FUNCTION_VALUE = Regex(
+    "(?U)(?::[^=\\n]*(?:=>[^=\\n]*){0,20})?=\\s*(?:async\\b\\s*)?(?:function\\b|(?:<[^=()]*>\\s*)?" +
+        "(?:\\([^()]*(?:\\([^()]*\\)[^()]*){0,20}\\)(?:\\s*:[^=\\n]*)?|[A-Za-z_$][\\w$]*)\\s*=>)",
+)
 
 private fun heuristicImportLines(text: String, pattern: Regex): List<String> {
     return pattern.findAll(text).map { it.groupValues[1].trimEnd(';') }.toList()
@@ -281,11 +301,11 @@ private fun heuristicJava(text: String): List<Symbol> {
 
 private fun heuristicDart(text: String): List<Symbol> {
     val symbols = ArrayList<Symbol>()
-    val classRe = Regex("^\\s*(?:class|mixin)\\s+([A-Za-z_][\\w]*)", RegexOption.MULTILINE)
+    val classRe = Regex("^[ \\t]*(?:class|mixin)\\s+([A-Za-z_][\\w]*)", RegexOption.MULTILINE)
     for (m in classRe.findAll(text)) {
         symbols.add(Symbol("class", m.groupValues[1], lineAt(text, m.range.first)))
     }
-    val fnRe = Regex("^\\s*(?:[A-Za-z_][\\w<>,\\s?]*\\s+)?([A-Za-z_][\\w]*)\\s*\\([^;]*\\)\\s*(?:async\\s*)?\\{", RegexOption.MULTILINE)
+    val fnRe = Regex("^[ \\t]*(?:[A-Za-z_][\\w<>,\\s?]*\\s+)?([A-Za-z_][\\w]*)\\s*\\([^;]*\\)\\s*(?:async\\s*)?\\{", RegexOption.MULTILINE)
     for (m in fnRe.findAll(text)) {
         val name = m.groupValues[1]
         if (name in setOf("if", "for", "while", "switch", "catch")) continue
@@ -316,6 +336,10 @@ private fun extractHeuristic(path: String, suffix: String, text: String): FileFa
     }
     return FileFacts(path, dedupeSymbols(symbols), unique(imports), "heuristic")
 }
+
+/** The outline of a text as "kind name @line", for the cases shared with the other engines. */
+internal fun outlineLines(suffix: String, text: String): List<String> =
+    extractHeuristic("a$suffix", suffix, text).symbols.map { "${it.kind} ${it.name} @${it.line}" }
 
 private fun extractFile(source: SourceFile): FileFacts {
     val suffix = suffixOf(Path.of(source.relPath).fileName.toString())

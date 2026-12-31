@@ -5,7 +5,6 @@
 use crate::cancel::{Cancel, CANCELED};
 use crate::graph::{self, FileFacts};
 use crate::paths::{self, as_posix, expanduser, normpath_posix, resolve};
-use crate::policy::scan_policy;
 use crate::redact::redact_text;
 use crate::scan::{self, ReadMode, ScanOptions, SourceFile};
 use crate::text;
@@ -198,7 +197,7 @@ pub fn build(request: &ContextRequest, cancel: &Cancel) -> Result<String, String
         return Err(refusal("No readable file matches the request.", &notes));
     }
     // Ranked over the whole project, so imports from outside the selection count.
-    let graph = graph::graph_data(&files, root);
+    let graph = graph::graph_data(&files, root, false, cancel);
     cancel.check()?;
     let outlines: HashMap<&str, &FileFacts> =
         graph.catalog.iter().map(|f| (f.path.as_str(), f)).collect();
@@ -399,7 +398,7 @@ fn explain_unmatched(path: &str, root: &Path, files: &[SourceFile]) -> String {
         }
     }
     if place.exists() {
-        return format!("{shown} ({})", why_not_read(path, &place));
+        return format!("{shown} ({})", why_not_read(path, root));
     }
     if path.contains('*') {
         return format!("{shown} (not found; wildcards are not supported, name the folder)");
@@ -487,19 +486,15 @@ fn plain_text(bytes: &[u8]) -> String {
 }
 
 /// Why the scan left out a path that exists.
-fn why_not_read(path: &str, place: &Path) -> String {
-    let skipped = &scan_policy().excluded_dirs;
-    if let Some(folder) = path
-        .split('/')
-        .find(|part| skipped.iter().any(|d| d == part))
-    {
-        return format!("in {folder}, which baic always skips");
+fn why_not_read(path: &str, root: &Path) -> String {
+    if let Some(folder) = scan::skipped_folder(root, path) {
+        return format!("in {folder}, which baic skips");
     }
     if scan::is_secret_like(path) || holds_secrets(path) {
         return "named like a secret, never read".into();
     }
     let name = paths::name(path);
-    if place.is_file() && scan::detect_category(name).is_none() {
+    if root.join(path).is_file() && scan::detect_category(name).is_none() {
         return match paths::suffix(name) {
             "" => "not a type baic reads".into(),
             suffix => format!(

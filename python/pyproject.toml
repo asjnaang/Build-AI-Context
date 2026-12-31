@@ -1,6 +1,6 @@
 # Packaging for the Rust `baic` (docs/PLAN-rust-core.md, items 2b and 6). Builds platform wheels that
-# contain only the binary; nothing is published from here until item 9. The Python package in the repo
-# root stays the published 1.x until then.
+# contain only the binary. They are not published: platform_wheels.py takes the program out of each and adds
+# it to the Python package in the repo root, which stays complete as the fallback.
 [build-system]
 requires = ["maturin>=1.7,<2"]
 build-backend = "maturin"

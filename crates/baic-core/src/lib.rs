@@ -29,6 +29,7 @@ pub mod sizecap;
 pub mod targz;
 pub mod text;
 pub mod tokens;
+pub mod ui_ids;
 pub mod writer;
 
 /// Engine version, shared by the CLI and `baic serve`.

@@ -6,14 +6,18 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import functools
 import hashlib
 import os
 import posixpath
 import time
 import re
+import string
+import subprocess
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
-from collections.abc import Callable, Iterable, Sequence
+from typing import NamedTuple
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 import pathspec
 
@@ -25,8 +29,11 @@ from build_ai_context.constants import (
     DEFAULT_EXCLUDED_PREFIXES,
     DEFAULT_SECRET_PATTERNS,
     DEFAULT_TEXT_ENCODING,
+    EXCLUDED_DIRS_WHEN,
     EXTRA_EXCLUDED_PATTERNS,
+    GENERATED_FILES_DIR,
     SPECIAL_FILENAMES,
+    TEXT_SECRET_PATTERNS,
 )
 from build_ai_context.formats import policy_for_path
 from build_ai_context.models import SourceFile
@@ -46,6 +53,193 @@ def _read_gitignore_lines(gitignore_path: Path) -> list[str]:
     except UnicodeDecodeError:
         text = gitignore_path.read_text(errors="ignore")
     return [line for line in text.lstrip("\ufeff").splitlines() if _is_usable_pattern(line)]
+
+
+def _git_dir(folder: Path) -> Path | None:
+    """The folder git keeps a repository's shared files in, when `folder` is the top of one.
+
+    Worktrees and submodules have a `.git` file that names theirs.
+    """
+    git = folder / ".git"
+    if git.is_dir():
+        return git
+    if not git.is_file():
+        return None
+    try:
+        text = git.read_text(encoding="utf-8")
+        if not text.startswith("gitdir:"):
+            return None
+        git = folder / text.removeprefix("gitdir:").strip()
+        if (git / "commondir").is_file():
+            git = git / (git / "commondir").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return git
+
+
+def _read_ignore_lines(folder: Path, names: Iterable[str] = (".git", ".gitignore")) -> list[str]:
+    """The rules a folder adds: a repository's info/exclude, then its .gitignore, which wins.
+
+    `names` are the folder's entries, when the caller has listed them.
+    """
+    lines: list[str] = []
+    lowered = {name.lower() for name in names}
+    if ".git" in lowered and (git := _git_dir(folder)):
+        lines += _read_gitignore_lines(git / "info" / "exclude")
+    if ".gitignore" in lowered:
+        lines += _read_gitignore_lines(folder / ".gitignore")
+    return [line for line in lines if line.strip() and not line.startswith("#")]
+
+
+def letter_case_readings(root: Path) -> tuple[bool, ...]:
+    """Whether .gitignore rules match any letter case, as git reads them in this project.
+
+    Usually one answer, from git's core.ignorecase. Without a Git repository, or when git does not
+    say, both: a path then counts as ignored when either reading hides it.
+    """
+    root = root.absolute()
+    # On a Mac without the developer tools, starting git opens an install window.
+    if any((folder / ".git").exists() for folder in (root, *root.parents)):
+        answers = []
+        for words in (["rev-parse", "--git-dir"], ["config", "--type=bool", "core.ignorecase"]):
+            command = ["git", "-C", str(root), *words]
+            try:
+                done = subprocess.run(
+                    command, stdin=subprocess.DEVNULL, capture_output=True, timeout=10
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return (False, True)
+            answers.append((done.returncode, done.stdout.strip()))
+        if answers[0][0] == 0 and answers[1][0] in (0, 1):  # 1: not set, so git tells case apart
+            return (answers[1][1] == b"true",)
+    return (False, True)
+
+
+_CAPITAL = re.compile("[A-Z]")
+_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+@functools.cache
+def _any_case(rule: str) -> str:
+    """The rule for a path in lower case. Git does not fold "\\A" or "[A]": they match nothing."""
+
+    def fold(found: re.Match) -> str:
+        if found[0].startswith("\\"):
+            return "\x02" if "A" <= found[0][1] <= "Z" else found[0]
+        if found[1] is None:
+            return found[0].translate(_LOWER)
+        members = re.sub(
+            "(.-.)|[A-Z]", lambda m: m[0].translate(_LOWER) if m[1] else "\x02", found[1]
+        )
+        return f"[{members}]"
+
+    folded = re.sub(r"\\.|\[([!^]?\]?[^\]]*)\]|[A-Z]+", fold, rule)
+    return folded if _is_usable_pattern(folded) else rule
+
+
+# Names with little in common: rules that hide every one hide a whole folder ("out/*"),
+# not some names in it ("_*").
+UNLIKE_NAMES = ("_", "a", "A", "0", "_a0")
+
+# Ends the last name of every rule and path, so none matches through a folder above.
+_END = "\x01"
+
+
+@functools.cache
+def _end_rule(line: str) -> list[str]:
+    # git drops spaces at the end, but no tabs.
+    rule = re.sub(r"((?:\\ )?) *$", r"\1", line, count=1)
+    if not rule or rule.startswith("#") or rule in ("/", "!/"):
+        return []
+    slash = "/" if rule.endswith("/") else ""
+    name = re.sub(r"(?<!\\)\*{3,}", "**", rule.removesuffix("/"))
+    names = [name]
+    # In a rule with a slash, "**" crosses folders after a plain name too: "/logs**/*.txt".
+    glued = re.fullmatch(r"(!?[^*?\[\\]*[^*?\[\\/!])\*\*(/.*)?", name)
+    if glued and "/" in name:
+        start, rest = glued[1], glued[2] or ""
+        names = [f"{start}*/**{rest}", start + rest[1:] if rest else f"{start}*"]
+    return [re.sub(r"(^!?|/)\*\*$", r"\1**/*", name) + _END + slash for name in names]
+
+
+class FolderByFolderRules:
+    """Ignore rules as git applies them: each decides about a path itself, not what lies below.
+
+    The scan goes down folder by folder and leaves ignored folders out, so what they hold needs no
+    rule. A rule that brings a folder back ("!*/") says nothing about the files in it.
+    """
+
+    def __init__(self, lines: Iterable[str], readings: Sequence[bool], prefix: str = "") -> None:
+        """`readings` as from letter_case_readings; `prefix` leads from the rules to the paths."""
+        rules = [rule for line in lines for rule in _end_rule(line)]
+        self._prefix = f"{prefix}/" if prefix else ""
+        self._readings = [
+            (fold, pathspec.PathSpec.from_lines("gitwildmatch", texts))
+            for fold in readings
+            for texts in [map(_any_case, rules) if fold else rules]
+        ]
+        self._lower = not _CAPITAL.search("\n".join([prefix, *rules]))
+
+    def match_file(self, path: str) -> bool:
+        """Whether any reading hides this path, a folder when it ends with a slash."""
+        if self._lower and not _CAPITAL.search(path):  # all readings agree
+            return next(self._hidden(path))
+        return any(self._hidden(path))
+
+    def surely_hide(self, folder: str) -> bool:
+        """Whether every reading hides this folder."""
+        return all(self._hidden(f"{folder}/"))
+
+    def _hidden(self, path: str) -> Iterator[bool]:
+        slash = "/" if path.endswith("/") else ""
+        name = f"{self._prefix}{path.removesuffix('/')}{_END}{slash}"
+        for fold, spec in self._readings:
+            yield spec.match_file(name.translate(_LOWER) if fold else name)
+
+    def hide_all_in(self, folder: str) -> bool:
+        """Whether rules about this folder ("out/*"), not about any ("*"), hide all in it."""
+        folder = self._prefix + folder
+        parent = folder[: folder.rfind("/") + 1]
+        return all(
+            self._hides_only(spec, *(p.translate(_LOWER) if fold else p for p in paths))
+            for name in UNLIKE_NAMES
+            for paths in [(f"{folder}/{name}{_END}", f"{parent}{name}{_END}")]
+            for fold, spec in self._readings
+        )
+
+    @staticmethod
+    def _hides_only(spec: pathspec.PathSpec, inside: str, beside: str) -> bool:
+        """Whether a rule hides one path, is not about the other, and none after it differs."""
+        for rule in reversed(spec.patterns):
+            if rule.include is not None and rule.regex.search(inside):
+                if not rule.include or not rule.regex.search(beside):
+                    return rule.include
+        return False
+
+
+def _rules_above(root: Path, readings: Sequence[bool]) -> tuple[list[str], str]:
+    """The rules between the top of the repository and `root`, with the path from one to the other.
+
+    Nothing when `root` is the top or in no repository, or when these rules hide `root` itself:
+    whoever scans an ignored folder wants what is in it.
+    """
+    if (root / ".git").exists():
+        return [], ""
+    top = next((parent for parent in root.parents if (parent / ".git").exists()), None)
+    if top is None:
+        return [], ""
+    rel_root = root.relative_to(top)
+    lines = _read_ignore_lines(top)
+    folders = [folder for folder in reversed(rel_root.parents) if folder.parts]
+    for folder in folders:
+        lines += _rebase_gitignore_lines(_read_gitignore_lines(top / folder / ".gitignore"), folder)
+    rules = FolderByFolderRules(lines, readings)
+    scanned = rel_root.as_posix()
+    if rules.hide_all_in(scanned) or any(
+        rules.surely_hide(folder.as_posix()) for folder in [*folders, rel_root]
+    ):
+        return [], ""
+    return lines, scanned
 
 
 def _is_usable_pattern(line: str) -> bool:
@@ -93,15 +287,43 @@ def load_gitignore_spec(root: Path) -> pathspec.PathSpec:
 
 def path_matches_any_pattern(rel_path: str, patterns: Iterable[str]) -> bool:
     """Check if a path matches any of the given patterns."""
-    return any(
-        fnmatch.fnmatch(rel_path, pattern) or fnmatch.fnmatch(Path(rel_path).name, pattern)
-        for pattern in patterns
-    )
+    pattern = _any_pattern(tuple(patterns))
+    path = os.path.normcase(rel_path)
+    return bool(pattern.match(path) or pattern.match(os.path.basename(path)))
+
+
+@functools.lru_cache(maxsize=16)
+def _any_pattern(patterns: tuple[str, ...]) -> re.Pattern[str]:
+    """One expression for all of them: a scan asks about every path."""
+    if not patterns:
+        return re.compile(r"(?!)")
+    return re.compile("|".join(fnmatch.translate(os.path.normcase(p)) for p in patterns))
 
 
 def should_skip_by_dir(rel_path: Path) -> bool:
     """Check if a path should be skipped based on directory name."""
-    return any(part in DEFAULT_EXCLUDED_DIRS for part in rel_path.parts)
+    return any(_is_skipped_name(part) for part in rel_path.parts)
+
+
+@functools.cache
+def _is_skipped_name(name: str) -> bool:
+    return name in DEFAULT_EXCLUDED_DIRS or path_matches_any_pattern(
+        name, (pattern for pattern in DEFAULT_EXCLUDED_DIRS if "*" in pattern)
+    )
+
+
+def is_junk_folder(folder: Path, beside: Iterable[str]) -> bool:
+    """Whether a folder holds dependencies, build products or the like; `beside` are the files next to it."""
+    if folder.name == GENERATED_FILES_DIR:
+        return False
+    when = EXCLUDED_DIRS_WHEN.get(folder.name)
+    if when is None:
+        return _is_skipped_name(folder.name)
+    return (
+        folder.parent.name in when.get("in", ())
+        or any(path_matches_any_pattern(name, when.get("beside", ())) for name in beside)
+        or any((folder / name).exists() for name in when.get("holds", ()))
+    )
 
 
 def should_skip_by_prefix(rel_path: Path) -> bool:
@@ -111,15 +333,19 @@ def should_skip_by_prefix(rel_path: Path) -> bool:
 
 
 def is_ignored(
-    rel_path: Path, gitignore_spec: pathspec.PathSpec, skip_secret_files: bool
+    rel_path: Path,
+    gitignore_spec: pathspec.PathSpec | FolderByFolderRules,
+    skip_secret_files: bool,
+    folder: bool = False,
 ) -> tuple[bool, str]:
-    """Check if a file should be ignored and return the reason."""
+    """Check if a file or folder should be ignored and return the reason."""
     rel_str = rel_path.as_posix()
-    if should_skip_by_dir(rel_path):
+    if any(map(_is_skipped_name, rel_path.parts if folder else rel_path.parts[:-1])):
         return True, "default_excluded_dir"
     if should_skip_by_prefix(rel_path):
         return True, "default_excluded_prefix"
-    if gitignore_spec.match_file(rel_str):
+    # The slash lets rules for folders, such as "!docs/", decide about this one.
+    if gitignore_spec.match_file(f"{rel_str}/" if folder else rel_str):
         return True, ".gitignore"
     if path_matches_any_pattern(rel_str, EXTRA_EXCLUDED_PATTERNS):
         return True, "extra_excluded_pattern"
@@ -153,7 +379,8 @@ def detect_category(path: Path) -> str | None:
     for category, extensions in CATEGORY_EXTENSIONS.items():
         if suffix in extensions:
             return category
-    return None
+    # Reached only with --include-secret-files.
+    return "config_docs" if path_matches_any_pattern(name, TEXT_SECRET_PATTERNS) else None
 
 
 def is_probably_binary(path: Path) -> bool:
@@ -271,7 +498,7 @@ def _source_from_snapshot(
                 line_count += 1
     return (
         SourceFile(
-            abs_path=path.resolve(),
+            abs_path=path,
             rel_path=rel_path,
             category=category,
             line_count=line_count,
@@ -284,6 +511,19 @@ def _source_from_snapshot(
         ),
         "",
     )
+
+
+def _classify_all(
+    pending: Sequence[tuple[Path, Path, str, str, bool]],
+) -> Iterable[tuple[SourceFile | None, str]]:
+    """`_source_from_stat` for each entry, in order. Threads help: the time goes into opening files."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    batch_size = 1024
+    batches = [pending[start : start + batch_size] for start in range(0, len(pending), batch_size)]
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        for results in pool.map(lambda batch: [_source_from_stat(*item) for item in batch], batches):
+            yield from results
 
 
 def _source_from_stat(
@@ -317,7 +557,7 @@ def _source_from_stat(
         line_count = 0
     return (
         SourceFile(
-            abs_path=path.resolve(),
+            abs_path=path,
             rel_path=rel_path,
             category=category,
             line_count=line_count,
@@ -346,6 +586,15 @@ def _normalize_include_formats(values: Sequence[str]) -> set[str]:
         if extension not in {"", "."}:
             normalized.add(extension)
     return normalized
+
+
+class _Visited(NamedTuple):
+    """What the scan knows of a folder when it enters it."""
+
+    rules: tuple[list[str], FolderByFolderRules]
+    ignored: str = ""  # why it is skipped, when it is entered only to reach a forced path in it
+    force: str = ""  # see force_of
+    junk: bool = False  # it is junk or lies in some
 
 
 def scan_supported_files(
@@ -379,6 +628,8 @@ def scan_supported_files(
         read_mode = "metadata" if metadata_only else "full"
     if read_mode not in {"full", "metadata", "graph", "paths"}:
         raise ValueError("read_mode must be full, metadata, graph, or paths")
+    # The walk enters no links, so every path below the real root is already real.
+    root = root.resolve()
     graphable_suffixes = _graphable_suffixes() if read_mode == "graph" else set()
     normalized_forced_paths = _normalize_selection_paths(force_ignored_paths, root)
     normalized_forced_formats = _normalize_include_formats(force_include_formats)
@@ -399,29 +650,34 @@ def scan_supported_files(
     forced_parents = {
         parent.as_posix() for value in forced for parent in PurePosixPath(value).parents
     }
-    forced_roots: set[str] = set()
+    def force_of(rel_path: Path, junk: bool, around: _Visited) -> str:
+        """How much of a path --force-ignored brings in: "" for nothing, "inside" for all but junk, "whole".
 
-    def can_force_include(rel_path: Path, spec: pathspec.PathSpec) -> bool:
-        """Force only a listed path that is itself ignored, never ignored items inside a normal one."""
-        rel = rel_path.as_posix()
-        if ".git" in rel_path.parts:
-            return False
-        if skip_secret_files and path_matches_any_pattern(rel, DEFAULT_SECRET_PATTERNS):
-            return False
-        if rel in forced:
-            # "out/*" ignores everything in out but not out itself, so probe a child too.
-            if is_ignored(rel_path, spec, False)[0] or spec.match_file(f"{rel}/_"):
-                forced_roots.add(rel)
-        return (
-            rel in forced
-            or rel in forced_parents
-            or any(parent.as_posix() in forced_roots for parent in rel_path.parents)
+        A listed folder comes in without the junk in it. Junk that is listed itself comes in whole.
+        """
+        if rel_path.as_posix() in forced:
+            return "whole" if junk or around.junk else "inside"
+        return "" if junk and around.force == "inside" else around.force
+
+    def never_forced(rel_path: Path) -> bool:
+        return rel_path.name == ".git" or (
+            skip_secret_files
+            and path_matches_any_pattern(rel_path.as_posix(), DEFAULT_SECRET_PATTERNS)
         )
 
     discovered: list[SourceFile] = []
     skipped_reasons: dict[str, int] = defaultdict(int)
     pending: list[tuple[Path, Path, str, str, bool]] = []
-    inherited_patterns: dict[Path, list[str]] = {root: _read_gitignore_lines(root / ".gitignore")}
+    readings = letter_case_readings(root)
+    above, prefix = _rules_above(root, readings)
+
+    def with_rules_of(lines: list[str], folder: Path, own: list[str]):
+        """The lines, for the folders below, and what to match with."""
+        lines = [*lines, *_rebase_gitignore_lines(own, Path(prefix, folder))]
+        return lines, FolderByFolderRules(lines, readings, prefix)
+
+    start = with_rules_of(above, Path(), _read_ignore_lines(root))
+    visited = {root: _Visited(start, force="inside" if "." in forced else "")}
     last_report = [0.0]
 
     def report(detail: str, force: bool = False) -> None:
@@ -444,14 +700,13 @@ def scan_supported_files(
             f"Walking {folders_seen:,} folders · {files_seen:,} files seen · "
             f"{len(pending):,} supported · {current_rel.as_posix() or '.'}"
         )
-        gitignore_lines = list(inherited_patterns.pop(current_dir, []))
+        folder = visited.pop(current_dir)
+        rules = folder.rules
         if current_rel.parts:
-            gitignore_lines.extend(
-                _rebase_gitignore_lines(
-                    _read_gitignore_lines(current_dir / ".gitignore"), current_rel
-                )
-            )
-        gitignore_spec = pathspec.PathSpec.from_lines("gitwildmatch", gitignore_lines)
+            own = _read_ignore_lines(current_dir, [*dirnames, *filenames])
+            if own:
+                rules = with_rules_of(rules[0], current_rel, own)
+        gitignore_spec = rules[1]
 
         kept_dirs: list[str] = []
         for dirname in dirnames:
@@ -461,14 +716,16 @@ def scan_supported_files(
             if rel_dir.as_posix() in pruned:
                 skipped_reasons["excluded_path"] += 1
                 continue
-            ignored, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files)
-            if can_force_include(rel_dir, gitignore_spec):
-                ignored = False
-            if ignored:
+            _, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files, folder=True)
+            junk = is_junk_folder(current_dir / dirname, filenames)
+            reason = "default_excluded_dir" if junk else reason or folder.ignored
+            force = force_of(rel_dir, junk, folder)
+            on_the_way = force or rel_dir.as_posix() in forced_parents
+            if reason and (not on_the_way or never_forced(rel_dir)):
                 skipped_reasons[reason] += 1
             else:
                 kept_dirs.append(dirname)
-                inherited_patterns[current_dir / dirname] = gitignore_lines
+                visited[current_dir / dirname] = _Visited(rules, reason, force, junk or folder.junk)
         dirnames[:] = kept_dirs
 
         for filename in filenames:
@@ -482,12 +739,13 @@ def scan_supported_files(
             if path.suffix.lower() in normalized_excluded_formats:
                 skipped_reasons["excluded_format"] += 1
                 continue
-            ignored, reason = is_ignored(rel_path, gitignore_spec, skip_secret_files)
-            if ignored and can_force_include(rel_path, gitignore_spec):
-                ignored = False
-            if ignored:
-                skipped_reasons[reason] += 1
-                continue
+            _, reason = is_ignored(rel_path, gitignore_spec, skip_secret_files)
+            reason = reason or folder.ignored
+            if reason:
+                junk = path_matches_any_pattern(filename, EXTRA_EXCLUDED_PATTERNS)
+                if not force_of(rel_path, junk, folder) or never_forced(rel_path):
+                    skipped_reasons[reason] += 1
+                    continue
             category = detect_category(path)
             force_format = path.suffix.lower() in normalized_forced_formats
             if not category and not force_format:
@@ -532,6 +790,8 @@ def scan_supported_files(
                 force=done == count,
             )
 
+    others = [item for index, item in enumerate(pending) if index not in snapshots]
+    classified = _classify_all(others)
     total_pending = len(pending)
     for index, (path, rel_path, category, encoding, force_format) in enumerate(pending):
         report(f"Cataloguing {index + 1:,}/{total_pending:,} files · {rel_path.as_posix()}")
@@ -546,7 +806,7 @@ def scan_supported_files(
                 keep_lines=read_mode in {"full", "graph"},
             )
         else:
-            source, reason = _source_from_stat(path, rel_path, category, encoding, force_format)
+            source, reason = next(classified)
         if source is None:
             skipped_reasons[reason] += 1
             continue
@@ -734,7 +994,7 @@ def filter_files_by_paths(
         # Resolve each source once. Resolving inside the per-input scan multiplies
         # filesystem work by the number of requested paths.
         for item in files:
-            resolved_files[item.abs_path.resolve()].append(item)
+            resolved_files[item.abs_path].append(item)
 
     for raw_input, normalized in zip(raw_paths, normalized_paths):
         raw_candidate = Path(raw_input).expanduser()

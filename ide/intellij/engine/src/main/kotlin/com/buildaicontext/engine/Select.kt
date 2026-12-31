@@ -97,7 +97,7 @@ fun filterFilesByPaths(
             null
         }
         val exact = files.filter { item ->
-            item.relPath == norm ||
+            norm == "." || item.relPath == norm ||
                 item.relPath.startsWith(norm.trimEnd('/') + "/") ||
                 (absCandidate != null && Path.of(item.absPath).toAbsolutePath().normalize() == absCandidate)
         }
@@ -251,12 +251,12 @@ internal fun normalizeSelectionPaths(rawPaths: List<String>, root: String): List
         val candidate = Path.of(value)
         if (candidate.isAbsolute) {
             value = try {
-                posixRel(rootPath, candidate.toAbsolutePath().normalize())
+                posixRel(rootPath, candidate.toAbsolutePath().normalize()).ifEmpty { "." }
             } catch (_: Exception) {
                 candidate.toAbsolutePath().normalize().toString().replace('\\', '/')
             }
         } else {
-            value = value.trimEnd('/')
+            value = candidate.normalize().joinToString("/").ifEmpty { "." }
         }
         if (value !in normalized) normalized.add(value)
     }

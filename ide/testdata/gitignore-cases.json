@@ -1,5 +1,5 @@
 {
-  "about": "Files of a project and which of them its .gitignore files hide, as git itself answers. The CLI, the Rust core and the Kotlin engine agree.",
+  "about": "Files of a project and which of them its ignore rules hide, as git itself answers. The CLI, the Rust core and the Kotlin engine agree on these cases. \"root\" is the folder that is scanned, the whole project when absent. \"force\" lists the paths given with --force-ignored: each comes in with everything in it but junk such as node_modules, unless \"exclude\" (paths) or \"exclude_formats\" leaves it out. \"ignorecase\" makes the project a Git repository with that core.ignorecase. Without it git cannot say, and a file is hidden when it would be with either setting.",
   "cases": [
     {
       "name": "a rule in a nested file",
@@ -98,6 +98,688 @@
         "[id]/n.txt": "",
         "plain/.gitignore": "/\n",
         "plain/n.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "a repository's info/exclude, which a .gitignore overrules",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/info/exclude": "# comment\nprivate.txt\nkeep.txt\n",
+        "app/.gitignore": "!keep.txt\n",
+        "private.txt": "",
+        "app/private.txt": "",
+        "app/keep.txt": "",
+        "open.txt": ""
+      },
+      "ignored": [
+        "private.txt",
+        "app/private.txt"
+      ]
+    },
+    {
+      "name": "info/exclude of two repositories side by side",
+      "files": {
+        "a/.git/HEAD": "ref: refs/heads/main\n",
+        "a/.git/info/exclude": "one.txt\n",
+        "b/.git/HEAD": "ref: refs/heads/main\n",
+        "b/.git/info/exclude": "/two.txt\n",
+        "a/one.txt": "",
+        "a/two.txt": "",
+        "b/one.txt": "",
+        "b/two.txt": "",
+        "b/sub/two.txt": ""
+      },
+      "ignored": [
+        "a/one.txt",
+        "b/two.txt"
+      ]
+    },
+    {
+      "name": "info/exclude of a repository whose .git is a file",
+      "files": {
+        "main/.git/HEAD": "ref: refs/heads/main\n",
+        "main/.git/info/exclude": "private.txt\n",
+        "main/.git/worktrees/tree/commondir": "../..\n",
+        "tree/.git": "gitdir: ../main/.git/worktrees/tree\n",
+        "tree/private.txt": "",
+        "tree/open.txt": "",
+        "sub/.git": "gitdir: ../main/.git/modules/sub\n",
+        "main/.git/modules/sub/info/exclude": "open.txt\n",
+        "sub/private.txt": "",
+        "sub/open.txt": ""
+      },
+      "ignored": [
+        "tree/private.txt",
+        "sub/open.txt"
+      ]
+    },
+    {
+      "name": "rules above the scanned folder",
+      "root": "app/ui",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/info/exclude": "local.txt\n",
+        ".gitignore": "*.log.txt\n/app/ui/top.txt\nout/\n",
+        "app/.gitignore": "private.txt\n/ui/deep/one.txt\n",
+        "app/ui/.gitignore": "!kept.log.txt\n",
+        "app/ui/a.log.txt": "",
+        "app/ui/kept.log.txt": "",
+        "app/ui/top.txt": "",
+        "app/ui/deep/top.txt": "",
+        "app/ui/deep/private.txt": "",
+        "app/ui/deep/one.txt": "",
+        "app/ui/one.txt": "",
+        "app/ui/local.txt": "",
+        "app/ui/out/x.txt": ""
+      },
+      "ignored": [
+        "app/ui/a.log.txt",
+        "app/ui/top.txt",
+        "app/ui/deep/private.txt",
+        "app/ui/deep/one.txt",
+        "app/ui/local.txt",
+        "app/ui/out/x.txt"
+      ]
+    },
+    {
+      "name": "a scanned folder that the rules above it hide is scanned",
+      "root": "gen/api",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "/gen/*\nprivate.txt\n",
+        "gen/api/a.txt": "",
+        "gen/api/private.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "rules above the repository do not reach into it",
+      "root": "repo/app",
+      "files": {
+        ".gitignore": "*.txt\n",
+        "repo/.git/HEAD": "ref: refs/heads/main\n",
+        "repo/app/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "rules above a folder that is in no repository",
+      "root": "app",
+      "files": {
+        ".gitignore": "*.txt\n",
+        "app/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "general rules above the scanned folder do not count as hiding it",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "_*\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/_x.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt",
+        "app/_x.txt"
+      ]
+    },
+    {
+      "name": "a list of what to keep above the scanned folder",
+      "root": "app",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "*\n!*/\n!*.txt\nprivate.txt\n",
+        "app/private.txt": "",
+        "app/a.txt": ""
+      },
+      "ignored": [
+        "app/private.txt"
+      ]
+    },
+    {
+      "name": "forcing a normal folder brings in all of it",
+      "files": {
+        ".gitignore": "_*\nold.txt\n",
+        "docs/a.txt": "",
+        "docs/_draft.txt": "",
+        "docs/old.txt": "",
+        "docs/deep/_x.txt": "",
+        "docs/deep/b.txt": ""
+      },
+      "force": [
+        "docs"
+      ],
+      "ignored": []
+    },
+    {
+      "name": "forcing one ignored file brings back that file only",
+      "files": {
+        ".gitignore": "_*\n",
+        "docs/_a.txt": "",
+        "docs/_b.txt": ""
+      },
+      "force": [
+        "docs/_a.txt"
+      ],
+      "ignored": [
+        "docs/_b.txt"
+      ]
+    },
+    {
+      "name": "forcing an ignored folder brings back all of it",
+      "files": {
+        ".gitignore": "_*\nout/\n",
+        "out/a.txt": "",
+        "out/_b.txt": "",
+        "out/deep/c.txt": "",
+        "sub/out/d.txt": ""
+      },
+      "force": [
+        "out"
+      ],
+      "ignored": [
+        "sub/out/d.txt"
+      ]
+    },
+    {
+      "name": "forcing a folder with a rule for everything in it brings back all of it",
+      "files": {
+        ".gitignore": "out/*\nlogs/**\n",
+        "out/a.txt": "",
+        "out/_b.txt": "",
+        "logs/c.txt": "",
+        "logs/deep/d.txt": ""
+      },
+      "force": [
+        "out",
+        "logs"
+      ],
+      "ignored": []
+    },
+    {
+      "name": "everything hidden but folders and some names",
+      "files": {
+        ".gitignore": "*\n!*/\n!a*.txt\n",
+        "a.txt": "",
+        "b.txt": "",
+        "docs/a1.txt": "",
+        "docs/b.txt": "",
+        "docs/s/a2.txt": "",
+        "docs/s/c.txt": ""
+      },
+      "ignored": [
+        "b.txt",
+        "docs/b.txt",
+        "docs/s/c.txt"
+      ]
+    },
+    {
+      "name": "a rule for folders leaves files alone",
+      "files": {
+        ".gitignore": "docs/*/\n",
+        "docs/a.txt": "",
+        "docs/s/b.txt": ""
+      },
+      "ignored": [
+        "docs/s/b.txt"
+      ]
+    },
+    {
+      "name": "nothing in an ignored folder is brought back",
+      "files": {
+        ".gitignore": "docs/\n!docs/a.txt\n",
+        "docs/a.txt": "",
+        "docs/b.txt": ""
+      },
+      "ignored": [
+        "docs/a.txt",
+        "docs/b.txt"
+      ]
+    },
+    {
+      "name": "forcing one file in an ignored folder brings back that file only",
+      "files": {
+        ".gitignore": "docs/\n!docs/a.txt\n",
+        "docs/a.txt": "",
+        "docs/s/b.txt": "",
+        "docs/s/c.txt": ""
+      },
+      "force": [
+        "docs/s/b.txt"
+      ],
+      "ignored": [
+        "docs/a.txt",
+        "docs/s/c.txt"
+      ]
+    },
+    {
+      "name": "two stars stand for whole folder names",
+      "files": {
+        ".gitignore": "**/s\n",
+        "docs/a.txt": "",
+        "s/b.txt": "",
+        "docs/s/c.txt": ""
+      },
+      "ignored": [
+        "s/b.txt",
+        "docs/s/c.txt"
+      ]
+    },
+    {
+      "name": "a forced path may start with a dot",
+      "files": {
+        ".gitignore": "docs/\n",
+        "docs/a.txt": "",
+        "b.txt": ""
+      },
+      "force": [
+        "./docs"
+      ],
+      "ignored": []
+    },
+    {
+      "name": "two stars after a plain name cross folders",
+      "files": {
+        ".gitignore": "/logs**/*.txt\n/tmp**\n*.log.txt\n!/keep**\n",
+        "logs/s/a.txt": "",
+        "logs-old/b.txt": "",
+        "tmp/s/c.txt": "",
+        "tmpx.txt": "",
+        "a.txt": "",
+        "keep/x.log.txt": "",
+        "keep/s/y.log.txt": "",
+        "z.log.txt": ""
+      },
+      "ignored": [
+        "logs/s/a.txt",
+        "logs-old/b.txt",
+        "tmp/s/c.txt",
+        "tmpx.txt",
+        "z.log.txt"
+      ]
+    },
+    {
+      "name": "spaces at the end of a rule do not count, a tab does",
+      "files": {
+        ".gitignore": "_*  \na.txt\t\n",
+        "_b.txt": "",
+        "a.txt": ""
+      },
+      "ignored": [
+        "_b.txt"
+      ]
+    },
+    {
+      "name": "letter case does not count",
+      "files": {
+        ".gitignore": "Private/\n*.LOG.txt\n!Keep.log.txt\n[A]b.txt\n[B-C]d.txt\n",
+        "private/a.txt": "",
+        "x.log.txt": "",
+        "keep.log.txt": "",
+        "ab.txt": "",
+        "bd.txt": ""
+      },
+      "ignorecase": true,
+      "ignored": [
+        "private/a.txt",
+        "x.log.txt",
+        "bd.txt"
+      ]
+    },
+    {
+      "name": "letter case counts",
+      "files": {
+        ".gitignore": "Private/\n*.LOG.txt\n!Keep.log.txt\n[A]b.txt\n[B-C]d.txt\n",
+        "private/a.txt": "",
+        "x.log.txt": "",
+        "keep.log.txt": "",
+        "ab.txt": "",
+        "bd.txt": ""
+      },
+      "ignorecase": false,
+      "ignored": []
+    },
+    {
+      "name": "unknown whether letter case counts",
+      "files": {
+        ".gitignore": "Private/\n*.log.txt\n!Keep.log.txt\n",
+        "private/a.txt": "",
+        "x.log.txt": "",
+        "keep.log.txt": "",
+        "b.txt": ""
+      },
+      "ignored": [
+        "private/a.txt",
+        "x.log.txt",
+        "keep.log.txt"
+      ]
+    },
+    {
+      "name": "a folder brought back above the scanned one",
+      "root": "gen/api",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".gitignore": "/gen/*\n!/gen/api/\nprivate.txt\n!gen/api/keep/\n",
+        "gen/api/a.txt": "",
+        "gen/api/private.txt": "",
+        "gen/api/keep/private.txt": ""
+      },
+      "ignored": [
+        "gen/api/private.txt",
+        "gen/api/keep/private.txt"
+      ]
+    },
+    {
+      "name": "letter case in rules above the scanned folder",
+      "root": "app",
+      "ignorecase": true,
+      "files": {
+        ".gitignore": "Private/\n*.LOG.txt\n",
+        "app/private/a.txt": "",
+        "app/x.log.txt": "",
+        "app/b.txt": ""
+      },
+      "ignored": [
+        "app/private/a.txt",
+        "app/x.log.txt"
+      ]
+    },
+    {
+      "name": "forcing a folder below rules above the scanned one",
+      "root": "app",
+      "ignorecase": false,
+      "force": [
+        "docs",
+        "data"
+      ],
+      "files": {
+        ".gitignore": "/app/data/*\n_*\n",
+        "app/docs/_a.txt": "",
+        "app/docs/b.txt": "",
+        "app/data/_c.txt": "",
+        "app/data/d.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "forcing a folder with rules of its own brings in all of it",
+      "force": [
+        "docs"
+      ],
+      "files": {
+        "docs/.gitignore": "*\n!a.txt\n",
+        "docs/s/.gitignore": "_*\n",
+        ".gitignore": "_*\n",
+        "docs/a.txt": "",
+        "docs/b.txt": "",
+        "docs/s/_c.txt": "",
+        "docsx/_d.txt": "",
+        "_e.txt": ""
+      },
+      "ignored": [
+        "docsx/_d.txt",
+        "_e.txt"
+      ]
+    },
+    {
+      "name": "an excluded path stays out of a forced folder",
+      "force": [
+        "docs"
+      ],
+      "exclude": [
+        "docs/s",
+        "docs/_x.txt"
+      ],
+      "files": {
+        ".gitignore": "_*\n",
+        "docs/_a.txt": "",
+        "docs/_x.txt": "",
+        "docs/s/_b.txt": "",
+        "docs/s/c.txt": ""
+      },
+      "ignored": [
+        "docs/_x.txt",
+        "docs/s/_b.txt",
+        "docs/s/c.txt"
+      ]
+    },
+    {
+      "name": "an excluded format stays out of a forced folder",
+      "force": [
+        "docs"
+      ],
+      "exclude_formats": [
+        ".txt"
+      ],
+      "files": {
+        ".gitignore": "_*\n",
+        "docs/_a.txt": "",
+        "docs/b.txt": "",
+        "c.txt": ""
+      },
+      "ignored": [
+        "docs/_a.txt",
+        "docs/b.txt",
+        "c.txt"
+      ]
+    },
+    {
+      "name": "forcing the whole project brings in all of it",
+      "force": [
+        "."
+      ],
+      "files": {
+        ".gitignore": "_*\ndocs/\n",
+        "_a.txt": "",
+        "docs/b.txt": "",
+        "s/_c.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "junk stays out of a forced folder",
+      "force": [
+        "app"
+      ],
+      "files": {
+        ".gitignore": "app/\n",
+        "app/a.txt": "",
+        "app/node_modules/b.txt": "",
+        "app/s/build/c.txt": ""
+      },
+      "ignored": [
+        "app/node_modules/b.txt",
+        "app/s/build/c.txt"
+      ]
+    },
+    {
+      "name": "a junk folder that is listed itself comes in whole",
+      "force": [
+        "app/node_modules"
+      ],
+      "files": {
+        ".gitignore": "node_modules/\n",
+        "app/node_modules/a.txt": "",
+        "app/node_modules/b/dist/c.txt": "",
+        "app/build/d.txt": "",
+        "node_modules/e.txt": ""
+      },
+      "ignored": [
+        "app/build/d.txt",
+        "node_modules/e.txt"
+      ]
+    },
+    {
+      "name": "a junk folder listed with the folder around it comes in",
+      "force": [
+        "app",
+        "app/s/build"
+      ],
+      "files": {
+        "app/a.txt": "",
+        "app/build/b.txt": "",
+        "app/s/build/c.txt": ""
+      },
+      "ignored": [
+        "app/build/b.txt"
+      ]
+    },
+    {
+      "name": "earlier exports in a forced folder come in",
+      "force": [
+        "."
+      ],
+      "files": {
+        ".gitignore": ".gen_files/\nexported_sources*/\n",
+        ".gen_files/a.txt": "",
+        "app/.gen_files/s/b.txt": "",
+        "exported_sources_x/c.txt": "",
+        "app/node_modules/d.txt": ""
+      },
+      "ignored": [
+        "app/node_modules/d.txt"
+      ]
+    },
+    {
+      "name": "earlier exports stay out unless forced",
+      "force": [
+        "app"
+      ],
+      "files": {
+        "app/a.txt": "",
+        ".gen_files/a.txt": "",
+        "exported_sources_x/c.txt": ""
+      },
+      "ignored": [
+        ".gen_files/a.txt",
+        "exported_sources_x/c.txt"
+      ]
+    },
+    {
+      "name": "a bin folder with source stays in",
+      "files": {
+        "Cargo.toml": "",
+        "src/bin/a.txt": "",
+        "package.json": "",
+        "bin/b.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "a bin folder beside a .NET project file is skipped",
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "tools/bin/b.txt": ""
+      },
+      "ignored": [
+        "app/bin/a.txt"
+      ]
+    },
+    {
+      "name": "an env folder is skipped only as a Python or conda environment",
+      "files": {
+        "env/a.txt": "",
+        "conda/env/conda-meta/history": "",
+        "conda/env/lib/python3.12/site-packages/pkg/a.txt": "",
+        "py/env/pyvenv.cfg": "",
+        "py/env/b.txt": ""
+      },
+      "ignored": [
+        "conda/env/lib/python3.12/site-packages/pkg/a.txt",
+        "py/env/b.txt"
+      ]
+    },
+    {
+      "name": "a vendor folder is skipped only with downloaded packages",
+      "files": {
+        "vendor/a.txt": "",
+        "go/vendor/modules.txt": "",
+        "go/vendor/b.txt": "",
+        "php/vendor/autoload.php": "",
+        "php/vendor/c.txt": ""
+      },
+      "ignored": [
+        "go/vendor/modules.txt",
+        "go/vendor/b.txt",
+        "php/vendor/c.txt"
+      ]
+    },
+    {
+      "name": "code beside vendor/bundle stays in, and so does a bundle folder elsewhere",
+      "files": {
+        "vendor/bundle/d.txt": "",
+        "vendor/mylib/own.txt": "",
+        "src/bundle/e.txt": ""
+      },
+      "ignored": [
+        "vendor/bundle/d.txt"
+      ]
+    },
+    {
+      "name": "vendor/bundle stays out of a forced folder",
+      "force": [
+        "app"
+      ],
+      "files": {
+        "app/vendor/bundle/d.txt": "",
+        "app/vendor/mylib/own.txt": ""
+      },
+      "ignored": [
+        "app/vendor/bundle/d.txt"
+      ]
+    },
+    {
+      "name": "workflows stay in",
+      "files": {
+        ".github/workflows/a.txt": ""
+      },
+      "ignored": []
+    },
+    {
+      "name": "folder names with a wildcard are skipped, files with such a name are not",
+      "files": {
+        "cmake-build-debug/a.txt": "",
+        "x.egg-info/b.txt": "",
+        "bazel-notes.txt": "",
+        "s/bazel-out/c.txt": ""
+      },
+      "ignored": [
+        "cmake-build-debug/a.txt",
+        "x.egg-info/b.txt",
+        "s/bazel-out/c.txt"
+      ]
+    },
+    {
+      "name": "junk that depends on what is around it stays out of a forced folder",
+      "force": [
+        "app"
+      ],
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "app/s/env/pyvenv.cfg": "",
+        "app/s/env/b.txt": "",
+        "app/c.txt": ""
+      },
+      "ignored": [
+        "app/bin/a.txt",
+        "app/s/env/b.txt"
+      ]
+    },
+    {
+      "name": "junk that depends on what is around it comes in whole when listed",
+      "force": [
+        "app/bin"
+      ],
+      "files": {
+        "app/app.csproj": "",
+        "app/bin/a.txt": "",
+        "app/bin/dist/b.txt": ""
       },
       "ignored": []
     }

@@ -39,7 +39,9 @@ Releases are automatic. Nobody uploads by hand and nobody pushes release tags.
      newest on PyPI fails the run.
 5. Publishing:
    - PyPI tests on Python 3.13 and 3.14, builds, checks with `twine check --strict`, publishes through
-     Trusted Publishing, then creates the tag and GitHub release.
+     Trusted Publishing, then creates the tag and GitHub release. A version has nine wheels: the universal
+     one with the Python engine, and eight that also hold the Rust program for one system, which
+     `rust-build.yml` builds and installs on Linux, macOS and Windows first. pip picks the right one.
    - VS Code publishes eight packages of one version with `vsce publish --oidc` (Trusted
      Publishing): Linux, Alpine, macOS and Windows, each for x64 and arm64. `rust-build.yml`
      builds them, each with its own engine, and starts the engine on Linux, macOS and Windows

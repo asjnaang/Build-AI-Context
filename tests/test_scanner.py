@@ -1,6 +1,7 @@
 """Tests for scanner module functions."""
 
 import json
+import subprocess
 
 import pytest
 from pathlib import Path
@@ -773,6 +774,17 @@ def test_gitignore_cases(tmp_path, case):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body or "x\n", encoding="utf-8")
-    files, _ = scan_supported_files(tmp_path, skip_secret_files=True)
+    root = tmp_path / case.get("root", "")
+    if "ignorecase" in case:
+        for words in (["init", "-q"], ["config", "core.ignorecase", str(case["ignorecase"]).lower()]):
+            subprocess.run(["git", "-C", str(tmp_path), *words], check=True)
+    files, _ = scan_supported_files(
+        root,
+        skip_secret_files=True,
+        force_ignored_paths=case.get("force", []),
+        prune_paths=case.get("exclude", []),
+        exclude_formats=case.get("exclude_formats", []),
+    )
     wanted = {name for name in case["files"] if name.endswith(".txt")} - set(case["ignored"])
+    wanted = {(tmp_path / name).relative_to(root).as_posix() for name in wanted}
     assert {f.rel_path.as_posix() for f in files if f.rel_path.suffix == ".txt"} == wanted

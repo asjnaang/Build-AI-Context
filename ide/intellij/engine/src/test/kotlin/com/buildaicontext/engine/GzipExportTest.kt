@@ -131,17 +131,30 @@ class GzipExportTest {
     }
 
     @Test
-    fun forcingANormalFolderLeavesItsIgnoredFoldersOut(@TempDir root: Path) {
-        for ((index, pattern) in listOf("app/out/", "app/out/*", "app/out/**").withIndex()) {
+    fun credentialFilesComeInWhenAskedFor(@TempDir root: Path) {
+        val names = listOf(".env", ".env.local", "id_ed25519", "id_rsa", "server.key", "server.pem")
+        for (name in names + "upper.PEM") Files.writeString(root.resolve(name), "A=1\n")
+        Files.write(root.resolve("slides.key"), byteArrayOf(80, 75, 0, 0))
+        fun found(secrets: Boolean) = scan(root.toString(), ScanOptions(includeSecretFiles = secrets)).files.map { it.relPath }
+        assertEquals(emptyList<String>(), found(false))
+        assertEquals(names, found(true))
+    }
+
+    @Test
+    fun forcingANormalFolderBringsItsIgnoredFoldersIn(@TempDir root: Path) {
+        for ((index, pattern) in listOf("app/runs/", "app/runs/*", "app/runs/**").withIndex()) {
             val dir = root.resolve("case$index")
-            Files.createDirectories(dir.resolve("app/out"))
+            Files.createDirectories(dir.resolve("app/runs"))
             Files.writeString(dir.resolve(".gitignore"), "$pattern\n")
             Files.writeString(dir.resolve("app/main.py"), "a = 1\n")
-            Files.writeString(dir.resolve("app/out/run.json"), "{}\n")
+            Files.writeString(dir.resolve("app/runs/run.json"), "{}\n")
             fun forced(vararg paths: String) =
                 scan(dir.toString(), ScanOptions(forceIgnoredPaths = paths.toList())).files.map { it.relPath }.sorted()
-            assertEquals(listOf("app/main.py"), forced("app", root.toString()))
-            assertEquals(listOf("app/main.py", "app/out/run.json"), forced("app", "app/out"))
+            assertEquals(listOf("app/main.py"), forced(root.toString()))
+            assertEquals(listOf("app/main.py", "app/runs/run.json"), forced("app"))
+            assertEquals(forced("app"), forced("."))
+            val all = scan(dir.toString()).files
+            assertEquals(all, filterFilesByPaths(all, dir.toString(), listOf(dir.toString())).first)
         }
     }
 

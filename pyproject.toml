@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "build-ai-context"
-version = "1.6.0"
+version = "1.8.0"
 description = "Package source files for AI agents as readable or compressed text bundles"
 readme = "README.md"
 license = "Apache-2.0"
@@ -43,8 +43,8 @@ dev = ["pytest>=7.0.0"]
 graph = ["tree-sitter-language-pack>=0.7.2"]
 
 [project.scripts]
-build-ai-context = "build_ai_context.cli:interactive_main"
-baic = "build_ai_context.cli:interactive_main"
+build-ai-context = "build_ai_context.launcher:main"
+baic = "build_ai_context.launcher:main"
 
 [project.urls]
 Homepage = "https://github.com/asjnaang/build-ai-context"
