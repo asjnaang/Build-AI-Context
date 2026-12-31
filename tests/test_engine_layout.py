@@ -23,6 +23,7 @@ class EngineLayoutTest(unittest.TestCase):
         built = self.work / "artifacts" / f"baic-{triple}"
         built.mkdir(parents=True)
         (built / layout.exe_name(self.key)).write_bytes(Path(ENGINE).read_bytes())
+        (built / "THIRD-PARTY-NOTICES.txt").write_text("- serde 1.0.0: MIT\n", encoding="utf-8")
         self.bin = self.work / "bin"
         layout.stage(self.work / "artifacts", self.bin, [self.key])
 

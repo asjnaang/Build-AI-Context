@@ -40,6 +40,15 @@ def check_license(read, folder):
         raise ValueError("The archive lacks the Apache license or the notice")
 
 
+def check_engine_licenses(archive):
+    """A package that carries the Rust engine carries the licences of the libraries inside it."""
+    for name in archive.namelist():
+        if name.endswith("bin/SHA256SUMS"):
+            notices = name.replace("SHA256SUMS", "THIRD-PARTY-NOTICES.txt")
+            if notices not in archive.namelist() or b"- serde " not in archive.read(notices):
+                raise ValueError("The archive has an engine without the licences of its libraries")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
@@ -47,6 +56,7 @@ def main():
     args = parser.parse_args()
     with ZipFile(args.archive) as archive:
         inspect(archive)
+        check_engine_licenses(archive)
         if args.archive.suffix == ".vsix":
             manifest = json.loads(archive.read("extension/package.json"))
             identity = (manifest["publisher"], manifest["name"], manifest["version"])

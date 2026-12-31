@@ -4,7 +4,8 @@
     python3 python/platform_wheels.py dist/build_ai_context-X.Y.Z-py3-none-any.whl ARTIFACTS OUT
 
 ARTIFACTS holds what rust-build.yml uploads: one folder per target, each with a maturin wheel. The program
-and the system's wheel tag come from that wheel. Standard library only.
+and the system's wheel tag come from that wheel, the licences of its libraries from the file beside it.
+Standard library only.
 """
 
 import base64
@@ -17,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 EXECUTABLE = 0o100755 << 16
+NOTICES = "THIRD-PARTY-NOTICES.txt"
 
 
 def program_of(wheel: Path) -> tuple[str, bytes]:
@@ -32,6 +34,9 @@ def add_program(universal: Path, rust_wheel: Path, out: Path) -> Path:
     python, abi, platforms = tags.split("-")
     target = out / f"{universal.name.removesuffix('-py3-none-any.whl')}-{tags}.whl"
     name, program = program_of(rust_wheel)
+    notices = rust_wheel.with_name(NOTICES)
+    if not notices.is_file():
+        raise SystemExit(f"{notices} is missing: the program's libraries need their licences")
     with zipfile.ZipFile(universal) as old, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as new:
         record_name = next(n for n in old.namelist() if n.endswith(".dist-info/RECORD"))
         rows = []
@@ -59,6 +64,7 @@ def add_program(universal: Path, rust_wheel: Path, out: Path) -> Path:
         entry.external_attr = EXECUTABLE
         entry.create_system = 3
         add(entry, program)
+        add(zipfile.ZipInfo(f"build_ai_context/bin/{NOTICES}", (1980, 1, 1, 0, 0, 0)), notices.read_bytes())
         text = io.StringIO()
         csv.writer(text, lineterminator="\n").writerows([*rows, [record_name, "", ""]])
         new.writestr(zipfile.ZipInfo(record_name, (1980, 1, 1, 0, 0, 0)), text.getvalue())

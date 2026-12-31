@@ -13,6 +13,7 @@ on:
       - "prompts/**"
       - ".github/workflows/rust-build.yml"
       - "ide/scripts/engine_layout.py"
+      - "ide/scripts/third_party.py"
       - "ide/scripts/check-package.py"
       - "ide/intellij/plugin/build.gradle.kts"
       - "pyproject.toml"
@@ -79,6 +80,7 @@ jobs:
           cargo build --release --locked -p baic --target ${{ matrix.target }}
           mkdir -p out
           cp target/${{ matrix.target }}/release/baic${{ matrix.exe }} out/
+          python ide/scripts/third_party.py out/THIRD-PARTY-NOTICES.txt
           if grep -a -q -E "/home/runner|/Users/runner|runneradmin" out/baic${{ matrix.exe }}; then
             echo "::error::the binary contains a runner path"; exit 1
           fi
