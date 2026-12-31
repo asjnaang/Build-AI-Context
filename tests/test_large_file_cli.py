@@ -1,5 +1,6 @@
 """Tests for oversized-file UX and non-interactive all-file exports."""
 import json
+import os
 import pytest
 from pathlib import Path
 
@@ -907,19 +908,39 @@ def test_scoped_paths_honour_force_ignored(tmp_path):
     assert selected_paths(manifest) == ["group/app/out/report.json", "plain/notes.md"]
 
 
-@pytest.mark.parametrize("pattern", ["out/", "out/*", "out/**"])
-def test_force_ignored_leaves_unlisted_ignored_folders_out(tmp_path, pattern):
-    """Listing a project does not pull in what it ignores; listing the ignored folder does."""
+@pytest.mark.parametrize("pattern", ["runs/", "runs/*", "runs/**"])
+def test_force_ignored_brings_in_all_of_a_listed_folder(tmp_path, pattern):
+    """Listing a project brings in what it ignores too, but no junk ("out") or excluded parts."""
     root = _mixed_workspace(tmp_path)
     (root / "group/app/.gitignore").write_text(pattern + "\n")
+    (root / "group/app/runs").mkdir()
+    (root / "group/app/runs/run.json").write_text("{}\n")
     normal = ["group/app/app.py", "group/app/src/main.py"]
-    manifest = _export_paths(root, tmp_path / "a", "--force-ignored", "--paths", "group/app")
+    paths = ["--paths", "group/app"]
+    manifest = _export_paths(root, tmp_path / "a", "--force-ignored", *paths)
+    assert selected_paths(manifest) == [normal[0], "group/app/runs/run.json", normal[1]]
+    excludes = ["--exclude-paths=group/app/runs", "--exclude-formats=.json"]
+    for name, exclude in zip("bc", excludes, strict=True):
+        manifest = _export_paths(root, tmp_path / name, "--force-ignored", exclude, *paths)
+        assert selected_paths(manifest) == normal
+    manifest = _export_paths(root, tmp_path / "d", *paths)
     assert selected_paths(manifest) == normal
-    both = ["group/app", "group/app/out"]
-    manifest = _export_paths(root, tmp_path / "b", "--force-ignored", "--paths", *both)
-    assert selected_paths(manifest) == [normal[0], "group/app/out/report.json", normal[1]]
-    manifest = _export_paths(root, tmp_path / "c", "--paths", *both)
-    assert selected_paths(manifest) == normal
+
+
+def test_credential_files_come_in_when_asked_for(tmp_path):
+    root = _mixed_workspace(tmp_path)
+    names = [".env", ".env.local", "id_ed25519", "id_rsa", "server.key", "server.pem"]
+    for name in [*names, "upper.PEM"]:
+        (root / "plain" / name).write_text("A=1\n")
+    if os.name == "nt":  # capitals count there, as in the check that keeps these files out
+        names.append("upper.PEM")
+    (root / "plain/slides.key").write_bytes(b"PK\0\0")
+    (root / ".gitignore").write_text("plain/*\n!plain/notes.md\n")
+    paths = ["--force-ignored", "--paths", "plain"]
+    manifest = _export_paths(root, tmp_path / "a", *paths)
+    assert selected_paths(manifest) == ["plain/notes.md"]
+    manifest = _export_paths(root, tmp_path / "b", "--include-secret-files", *paths)
+    assert selected_paths(manifest) == sorted(f"plain/{name}" for name in [*names, "notes.md"])
 
 
 def test_missing_name_never_widens_the_scan(tmp_path, monkeypatch, capsys):

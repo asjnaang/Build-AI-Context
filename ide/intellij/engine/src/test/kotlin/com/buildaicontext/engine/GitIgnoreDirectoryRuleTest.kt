@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 class GitIgnoreDirectoryRuleTest {
     @Test
     fun barePatternIgnoresEverythingUnderAMatchingDirectory() {
-        val rules = GitIgnore(".claude\nbuild/\n")
+        val rules = GitIgnoreTree(mapOf("" to listOf(GitIgnore(".claude\nbuild/\n"))))
         assertTrue(rules.ignores(".claude"))
         assertTrue(rules.ignores(".claude/launch.json"))
         assertTrue(rules.ignores("nested/.claude/settings.local.json"))

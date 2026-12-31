@@ -114,8 +114,12 @@ data class EnginePolicy(
     val categoryDescriptions: Map<String, String>,
     val specialFilenames: List<String>,
     val defaultExcludedDirs: List<String>,
+    /** Folders skipped only in an "in" folder, with a "beside" file next to them, or with a "holds" entry in them. */
+    val excludedDirsWhen: Map<String, Map<String, List<String>>>,
     val defaultExcludedPrefixes: List<String>,
     val extraExcludedPatterns: List<String>,
     val defaultSecretPatterns: List<String>,
+    /** Those of them that the option for secret-like files brings in as text. */
+    val textSecretPatterns: List<String>,
     val redactionMark: String,
 )

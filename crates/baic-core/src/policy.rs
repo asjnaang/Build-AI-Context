@@ -22,10 +22,25 @@ pub struct ScanPolicy {
     pub category_aliases: Vec<(String, String)>,
     pub category_names: Vec<String>,
     pub special_filenames: Vec<String>,
+    /// Folder names to skip; some hold a `*`.
     pub excluded_dirs: Vec<String>,
+    /// Folders skipped only in some places, by name.
+    pub excluded_dirs_when: Vec<(String, SkippedWhen)>,
     pub excluded_prefixes: Vec<String>,
     pub extra_excluded_patterns: Vec<String>,
     pub secret_patterns: Vec<String>,
+    /// Those of them that `--include-secret-files` brings in as text.
+    pub text_secret_patterns: Vec<String>,
+}
+
+/// What makes an export skip a folder: any one of these is enough.
+pub struct SkippedWhen {
+    /// Names of the folder it lies in.
+    pub inside: Vec<String>,
+    /// Names of a file next to it; some hold a `*`.
+    pub beside: Vec<String>,
+    /// Entries in it.
+    pub holds: Vec<String>,
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -66,9 +81,21 @@ pub fn scan_policy() -> &'static ScanPolicy {
                 .collect(),
             special_filenames: strings(&p["specialFilenames"]),
             excluded_dirs: strings(&p["defaultExcludedDirs"]),
+            excluded_dirs_when: pairs("excludedDirsWhen")
+                .into_iter()
+                .map(|(name, when)| {
+                    let when = SkippedWhen {
+                        inside: strings(&when["in"]),
+                        beside: strings(&when["beside"]),
+                        holds: strings(&when["holds"]),
+                    };
+                    (name, when)
+                })
+                .collect(),
             excluded_prefixes: strings(&p["defaultExcludedPrefixes"]),
             extra_excluded_patterns: strings(&p["extraExcludedPatterns"]),
             secret_patterns: strings(&p["defaultSecretPatterns"]),
+            text_secret_patterns: strings(&p["textSecretPatterns"]),
         }
     })
 }

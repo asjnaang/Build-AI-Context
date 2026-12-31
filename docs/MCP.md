@@ -4,7 +4,8 @@
 and asks for the context of a project, or a part of it, under a token limit. It gets one text back instead of
 reading the project file by file.
 
-The server reads the folders you name and nothing else. It writes no files and opens no network connection.
+The server reads the folders you name and nothing else, apart from the ignore rules of the Git repository around them.
+When it scans, it asks `git` whether letter case counts there. It writes no files and opens no network connection.
 
 ## Install
 
@@ -77,12 +78,13 @@ outlined, listed by path and not shown, and name the paths and keywords that mat
   listed by path and ordered by path.
 - **Large answers in Claude Code.** It moves tool answers over 50,000 characters into a file by default. These tools ask
   for its highest limit, 500,000 characters, so that `max_tokens` decides the size.
-- **What is left out.** What the project's own `.gitignore` files name; folders baic always skips by name (such as
-  `.github`, `build`, `bin`, `env`, `out` and `node_modules`); links; other git worktrees inside the project; files that are
-  not UTF-8 or similar text; text files of a type it does not know (`LICENSE`, `Makefile`). An answer names the skipped
-  folders that no `.gitignore` covers, because ordinary source can lie in them. Not read for this: a `.gitignore` above the
-  served folder, `.git/info/exclude` and your global git settings, so serve the top folder of a repository. Rules are matched in their exact letter case, and
-  classes such as `[[:digit:]]` are not understood.
+- **What is left out.** What Git ignores through `.gitignore` files and `.git/info/exclude`, also when they lie above the
+  served folder (unless they ignore that folder itself); folders baic skips as dependencies or build output (such as
+  `build`, `out` and `node_modules`); links; other git worktrees inside the project; files that are not UTF-8 or
+  similar text; text files of a type it does not know (`LICENSE`, `Makefile`). An answer names the skipped folders that no
+  `.gitignore` covers, because ordinary source can lie in them. Letter case counts as Git's `core.ignorecase` says;
+  outside a Git repository, a path that either reading ignores is left out. Not read for this: your global ignore file
+  (`core.excludesFile`). Classes such as `[[:digit:]]` are not understood.
 - **Secrets.** Files named like credentials (`.env`, `prod.env`, `secrets.yaml`, `credentials.json`, `local.properties`,
   `*.pem`, `*.tfvars` and similar, in any letter case) are never read. A secret inside another file is not detected.
 - **Size.** Files over 2 MB are listed and marked, not searched or shown.

@@ -1,11 +1,13 @@
 //! `fnmatch.fnmatch` for the policy's skip and secret patterns, which use only `*` and `?`.
 //! Windows folds case like `os.path.normcase`; elsewhere matching is case-sensitive.
 
-fn fold(text: &str) -> String {
+use std::borrow::Cow;
+
+fn fold(text: &str) -> Cow<'_, str> {
     if cfg!(windows) {
-        text.to_lowercase().replace('/', "\\")
+        text.to_lowercase().replace('/', "\\").into()
     } else {
-        text.to_string()
+        text.into()
     }
 }
 
@@ -37,8 +39,22 @@ pub fn fnmatch(name: &str, pattern: &str) -> bool {
         !pattern.contains('['),
         "character classes are not supported"
     );
-    let name: Vec<char> = fold(name).chars().collect();
-    let pattern: Vec<char> = fold(pattern).chars().collect();
+    matches_folded(&fold(name), &fold(pattern))
+}
+
+fn matches_folded(name: &str, pattern: &str) -> bool {
+    // A scan asks this for every path, so the usual patterns, with one `*` at most, are compared as text.
+    match pattern.split_once('*') {
+        None if !pattern.contains('?') => return name == pattern,
+        Some((start, end)) if !start.contains('?') && !end.contains(['*', '?']) => {
+            return name.len() >= start.len() + end.len()
+                && name.starts_with(start)
+                && name.ends_with(end)
+        }
+        _ => {}
+    }
+    let name: Vec<char> = name.chars().collect();
+    let pattern: Vec<char> = pattern.chars().collect();
     matches_chars(&name, &pattern)
 }
 
