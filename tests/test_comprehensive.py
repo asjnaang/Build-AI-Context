@@ -194,8 +194,12 @@ class TestDirectorySkipping:
         rel_path = Path("lib") / "utils.py"
         assert CodeExporter.should_skip_by_dir(rel_path) is False
 
-    def test_skip_github(self):
+    def test_no_skip_github(self):
         rel_path = Path(".github") / "workflows" / "ci.yml"
+        assert CodeExporter.should_skip_by_dir(rel_path) is False
+
+    def test_skip_by_wildcard(self):
+        rel_path = Path("cmake-build-debug") / "main.c"
         assert CodeExporter.should_skip_by_dir(rel_path) is True
 
 
@@ -470,7 +474,7 @@ class TestConstants:
     def test_excluded_dirs(self):
         assert ".git" in constants.DEFAULT_EXCLUDED_DIRS
         assert "node_modules" in constants.DEFAULT_EXCLUDED_DIRS
-        assert ".github" in constants.DEFAULT_EXCLUDED_DIRS
+        assert ".github" not in constants.DEFAULT_EXCLUDED_DIRS
 
     def test_excluded_prefixes(self):
         assert "exported_sources" in constants.DEFAULT_EXCLUDED_PREFIXES

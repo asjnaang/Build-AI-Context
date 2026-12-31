@@ -71,20 +71,61 @@ fun sha256OfBytes(data: ByteArray): String {
     return digest.joinToString("") { b -> "%02x".format(b) }
 }
 
-/** Whether a path is a dependency, a build product or the like, going by its names. */
-private fun isJunk(rel: String, policy: EnginePolicy): Boolean =
-    shouldSkipByDir(rel, policy.defaultExcludedDirs - GENERATED_FILES_DIR) ||
-        pathMatchesAnyPattern(rel, policy.extraExcludedPatterns)
+/** The folders skipped by their name, or by their name and what is around them. Paths are relative to [root]. */
+private class SkippedFolders(private val root: Path, private val policy: EnginePolicy) {
+    private val exact = policy.defaultExcludedDirs.filter { '*' !in it }.toSet()
+    private val wild = policy.defaultExcludedDirs.filter { '*' in it }
+    private val names = HashMap<String, Boolean>()
+    private val junk = HashMap<String, Boolean>()
+    private val within = HashMap<String, Boolean>()
+
+    /** Whether [folder] or one above it is skipped. */
+    fun holds(folder: String): Boolean = folder.isNotEmpty() && within.getOrPut(folder) {
+        holds(parent(folder)) || isSkippedName(name(folder)) || isJunk(folder)
+    }
+
+    /** Whether [folder], or one above it but below [top], holds dependencies, build products or the like. */
+    fun junkIn(folder: String, top: String = ""): Boolean =
+        folder.length > top.length && (isJunk(folder) || junkIn(parent(folder), top))
+
+    private fun isJunk(folder: String): Boolean = junk.getOrPut(folder) {
+        val name = name(folder)
+        val place = root.resolve(folder)
+        val rules = policy.excludedDirsWhen[name]
+        when {
+            rules == null -> name != GENERATED_FILES_DIR && isSkippedName(name)
+            place.parent.fileName?.toString() in rules["in"].orEmpty() -> true
+            rules["holds"].orEmpty().any { Files.exists(place.resolve(it)) } -> true
+            else -> rules["beside"]?.let { patterns -> hasFile(place.parent, patterns) } ?: false
+        }
+    }
+
+    private fun hasFile(folder: Path, patterns: List<String>): Boolean = Files.newDirectoryStream(folder).use { entries ->
+        entries.any { pathMatchesAnyPattern(it.fileName.toString(), patterns) && !Files.isDirectory(it) }
+    }
+
+    private fun isSkippedName(name: String): Boolean =
+        name in exact || names.getOrPut(name) { pathMatchesAnyPattern(name, wild) }
+
+    private fun parent(folder: String) = folder.substringBeforeLast('/', "")
+
+    private fun name(folder: String) = folder.substringAfterLast('/')
+}
 
 /**
  * Whether the file [rel] is listed or lies in a listed folder, and is no junk in it.
- * A listed folder that is junk itself, such as node_modules, comes in whole.
+ * Junk that is listed itself comes in whole.
  */
-private fun isForced(rel: String, forced: List<String>, policy: EnginePolicy): Boolean = forced.any { want ->
-    when {
-        want == "." -> !isJunk(rel, policy)
-        rel.startsWith("$want/") -> isJunk(want, policy) || !isJunk(rel.drop(want.length + 1), policy)
-        else -> rel == want
+private fun isForced(rel: String, forced: List<String>, folders: SkippedFolders, policy: EnginePolicy): Boolean {
+    val folder = rel.substringBeforeLast('/', "")
+    return forced.any { want ->
+        val top = if (want == ".") "" else want
+        when {
+            rel == want -> true
+            top.isNotEmpty() && !rel.startsWith("$top/") -> false
+            folders.junkIn(top) -> true
+            else -> !folders.junkIn(folder, top) && !pathMatchesAnyPattern(rel, policy.extraExcludedPatterns)
+        }
     }
 }
 
@@ -92,7 +133,8 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
     val policy = loadPolicy()
     val root = Path.of(workspace).toAbsolutePath().normalize()
     val walked = walkFiles(root)
-    val gitignore = loadGitignores(root, walked, policy.defaultExcludedDirs)
+    val folders = SkippedFolders(root, policy)
+    val gitignore = loadGitignores(root, walked, folders)
     val forcedPaths = normalizeSelectionPaths(options.forceIgnoredPaths, root.toString())
     val excludedFormats = options.excludeFormats.flatMap { it.split(',', ';', ' ', '\n', '\r') }
         .mapNotNull { raw ->
@@ -118,7 +160,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("excluded_format")
             continue
         }
-        val forceThis = isForced(rel, forcedPaths, policy) &&
+        val forceThis = isForced(rel, forcedPaths, folders, policy) &&
             ".git" !in rel.split('/') &&
             (options.includeSecretFiles || !pathMatchesAnyPattern(rel, policy.defaultSecretPatterns))
         if (options.excludePaths.any { ex ->
@@ -129,7 +171,7 @@ fun scan(workspace: String, options: ScanOptions = ScanOptions()): Catalog {
             bump("excluded_path")
             continue
         }
-        if (shouldSkipByDir(rel, policy.defaultExcludedDirs) && !forceThis) {
+        if (folders.holds(rel.substringBeforeLast('/', "")) && !forceThis) {
             bump("default_excluded_dir")
             continue
         }
@@ -221,10 +263,6 @@ internal fun suffixOf(name: String): String {
     return name.substring(i).lowercase()
 }
 
-private fun shouldSkipByDir(relPath: String, dirs: List<String>): Boolean {
-    return relPath.split('/').any { it in dirs }
-}
-
 private fun shouldSkipByPrefix(relPath: String, prefixes: List<String>): Boolean {
     return prefixes.any { relPath.startsWith(it) }
 }
@@ -251,7 +289,7 @@ private fun walkFiles(root: Path): List<Path> {
     return out
 }
 
-private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<String>): GitIgnoreReadings {
+private fun loadGitignores(root: Path, walked: List<Path>, skipped: SkippedFolders): GitIgnoreReadings {
     val folders = sortedSetOf("")
     for (path in walked) {
         val rel = posixRel(root, path)
@@ -260,7 +298,7 @@ private fun loadGitignores(root: Path, walked: List<Path>, excludedDirs: List<St
             rel.endsWith("/.git/HEAD") -> rel.removeSuffix("/.git/HEAD")
             else -> continue
         }
-        if (!shouldSkipByDir(folder, excludedDirs)) folders.add(folder)
+        if (!skipped.holds(folder)) folders.add(folder)
     }
     val readings = letterCaseReadings(root)
     val (prefix, above) = rulesAbove(root, readings)

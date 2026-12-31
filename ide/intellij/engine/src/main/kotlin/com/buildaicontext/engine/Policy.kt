@@ -21,6 +21,7 @@ fun loadPolicy(): EnginePolicy {
         categoryDescriptions = raw.strToStr("categoryDescriptions"),
         specialFilenames = raw.strList("specialFilenames"),
         defaultExcludedDirs = raw.strList("defaultExcludedDirs"),
+        excludedDirsWhen = raw["excludedDirsWhen"].asMap().let { rules -> rules.keys.associateWith { rules.strToStrList(it) } },
         defaultExcludedPrefixes = raw.strList("defaultExcludedPrefixes"),
         extraExcludedPatterns = raw.strList("extraExcludedPatterns"),
         defaultSecretPatterns = raw.strList("defaultSecretPatterns"),

@@ -16,6 +16,7 @@ import string
 import subprocess
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 from collections.abc import Callable, Iterable, Iterator, Sequence
 
 import pathspec
@@ -28,8 +29,9 @@ from build_ai_context.constants import (
     DEFAULT_EXCLUDED_PREFIXES,
     DEFAULT_SECRET_PATTERNS,
     DEFAULT_TEXT_ENCODING,
+    EXCLUDED_DIRS_WHEN,
     EXTRA_EXCLUDED_PATTERNS,
-    JUNK_DIRS,
+    GENERATED_FILES_DIR,
     SPECIAL_FILENAMES,
 )
 from build_ai_context.formats import policy_for_path
@@ -299,20 +301,34 @@ def _any_pattern(patterns: tuple[str, ...]) -> re.Pattern[str]:
 
 def should_skip_by_dir(rel_path: Path) -> bool:
     """Check if a path should be skipped based on directory name."""
-    return any(part in DEFAULT_EXCLUDED_DIRS for part in rel_path.parts)
+    return any(_is_skipped_name(part) for part in rel_path.parts)
+
+
+@functools.cache
+def _is_skipped_name(name: str) -> bool:
+    return name in DEFAULT_EXCLUDED_DIRS or path_matches_any_pattern(
+        name, (pattern for pattern in DEFAULT_EXCLUDED_DIRS if "*" in pattern)
+    )
+
+
+def is_junk_folder(folder: Path, beside: Iterable[str]) -> bool:
+    """Whether a folder holds dependencies, build products or the like; `beside` are the files next to it."""
+    if folder.name == GENERATED_FILES_DIR:
+        return False
+    when = EXCLUDED_DIRS_WHEN.get(folder.name)
+    if when is None:
+        return _is_skipped_name(folder.name)
+    return (
+        folder.parent.name in when.get("in", ())
+        or any(path_matches_any_pattern(name, when.get("beside", ())) for name in beside)
+        or any((folder / name).exists() for name in when.get("holds", ()))
+    )
 
 
 def should_skip_by_prefix(rel_path: Path) -> bool:
     """Check if a path should be skipped based on directory prefix."""
     rel_str = rel_path.as_posix()
     return any(rel_str.startswith(prefix) for prefix in DEFAULT_EXCLUDED_PREFIXES)
-
-
-def is_junk(rel_path: Path) -> bool:
-    """Whether a path is a dependency, a build product or the like, going by its names."""
-    return any(part in JUNK_DIRS for part in rel_path.parts) or path_matches_any_pattern(
-        rel_path.as_posix(), EXTRA_EXCLUDED_PATTERNS
-    )
 
 
 def is_ignored(
@@ -323,7 +339,7 @@ def is_ignored(
 ) -> tuple[bool, str]:
     """Check if a file or folder should be ignored and return the reason."""
     rel_str = rel_path.as_posix()
-    if should_skip_by_dir(rel_path):
+    if any(map(_is_skipped_name, rel_path.parts if folder else rel_path.parts[:-1])):
         return True, "default_excluded_dir"
     if should_skip_by_prefix(rel_path):
         return True, "default_excluded_prefix"
@@ -571,6 +587,15 @@ def _normalize_include_formats(values: Sequence[str]) -> set[str]:
     return normalized
 
 
+class _Visited(NamedTuple):
+    """What the scan knows of a folder when it enters it."""
+
+    rules: tuple[list[str], FolderByFolderRules]
+    ignored: str = ""  # why it is skipped, when it is entered only to reach a forced path in it
+    force: str = ""  # see force_of
+    junk: bool = False  # it is junk or lies in some
+
+
 def scan_supported_files(
     root: Path,
     skip_secret_files: bool,
@@ -624,27 +649,19 @@ def scan_supported_files(
     forced_parents = {
         parent.as_posix() for value in forced for parent in PurePosixPath(value).parents
     }
-    # Ignored folders entered only to reach a forced path in them.
-    ignored_folders: set[str] = set()
+    def force_of(rel_path: Path, junk: bool, around: _Visited) -> str:
+        """How much of a path --force-ignored brings in: "" for nothing, "inside" for all but junk, "whole".
 
-    def can_force_include(rel_path: Path) -> bool:
-        """Force a listed path, the folders on the way to it, and what it holds, but no junk in it.
-
-        A listed folder that is junk itself, such as node_modules, comes in whole.
+        A listed folder comes in without the junk in it. Junk that is listed itself comes in whole.
         """
-        rel = rel_path.as_posix()
-        if ".git" in rel_path.parts:
-            return False
-        if skip_secret_files and path_matches_any_pattern(rel, DEFAULT_SECRET_PATTERNS):
-            return False
-        return (
-            rel in forced
-            or rel in forced_parents
-            or any(
-                parent.as_posix() in forced
-                and (is_junk(parent) or not is_junk(rel_path.relative_to(parent)))
-                for parent in rel_path.parents
-            )
+        if rel_path.as_posix() in forced:
+            return "whole" if junk or around.junk else "inside"
+        return "" if junk and around.force == "inside" else around.force
+
+    def never_forced(rel_path: Path) -> bool:
+        return rel_path.name == ".git" or (
+            skip_secret_files
+            and path_matches_any_pattern(rel_path.as_posix(), DEFAULT_SECRET_PATTERNS)
         )
 
     discovered: list[SourceFile] = []
@@ -658,7 +675,8 @@ def scan_supported_files(
         lines = [*lines, *_rebase_gitignore_lines(own, Path(prefix, folder))]
         return lines, FolderByFolderRules(lines, readings, prefix)
 
-    inherited_rules = {root: with_rules_of(above, Path(), _read_ignore_lines(root))}
+    start = with_rules_of(above, Path(), _read_ignore_lines(root))
+    visited = {root: _Visited(start, force="inside" if "." in forced else "")}
     last_report = [0.0]
 
     def report(detail: str, force: bool = False) -> None:
@@ -681,13 +699,13 @@ def scan_supported_files(
             f"Walking {folders_seen:,} folders · {files_seen:,} files seen · "
             f"{len(pending):,} supported · {current_rel.as_posix() or '.'}"
         )
-        rules = inherited_rules.pop(current_dir)
+        folder = visited.pop(current_dir)
+        rules = folder.rules
         if current_rel.parts:
             own = _read_ignore_lines(current_dir, [*dirnames, *filenames])
             if own:
                 rules = with_rules_of(rules[0], current_rel, own)
         gitignore_spec = rules[1]
-        in_ignored_folder = current_rel.as_posix() in ignored_folders
 
         kept_dirs: list[str] = []
         for dirname in dirnames:
@@ -697,17 +715,16 @@ def scan_supported_files(
             if rel_dir.as_posix() in pruned:
                 skipped_reasons["excluded_path"] += 1
                 continue
-            ignored, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files, folder=True)
-            if in_ignored_folder and not ignored:
-                ignored, reason = True, ".gitignore"
-            if ignored and can_force_include(rel_dir):
-                ignored_folders.add(rel_dir.as_posix())
-                ignored = False
-            if ignored:
+            _, reason = is_ignored(rel_dir, gitignore_spec, skip_secret_files, folder=True)
+            junk = is_junk_folder(current_dir / dirname, filenames)
+            reason = "default_excluded_dir" if junk else reason or folder.ignored
+            force = force_of(rel_dir, junk, folder)
+            on_the_way = force or rel_dir.as_posix() in forced_parents
+            if reason and (not on_the_way or never_forced(rel_dir)):
                 skipped_reasons[reason] += 1
             else:
                 kept_dirs.append(dirname)
-                inherited_rules[current_dir / dirname] = rules
+                visited[current_dir / dirname] = _Visited(rules, reason, force, junk or folder.junk)
         dirnames[:] = kept_dirs
 
         for filename in filenames:
@@ -721,14 +738,13 @@ def scan_supported_files(
             if path.suffix.lower() in normalized_excluded_formats:
                 skipped_reasons["excluded_format"] += 1
                 continue
-            ignored, reason = is_ignored(rel_path, gitignore_spec, skip_secret_files)
-            if in_ignored_folder and not ignored:
-                ignored, reason = True, ".gitignore"
-            if ignored and can_force_include(rel_path):
-                ignored = False
-            if ignored:
-                skipped_reasons[reason] += 1
-                continue
+            _, reason = is_ignored(rel_path, gitignore_spec, skip_secret_files)
+            reason = reason or folder.ignored
+            if reason:
+                junk = path_matches_any_pattern(filename, EXTRA_EXCLUDED_PATTERNS)
+                if not force_of(rel_path, junk, folder) or never_forced(rel_path):
+                    skipped_reasons[reason] += 1
+                    continue
             category = detect_category(path)
             force_format = path.suffix.lower() in normalized_forced_formats
             if not category and not force_format:
