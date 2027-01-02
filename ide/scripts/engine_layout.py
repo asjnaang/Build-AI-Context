@@ -3,6 +3,7 @@
 The plugins carry the engine as ``bin/<key>/baic[.exe]`` with ``bin/SHA256SUMS`` beside it. Before starting it a
 plugin checks the SHA-256, copies the binary to a folder named for the plugin version, sets the exec bit (zip
 extraction drops it) and starts it from there, so an update never overwrites a running or locked exe.
+``bin/THIRD-PARTY-NOTICES.txt`` holds the licences of the libraries inside the engine.
 ``smoke`` does those steps on a real VSIX or JetBrains zip, then runs the ``baic serve`` handshake.
 """
 
@@ -18,6 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import third_party  # noqa: E402
 
 # bin folder key -> (Rust triple, VS Code target). Alpine VS Code targets reuse the static musl builds.
 PLATFORMS = {
@@ -73,6 +77,10 @@ def stage(artifacts, dest, keys):
         target.chmod(0o755)
         lines.append(f"{sha256(target)}  {key}/{name}\n")
     (dest / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
+    notices = artifacts / f"baic-{PLATFORMS[keys[0]][0]}" / third_party.NAME
+    if not notices.is_file():
+        raise LayoutError(f"missing licences of the engine's libraries: {notices}")
+    shutil.copyfile(notices, dest / third_party.NAME)
 
 
 def find_bin(root):
@@ -224,6 +232,7 @@ def main(argv=None):
                 folder = Path(work) / f"baic-{PLATFORMS[key][0]}"
                 folder.mkdir()
                 shutil.copy2(args.build / exe_name(key), folder / exe_name(key))
+                third_party.write(folder / third_party.NAME)
                 stage(Path(work), args.dest, [key])
             print(f"{args.dest}: {key}")
         elif args.command == "host-key":

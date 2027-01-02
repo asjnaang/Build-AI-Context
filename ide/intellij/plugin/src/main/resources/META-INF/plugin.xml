@@ -11,6 +11,10 @@
 (depends on <code>com.intellij.modules.platform</code> only). The plugin does not upload your code.</p>
 ]]></description>
     <change-notes><![CDATA[
+      <p>0.6.1: a gzip export that holds a file with an accented or very long name can be restored; export again if an older
+      one could not. More dependency and build folders are left out, while <code>.github</code>, and <code>bin</code> and
+      <code>env</code> with source in them, come in. Key files such as <code>*.pem</code> come in with the other secret files,
+      only when you ask for them. The code graph lists names that start with a letter such as é.</p>
       <p>0.6.0: the code graph gives the right line for JavaScript, TypeScript and Dart definitions that follow blank lines,
       and lists the exported constants of JavaScript and TypeScript files.</p>
       <p>0.5.0: files hidden by a <code>.gitignore</code> above the opened folder, or by a repository's
