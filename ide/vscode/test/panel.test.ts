@@ -17,6 +17,7 @@ const settings: PanelSettings = {
   forceIgnoredPaths: "",
   singleFile: false,
   excludePaths: "",
+  excludeFormats: "",
   forceIncludeFormats: "",
 };
 

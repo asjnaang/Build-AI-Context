@@ -392,7 +392,7 @@
     "compile": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
     "stage-engine": "RUSTFLAGS=\"--remap-path-prefix=$HOME=~\" cargo build --release --locked -p baic --manifest-path ../../Cargo.toml && python3 ../scripts/engine_layout.py stage-host ../../target/release bin",
     "package": "npm run compile && vsce package",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p test",
     "test": "npm run typecheck && npm run compile && node --import tsx --test test/*.test.ts"
   },
   "devDependencies": {
