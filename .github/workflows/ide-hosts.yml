@@ -146,6 +146,12 @@ jobs:
       - name: Kotlin engine tests
         working-directory: ide/intellij
         run: ./gradlew :engine:test --no-daemon
+      # The plugin's client for the Rust engine, and that engine against the Kotlin one the plugin ships today.
+      - name: Rust engine client tests
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+          cargo build -q -p baic --locked
+          cd ide/intellij && ./gradlew :client:test --no-daemon
       - name: Package plugin zip (artifact only; do not publish)
         working-directory: ide/intellij
         run: ./gradlew :plugin:buildPlugin --no-daemon
