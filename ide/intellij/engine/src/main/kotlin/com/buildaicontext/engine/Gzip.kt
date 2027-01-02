@@ -43,7 +43,9 @@ private fun octal(value: Int, width: Int): ByteArray {
     return (body + "\u0000").toByteArray(Charsets.US_ASCII)
 }
 
-private fun splitName(name: String): Pair<String, String> {
+/** [name] as a ustar name and prefix, or null when it needs a PAX header: it is not ASCII, or it is too long. */
+private fun splitName(name: String): Pair<String, String>? {
+    if (name.any { it.code > 127 }) return null
     if (name.length <= 100) return name to ""
     for (i in name.length - 1 downTo 0) {
         if (name[i] != '/') continue
@@ -51,33 +53,49 @@ private fun splitName(name: String): Pair<String, String> {
         val base = name.substring(i + 1)
         if (base.length in 1..100 && prefix.length <= 155) return base to prefix
     }
-    throw IllegalArgumentException("path too long for ustar: $name")
+    return null
 }
 
-private fun tarHeader(path: String, size: Int, mode: Int): ByteArray {
+private fun tarHeader(name: String, prefix: String, size: Int, mode: Int, type: Char = '0'): ByteArray {
     val header = ByteArray(BLOCK)
-    val (name, prefix) = splitName(path)
-    name.toByteArray(Charsets.UTF_8).copyInto(header, 0, 0, minOf(name.length, 100))
+    name.take(100).toByteArray(Charsets.US_ASCII).copyInto(header, 0)
     octal(mode and 511, 8).copyInto(header, 100)
     octal(0, 8).copyInto(header, 108)
     octal(0, 8).copyInto(header, 116)
     octal(size, 12).copyInto(header, 124)
     octal(0, 12).copyInto(header, 136)
     "        ".toByteArray(Charsets.US_ASCII).copyInto(header, 148)
-    header[156] = '0'.code.toByte()
+    header[156] = type.code.toByte()
     "ustar\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
     "00".toByteArray(Charsets.US_ASCII).copyInto(header, 263)
-    if (prefix.isNotEmpty()) prefix.toByteArray(Charsets.UTF_8).copyInto(header, 345, 0, minOf(prefix.length, 155))
+    prefix.toByteArray(Charsets.US_ASCII).copyInto(header, 345)
     var sum = 0
     for (b in header) sum += b.toInt() and 0xFF
     (sum.toString(8).padStart(6, '0') + "\u0000 ").toByteArray(Charsets.US_ASCII).copyInto(header, 148)
     return header
 }
 
+private fun padded(data: ByteArray): ByteArray = data.copyOf((data.size + BLOCK - 1) / BLOCK * BLOCK)
+
+/** The extended header that gives the next member its whole path, as the CLI writes it. */
+private fun paxHeader(path: String): ByteArray {
+    val rest = " path=$path\n".toByteArray(Charsets.UTF_8)
+    // The record starts with its own length, and those digits count too.
+    var length = rest.size
+    while (length != rest.size + length.toString().length) length = rest.size + length.toString().length
+    val record = length.toString().toByteArray(Charsets.US_ASCII) + rest
+    return tarHeader("././@PaxHeader", "", record.size, 0, 'x') + padded(record)
+}
+
 private fun ustarMember(entry: GzipSource): ByteArray {
-    val header = tarHeader(entry.relPath, entry.data.size, entry.mode)
-    val pad = (BLOCK - (entry.data.size % BLOCK)) % BLOCK
-    return (header + entry.data).copyOf(BLOCK + entry.data.size + pad)
+    val split = splitName(entry.relPath)
+    val header = if (split != null) {
+        tarHeader(split.first, split.second, entry.data.size, entry.mode)
+    } else {
+        val ascii = entry.relPath.replace(Regex("[^\\x00-\\x7F]"), "?")
+        paxHeader(entry.relPath) + tarHeader(ascii, "", entry.data.size, entry.mode)
+    }
+    return header + padded(entry.data)
 }
 
 fun packUstar(entries: List<GzipSource>): ByteArray {
