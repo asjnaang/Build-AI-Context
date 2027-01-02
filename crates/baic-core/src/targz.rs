@@ -20,7 +20,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 fn stn(text: &[u8], length: usize, out: &mut Vec<u8>) {
     let cut = &text[..text.len().min(length)];
     out.extend_from_slice(cut);
-    out.extend(std::iter::repeat(0u8).take(length - cut.len()));
+    out.extend(std::iter::repeat_n(0u8, length - cut.len()));
 }
 
 /// `itn` for values that fit: zero-padded octal and a NUL.
@@ -56,7 +56,7 @@ fn header_block(name: &[u8], mode: u32, size: u64, typeflag: u8) -> Vec<u8> {
 fn pad(data: &mut Vec<u8>) {
     let remainder = data.len() % BLOCK;
     if remainder > 0 {
-        data.extend(std::iter::repeat(0u8).take(BLOCK - remainder));
+        data.extend(std::iter::repeat_n(0u8, BLOCK - remainder));
     }
 }
 
@@ -119,10 +119,10 @@ pub fn archive_tar(members: &[(String, u32, &[u8])]) -> Vec<u8> {
     for (path, mode, data) in members {
         out.extend(member_bytes(path, *mode, data));
     }
-    out.extend(std::iter::repeat(0u8).take(BLOCK * 2));
+    out.extend(std::iter::repeat_n(0u8, BLOCK * 2));
     let remainder = out.len() % RECORD;
     if remainder > 0 {
-        out.extend(std::iter::repeat(0u8).take(RECORD - remainder));
+        out.extend(std::iter::repeat_n(0u8, RECORD - remainder));
     }
     out
 }

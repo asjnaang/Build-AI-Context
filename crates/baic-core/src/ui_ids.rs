@@ -1245,7 +1245,7 @@ impl<'a> Constants<'a> {
             .map(|&i| &all[i])
             .filter(|c| match owner {
                 Some(owner) => c.label.as_deref() == Some(owner),
-                None => c.scope.map_or(true, |(from, to)| from <= at && at <= to),
+                None => c.scope.is_none_or(|(from, to)| from <= at && at <= to),
             })
             .collect();
         if !near.is_empty() {

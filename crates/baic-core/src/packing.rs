@@ -158,7 +158,7 @@ pub fn pack(items: &[Item], budget: usize) -> Vec<Vec<Item>> {
         for (index, &size) in sizes.iter().enumerate() {
             if size + item.weight <= budget {
                 let remaining = budget - size - item.weight;
-                if best.map_or(true, |(_, r)| remaining < r) {
+                if best.is_none_or(|(_, r)| remaining < r) {
                     best = Some((index, remaining));
                 }
             }
