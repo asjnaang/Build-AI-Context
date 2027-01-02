@@ -331,7 +331,7 @@ both marketplaces are the rollback.
 | 7 | R7 every VS Code output change versus the old TS port is listed | See "VS Code changes" below: the same exports of the five fixture workspaces from the old engine and from `baic serve`, compared file by file |
 | 7 | R10 server crash restarts once; cancel stops a long scan; a hung server is detected by `ping` | `ide/vscode/test/engine.test.ts`: killed while idle and with a request open, the engine starts again once with the same filters, and a second crash before the next scan is an error; an engine that stops answering is stopped, a slow one is not. `crates/baic/tests/serve.rs`: `ping` answers during an export, a canceled export leaves no folder. In VS Code on macOS an idle crash recovers in 1.2 s on 12,749 files |
 | 7 | D12 search on 12,740 files within 100 ms after debounce | 2 to 5 ms in the engine; in the VS Code panel the results are on screen 79 ms after the last key, 75 ms of it debounce |
-| 8 | R7 every JetBrains output change versus the old Kotlin port is listed | TODO |
+| 8 | R7 every JetBrains output change versus the old Kotlin port is listed | In part: `ide/intellij/client` holds the engine client and compares both engines (`CompareEnginesTest`); the panel still uses the Kotlin engine |
 | 9 | R5 wheel per platform installs and runs `baic --help`; unlisted platform gets 1.3.x; Gatekeeper and Defender | TODO |
 | 10 | `--update-headers` output matches Python on the corpus | TODO |
 

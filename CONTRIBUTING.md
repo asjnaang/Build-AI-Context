@@ -23,6 +23,7 @@ Run the checks for the parts you changed:
 cargo test --workspace                                     # Rust core
 npm --prefix ide/vscode test                               # VS Code plugin
 (cd ide/intellij && ./gradlew :engine:test --no-daemon)    # Kotlin engine
+cargo build -p baic && (cd ide/intellij && ./gradlew :client:test --no-daemon)    # the plugin's client for the Rust engine
 ```
 
 ## What to know before changing behavior
