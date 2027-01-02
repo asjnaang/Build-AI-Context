@@ -361,8 +361,8 @@ def test_kotlin_outline_cases():
 @pytest.mark.parametrize("engine", ["patterns", "tree-sitter"])
 def test_js_constant_cases(engine):
     if engine == "tree-sitter":
-        if graph._treesitter_parser(".ts")[0] is None:
-            pytest.skip("no usable tree-sitter-language-pack")
+        pytest.importorskip("tree_sitter_language_pack")
+        assert graph._treesitter_parser(".ts")[0], "the installed version is not one the [graph] extra allows"
     spec = json.loads((Path(__file__).parents[1] / "ide/testdata/js-constant-cases.json").read_text("utf-8"))
     for case in spec["cases"]:
         if engine == "tree-sitter":
