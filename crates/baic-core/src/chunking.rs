@@ -4,9 +4,9 @@
 use crate::pyjson;
 use crate::redact::{mask_private_keys, redact_text};
 use crate::scan::SourceFile;
+use crate::targz::sha256_hex;
 use crate::text;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 pub const BUNDLE_MAX_LINES: usize = 8000;
 pub const LARGE_FILE_WARN_LINES: usize = 1500;
@@ -422,7 +422,7 @@ pub fn force_bundle_json_files(
                     SourceFile {
                         line_count: line_count as u64,
                         size_bytes: bytes.len() as u64,
-                        sha256: format!("{:x}", Sha256::digest(&bytes)),
+                        sha256: sha256_hex(&bytes),
                         bytes: Some(bytes),
                         ..file.clone()
                     },

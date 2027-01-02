@@ -368,7 +368,7 @@ impl Session {
             for (at, _) in rel[known..].match_indices('/') {
                 let folder = &rel[..known + at];
                 let depth = open_folders.len();
-                let shown = open_folders.last().map_or(true, |(_, shows)| *shows);
+                let shown = open_folders.last().is_none_or(|(_, shows)| *shows);
                 let open = (filtering || depth == 0) != toggled.contains(folder);
                 if shown {
                     push(TreeRow {
@@ -382,7 +382,7 @@ impl Session {
                 }
                 open_folders.push((folder, shown && open));
             }
-            if open_folders.last().map_or(true, |(_, shows)| *shows) {
+            if open_folders.last().is_none_or(|(_, shows)| *shows) {
                 push(TreeRow {
                     name: file.name().to_string(),
                     rel_path: rel.to_string(),
