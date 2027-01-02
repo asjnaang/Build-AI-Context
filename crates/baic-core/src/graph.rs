@@ -331,26 +331,26 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
             };
             add(
                 cached!(
-                    r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)"
+                    r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+((?:[^\W\d]|\$)[\w$]*)"
                 ),
                 "fn",
             );
             add(
-                cached!(r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)"),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?class\s+((?:[^\W\d]|\$)[\w$]*)"),
                 "class",
             );
             add(
                 cached!(
-                    r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"
+                    r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+((?:[^\W\d]|\$)[\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|(?:[^\W\d]|\$)[\w$]*)\s*=>"
                 ),
                 "fn",
             );
             add(
-                cached!(r"(?m)^[ \t]*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)"),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?interface\s+((?:[^\W\d]|\$)[\w$]*)"),
                 "interface",
             );
             add(
-                cached!(r"(?m)^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*="),
+                cached!(r"(?m)^[ \t]*(?:export\s+)?type\s+((?:[^\W\d]|\$)[\w$]*)\s*="),
                 "type",
             );
             let functions: HashSet<(String, Option<usize>)> = symbols
@@ -359,11 +359,11 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
                 .map(|s| (s.name.clone(), s.line))
                 .collect();
             let constant = cached!(
-                r"(?m)^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*[:=]"
+                r"(?m)^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+((?:[^\W\d]|\$)[\w$]*)\s*[:=]"
             );
             // What follows the name when the value is a function: a type, then `function` or parameters and an arrow.
             let function_value = cached!(
-                r"\A(?::[^=\n]*(?:=>[^=\n]*){0,20})?=\s*(?:async\b\s*)?(?:function\b|(?:<[^=()]*>\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|[A-Za-z_$][\w$]*)\s*=>)"
+                r"\A(?::[^=\n]*(?:=>[^=\n]*){0,20})?=\s*(?:async\b\s*)?(?:function\b|(?:<[^=()]*>\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|(?:[^\W\d]|\$)[\w$]*)\s*=>)"
             );
             for m in constant.captures_iter(text) {
                 let whole = m.get(0).unwrap();
@@ -383,7 +383,7 @@ fn extract_heuristic(path: String, suffix: &str, text: &str) -> FileFacts {
         ".swift" => {
             imports.extend(import_lines(
                 text,
-                cached!(r"(?m)^import\s+([A-Za-z_][\w.]*)"),
+                cached!(r"(?m)^import\s+([^\W\d][\w.]*)"),
             ));
             symbols.extend(swift_symbols(text));
         }
@@ -421,11 +421,11 @@ fn import_lines(text: &str, pattern: &Regex) -> Vec<String> {
 
 fn kotlin_symbols(text: &str) -> Vec<Symbol> {
     let class_re = cached!(
-        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline|annotation|companion|expect|actual|external|fun)\s+)*(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)"
+        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline|annotation|companion|expect|actual|external|fun)\s+)*(class|object|interface|enum\s+class)\s+([^\W\d][\w]*)"
     );
     // Type parameters and the receiver of an extension stand before the name.
     let fn_re = cached!(
-        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix|operator|tailrec|external|expect|actual)\s+)*fun\s+(?:[^()]*[.\s>])?([A-Za-z_][\w]*)\s*\("
+        r"^(?:@[\w.:]+(?:\([^()]*\))?\s+)*(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix|operator|tailrec|external|expect|actual)\s+)*fun\s+(?:[^()]*[.\s>])?([^\W\d][\w]*)\s*\("
     );
     let mut symbols = Vec::new();
     let mut owners = KotlinOwners::default();
@@ -508,10 +508,10 @@ impl KotlinOwners {
 
 fn swift_symbols(text: &str) -> Vec<Symbol> {
     let type_re = cached!(
-        r"^(?:(?:public|private|internal|open|final|fileprivate)\s+)*(class|struct|enum|protocol|actor)\s+([A-Za-z_][\w]*)"
+        r"^(?:(?:public|private|internal|open|final|fileprivate)\s+)*(class|struct|enum|protocol|actor)\s+([^\W\d][\w]*)"
     );
     let fn_re = cached!(
-        r"^(?:(?:public|private|internal|open|override|static|mutating)\s+)*func\s+([A-Za-z_][\w]*)\s*\("
+        r"^(?:(?:public|private|internal|open|override|static|mutating)\s+)*func\s+([^\W\d][\w]*)\s*\("
     );
     let mut symbols = Vec::new();
     let mut current: Option<(String, String)> = None;
@@ -544,10 +544,10 @@ fn swift_symbols(text: &str) -> Vec<Symbol> {
 
 fn java_symbols(text: &str) -> Vec<Symbol> {
     let type_re = cached!(
-        r"^(?:(?:public|private|protected|abstract|final|static)\s+)*(class|interface|enum)\s+([A-Za-z_][\w]*)"
+        r"^(?:(?:public|private|protected|abstract|final|static)\s+)*(class|interface|enum)\s+([^\W\d][\w]*)"
     );
     let method_re = cached!(
-        r"^(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+(?:[\w.<>,\[\]?]+\s+)+([A-Za-z_][\w]*)\s*\("
+        r"^(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+(?:[\w.<>,\[\]?]+\s+)+([^\W\d][\w]*)\s*\("
     );
     let mut symbols = Vec::new();
     let mut current: Option<String> = None;
@@ -572,11 +572,11 @@ fn java_symbols(text: &str) -> Vec<Symbol> {
 fn dart_symbols(text: &str) -> Vec<Symbol> {
     let lines = Lines::of(text);
     let mut symbols: Vec<Symbol> = Vec::new();
-    for m in cached!(r"(?m)^[ \t]*(?:class|mixin)\s+([A-Za-z_][\w]*)").captures_iter(text) {
+    for m in cached!(r"(?m)^[ \t]*(?:class|mixin)\s+([^\W\d][\w]*)").captures_iter(text) {
         symbols.push(sym("class", &m[1], lines.at(m.get(0).unwrap().start())));
     }
     for m in cached!(
-        r"(?m)^[ \t]*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
+        r"(?m)^[ \t]*(?:[^\W\d][\w<>,\s?]*\s+)?([^\W\d][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{"
     )
     .captures_iter(text)
     {

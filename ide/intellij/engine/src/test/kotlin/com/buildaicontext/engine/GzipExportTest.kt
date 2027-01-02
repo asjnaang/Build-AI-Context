@@ -40,6 +40,40 @@ class GzipExportTest {
     }
 
     @Test
+    fun restoresFilesWithAccentedAndOtherNonEnglishNames(@TempDir root: Path) = assertRestores(
+        root,
+        "docs/r\u00e9sum\u00e9.md",
+        "\u65e5\u672c\u8a9e/\u30e1\u30e2.py",
+        "emoji-\uD83D\uDE80.py",
+        "\u00e9".repeat(60) + "/" + "\u00fc".repeat(60) + ".py",
+        "plain.py",
+    )
+
+    @Test
+    fun restoresFilesWithVeryLongPaths(@TempDir root: Path) = assertRestores(
+        root,
+        "a".repeat(120) + "/" + "b".repeat(120) + "/" + "c".repeat(120) + ".py",
+        "plain.py",
+    )
+
+    private fun assertRestores(root: Path, vararg names: String) {
+        val workspace = Files.createDirectory(root.resolve("workspace"))
+        for (name in names) {
+            val file = workspace.resolve(name)
+            Files.createDirectories(file.parent)
+            Files.writeString(file, "# $name\n")
+        }
+        val catalog = scan(workspace.toString())
+        val out = root.resolve("export")
+        exportCatalog(catalog, select(catalog, Filters()), ExportOptions(
+            outputDir = out.toString(), transport = "tar-gz", updateGitignore = false,
+        ))
+        val (dest, count) = restoreExport(out, root.resolve("restored"), false)
+        assertEquals(names.size, count)
+        for (name in names) assertEquals("# $name\n", Files.readString(dest.resolve(name)))
+    }
+
+    @Test
     fun restoreRejectsChangedManifestHashAndPreservesDestination(@TempDir root: Path) {
         val workspace = Files.createDirectory(root.resolve("workspace"))
         Files.writeString(workspace.resolve("hello.py"), "print(1)\n")

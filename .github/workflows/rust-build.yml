@@ -24,8 +24,10 @@ on:
 permissions:
   contents: read
 
+# A called workflow sees its caller's name in github.workflow. Without it, publishing to PyPI and publishing the plugins
+# share one group on main: the second waits for the first, and a third run cancels the waiting one.
 concurrency:
-  group: rust-build-${{ github.ref }}
+  group: rust-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

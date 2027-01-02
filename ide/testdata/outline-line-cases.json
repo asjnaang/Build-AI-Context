@@ -57,6 +57,72 @@
         "class M @7",
         "fn f @10"
       ]
+    },
+    {
+      "name": "names that start with a letter outside ASCII, TypeScript",
+      "suffix": ".ts",
+      "text": "export function été() {}\nclass Éclair {}\nconst größe = () => 1\nconst f = ñ => ñ\ninterface Ärger {}\ntype 名前 = string\nexport const água = 1\nfunction $x() {}\nfunction naïve() {}\n",
+      "symbols": [
+        "fn été @1",
+        "fn $x @8",
+        "fn naïve @9",
+        "class Éclair @2",
+        "fn größe @3",
+        "fn f @4",
+        "interface Ärger @5",
+        "type 名前 @6",
+        "const água @7"
+      ]
+    },
+    {
+      "name": "names that start with a letter outside ASCII, Kotlin",
+      "suffix": ".kt",
+      "text": "class Écran\ninterface Öffner\nfun été() {}\nfun String.ñame() {}\nclass Café\nclass _A1\n",
+      "symbols": [
+        "class Écran @1",
+        "interface Öffner @2",
+        "fn été @3",
+        "fn ñame @4",
+        "class Café @5",
+        "class _A1 @6"
+      ]
+    },
+    {
+      "name": "names that start with a letter outside ASCII, Swift",
+      "suffix": ".swift",
+      "text": "struct Écran {\n    func été() {}\n}\nprotocol Öffner {}\n",
+      "symbols": [
+        "struct Écran @1",
+        "method Écran.été @2",
+        "protocol Öffner @4"
+      ]
+    },
+    {
+      "name": "names that start with a letter outside ASCII, Java",
+      "suffix": ".java",
+      "text": "public class Écran {\n    public void été() {}\n    public Größe größe(int a) {}\n}\n",
+      "symbols": [
+        "class Écran @1",
+        "method Écran.été @2",
+        "method Écran.größe @3"
+      ]
+    },
+    {
+      "name": "names that start with a letter outside ASCII, Dart",
+      "suffix": ".dart",
+      "text": "class Écran {}\nmixin Öffner {}\nvoid été() { a; }\nÉcran größe() { a; }\n",
+      "symbols": [
+        "class Écran @1",
+        "class Öffner @2",
+        "fn été @3",
+        "fn größe @4"
+      ]
+    },
+    {
+      "name": "a digit does not start a name",
+      "suffix": ".ts",
+      "text": "function 1a() {}\nclass ٣b {}\n",
+      "symbols": []
     }
   ]
 }

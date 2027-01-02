@@ -438,7 +438,7 @@ def _unquote(text: str) -> str:
 
 def _merge_kotlin_object_interface(text: str, symbols: list[Symbol]) -> None:
     existing = {s.name for s in symbols}
-    for match in re.finditer(r"\b(?:object|interface)\s+([A-Za-z_][\w]*)", text):
+    for match in re.finditer(r"\b(?:object|interface)\s+([^\W\d][\w]*)", text):
         name = match.group(1)
         kind = "object" if match.group(0).startswith("object") else "interface"
         if name not in existing:
@@ -456,7 +456,7 @@ def _extract_heuristic(path: str, suffix: str, text: str) -> FileFacts:
         imports.extend(_heuristic_import_lines(text, r"^import\s+([^\s;]+)"))
         symbols.extend(_heuristic_kotlin_symbols(text))
     elif suffix == ".swift":
-        imports.extend(_heuristic_import_lines(text, r"^import\s+([A-Za-z_][\w.]*)"))
+        imports.extend(_heuristic_import_lines(text, r"^import\s+([^\W\d][\w.]*)"))
         symbols.extend(_heuristic_swift_symbols(text))
     elif suffix == ".java":
         imports.extend(_heuristic_import_lines(text, r"^import\s+(?:static\s+)?([^\s;]+)"))
@@ -487,29 +487,29 @@ def _heuristic_js_imports(text: str) -> list[str]:
 def _heuristic_js_symbols(text: str) -> list[Symbol]:
     symbols: list[Symbol] = []
     for match in re.finditer(
-        r"^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)",
+        r"^[ \t]*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+((?:[^\W\d]|\$)[\w$]*)",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("fn", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^[ \t]*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)",
+        r"^[ \t]*(?:export\s+)?(?:default\s+)?class\s+((?:[^\W\d]|\$)[\w$]*)",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("class", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>",
+        r"^[ \t]*(?:export\s+)?(?:const|let|var)\s+((?:[^\W\d]|\$)[\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|(?:[^\W\d]|\$)[\w$]*)\s*=>",
         text,
         re.MULTILINE,
     ):
         symbols.append(Symbol("fn", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^[ \t]*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)", text, re.MULTILINE
+        r"^[ \t]*(?:export\s+)?interface\s+((?:[^\W\d]|\$)[\w$]*)", text, re.MULTILINE
     ):
         symbols.append(Symbol("interface", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^[ \t]*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=", text, re.MULTILINE
+        r"^[ \t]*(?:export\s+)?type\s+((?:[^\W\d]|\$)[\w$]*)\s*=", text, re.MULTILINE
     ):
         symbols.append(Symbol("type", match.group(1), _line_at(text, match.start())))
     _add_js_constants(text, symbols)
@@ -517,12 +517,12 @@ def _heuristic_js_symbols(text: str) -> list[Symbol]:
 
 
 _JS_CONSTANT = re.compile(
-    r"^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)\s*(?=[:=])", re.MULTILINE
+    r"^[ \t]*export[ \t]+(?:declare[ \t]+)?const[ \t]+((?:[^\W\d]|\$)[\w$]*)\s*(?=[:=])", re.MULTILINE
 )
 # What follows the name when the value is a function: a type, then `function` or parameters and an arrow.
 _JS_FUNCTION_VALUE = re.compile(
     r"(?::[^=\n]*(?:=>[^=\n]*){0,20})?=\s*(?:async\b\s*)?(?:function\b|(?:<[^=()]*>\s*)?"
-    r"(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|[A-Za-z_$][\w$]*)\s*=>)"
+    r"(?:\([^()]*(?:\([^()]*\)[^()]*){0,20}\)(?:\s*:[^=\n]*)?|(?:[^\W\d]|\$)[\w$]*)\s*=>)"
 )
 
 
@@ -593,7 +593,7 @@ def _heuristic_kotlin_symbols(text: str) -> list[Symbol]:
             r"(?:@[\w.:]+(?:\([^()]*\))?\s+)*"
             r"(?:(?:public|private|internal|protected|open|data|sealed|abstract|final|inner|value|inline"
             r"|annotation|companion|expect|actual|external|fun)\s+)*"
-            r"(class|object|interface|enum\s+class)\s+([A-Za-z_][\w]*)",
+            r"(class|object|interface|enum\s+class)\s+([^\W\d][\w]*)",
             line,
         )
         if class_match:
@@ -606,7 +606,7 @@ def _heuristic_kotlin_symbols(text: str) -> list[Symbol]:
                 r"(?:(?:public|private|internal|protected|override|suspend|open|abstract|final|inline|infix"
                 r"|operator|tailrec|external|expect|actual)\s+)*"
                 # Type parameters and the receiver of an extension stand before the name.
-                r"fun\s+(?:[^()]*[.\s>])?([A-Za-z_][\w]*)\s*\(",
+                r"fun\s+(?:[^()]*[.\s>])?([^\W\d][\w]*)\s*\(",
                 line,
             )
             if fn_match:
@@ -632,7 +632,7 @@ def _heuristic_swift_symbols(text: str) -> list[Symbol]:
             type_depth = None
         type_match = re.match(
             r"(?:(?:public|private|internal|open|final|fileprivate)\s+)*"
-            r"(class|struct|enum|protocol|actor)\s+([A-Za-z_][\w]*)",
+            r"(class|struct|enum|protocol|actor)\s+([^\W\d][\w]*)",
             line,
         )
         if type_match:
@@ -642,7 +642,7 @@ def _heuristic_swift_symbols(text: str) -> list[Symbol]:
         else:
             fn_match = re.match(
                 r"(?:(?:public|private|internal|open|override|static|mutating)\s+)*"
-                r"func\s+([A-Za-z_][\w]*)\s*\(",
+                r"func\s+([^\W\d][\w]*)\s*\(",
                 line,
             )
             if fn_match:
@@ -662,7 +662,7 @@ def _heuristic_java_symbols(text: str) -> list[Symbol]:
         line = raw.strip()
         type_match = re.match(
             r"(?:(?:public|private|protected|abstract|final|static)\s+)*"
-            r"(class|interface|enum)\s+([A-Za-z_][\w]*)",
+            r"(class|interface|enum)\s+([^\W\d][\w]*)",
             line,
         )
         if type_match:
@@ -671,7 +671,7 @@ def _heuristic_java_symbols(text: str) -> list[Symbol]:
             continue
         method_match = re.match(
             r"(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+"
-            r"(?:[\w.<>,\[\]?]+\s+)+([A-Za-z_][\w]*)\s*\(",
+            r"(?:[\w.<>,\[\]?]+\s+)+([^\W\d][\w]*)\s*\(",
             line,
         )
         if (
@@ -685,10 +685,10 @@ def _heuristic_java_symbols(text: str) -> list[Symbol]:
 
 def _heuristic_dart_symbols(text: str) -> list[Symbol]:
     symbols: list[Symbol] = []
-    for match in re.finditer(r"^[ \t]*(?:class|mixin)\s+([A-Za-z_][\w]*)", text, re.MULTILINE):
+    for match in re.finditer(r"^[ \t]*(?:class|mixin)\s+([^\W\d][\w]*)", text, re.MULTILINE):
         symbols.append(Symbol("class", match.group(1), _line_at(text, match.start())))
     for match in re.finditer(
-        r"^[ \t]*(?:[A-Za-z_][\w<>,\s?]*\s+)?([A-Za-z_][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{",
+        r"^[ \t]*(?:[^\W\d][\w<>,\s?]*\s+)?([^\W\d][\w]*)\s*\([^;]*\)\s*(?:async\s*)?\{",
         text,
         re.MULTILINE,
     ):
