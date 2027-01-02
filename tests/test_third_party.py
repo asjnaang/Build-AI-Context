@@ -88,6 +88,38 @@ def test_staging_needs_and_copies_the_licences(tmp_path):
     assert "serde" in (tmp_path / "bin" / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
 
 
+def project(folder, libraries):
+    """A Rust project that asks for LIBRARIES, all in version 1.0.0."""
+    (folder / "crates" / "baic").mkdir(parents=True)
+    asked = "".join(f'{name} = "1"\n' for name in libraries)
+    manifest = f'[dependencies]\nbaic-core = {{ path = "../baic-core" }}\n{asked}[dev-dependencies]\ntool = "1"\n'
+    (folder / "crates" / "baic" / "Cargo.toml").write_text(manifest, encoding="utf-8")
+    locked = "".join(f'[[package]]\nname = "{n}"\nversion = "1.0.0"\n' for n in [*libraries, "deep"])
+    (folder / "Cargo.lock").write_text(locked, encoding="utf-8")
+    return folder
+
+
+def notice(users, licence):
+    return f"{third_party.RULE}\n{users}\n{third_party.RULE}\n\n{licence}"
+
+
+def test_the_licences_are_complete_and_match_the_lock(tmp_path):
+    root = project(tmp_path, ["one", "two"])  # no serde: the check must not hang on one library
+    listed = "- one 1.0.0: MIT, crates.io\n- two 1.0.0: MIT, crates.io\n- deep 1.0.0: MIT, crates.io"
+    mit = notice("one 1.0.0, deep 1.0.0", f"Copyright Ann\n{third_party.RULE}\n{third_party.MIT}")
+    good = "\n\n".join([listed, mit, notice("two 1.0.0", third_party.MIT)])
+    check_package.check_notices(good, root)
+    for bad, why in (
+        (listed, "no licence text: deep 1.0.0, one 1.0.0, two 1.0.0"),
+        ("\n\n".join([listed, mit, notice("two 1.0.0", "MIT")]), "no licence text: two 1.0.0"),
+        (good.replace("- two 1.0.0: MIT, crates.io\n", ""), "not listed: two"),
+        (good.replace("two 1.0.0", "two 1.1.0"), "not in Cargo.lock: two 1.1.0"),
+        ("", "not listed: one, two"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            check_package.check_notices(bad, root)
+
+
 def test_a_package_with_an_engine_and_no_licences_is_refused(tmp_path):
     package = tmp_path / "plugin.zip"
     with zipfile.ZipFile(package, "w") as archive:
@@ -96,7 +128,8 @@ def test_a_package_with_an_engine_and_no_licences_is_refused(tmp_path):
         with pytest.raises(ValueError, match="without the licences"):
             check_package.check_engine_licenses(archive)
         archive.writestr("extension/bin/THIRD-PARTY-NOTICES.txt", "- serde 1.0.0: MIT\n")
-        check_package.check_engine_licenses(archive)
+        with pytest.raises(ValueError, match="no licence text: serde 1.0.0"):
+            check_package.check_engine_licenses(archive)
 
 
 def test_each_wheel_carries_the_licences(tmp_path):

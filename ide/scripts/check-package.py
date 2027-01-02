@@ -4,12 +4,20 @@ import argparse
 import io
 import json
 import re
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
+ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_PATH = re.compile(rb"(?:/Users/[^/\s]+/|/home/(?:runner/work|[^/\s]+)/(?:[^/\s]+/)*[^\s]+)")
 CREDENTIAL = re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/]{32,}|(?:ghp_|github_pat_)[A-Za-z0-9_]{32,}")
+# A phrase of every licence text in use, so that a name alone ("MIT") does not pass.
+LICENSE_WORDS = re.compile(
+    r"Permission is hereby granted|Permission to use, copy, modify|Apache License.{0,40}Version 2.0"
+    r"|Redistribution and use in source and binary forms|free and unencumbered software"
+    r"|Permission is granted to anyone to use this software|Mozilla Public License Version 2.0"
+)
 
 
 def inspect(archive):
@@ -40,13 +48,43 @@ def check_license(read, folder):
         raise ValueError("The archive lacks the Apache license or the notice")
 
 
+def needed_libraries(root):
+    """Names of the libraries that the Rust program's own manifests ask for, and every (name, version) in Cargo.lock."""
+    needed = set()
+    for manifest in root.glob("crates/*/Cargo.toml"):
+        dependencies = tomllib.loads(manifest.read_text(encoding="utf-8")).get("dependencies", {})
+        needed |= {name for name, how in dependencies.items() if "path" not in how}
+    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+    return needed, {(package["name"], package["version"]) for package in lock["package"]}
+
+
+def check_notices(text, root=ROOT):
+    """Every library is listed, is the one in Cargo.lock, and has the words of a licence."""
+    listed = re.findall(r"^- (\S+) (\d\S*): ", text, re.MULTILINE)
+    licensed = set()
+    _, *parts = re.split(r"^={80}\n(.+)\n={80}\n\n", text, flags=re.MULTILINE)
+    for users, licence in zip(parts[::2], parts[1::2], strict=True):
+        if LICENSE_WORDS.search(" ".join(licence.split())):
+            licensed |= set(users.split(", "))
+    needed, locked = needed_libraries(root)
+    problems = {
+        "not listed": needed - {name for name, _ in listed},
+        "not in Cargo.lock": {" ".join(one) for one in set(listed) - locked},
+        "no licence text": {" ".join(one) for one in listed} - licensed,
+    }
+    wrong = [f"{what}: {', '.join(sorted(names))}" for what, names in problems.items() if names]
+    if wrong:
+        raise ValueError(f"The licences of the engine's libraries are not complete ({'; '.join(wrong)})")
+
+
 def check_engine_licenses(archive):
     """A package that carries the Rust engine carries the licences of the libraries inside it."""
     for name in archive.namelist():
         if name.endswith("bin/SHA256SUMS"):
             notices = name.replace("SHA256SUMS", "THIRD-PARTY-NOTICES.txt")
-            if notices not in archive.namelist() or b"- serde " not in archive.read(notices):
+            if notices not in archive.namelist():
                 raise ValueError("The archive has an engine without the licences of its libraries")
+            check_notices(archive.read(notices).decode())
 
 
 def main():
