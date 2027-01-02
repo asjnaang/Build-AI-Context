@@ -70,7 +70,28 @@ class GzipExportTest {
         ))
         val (dest, count) = restoreExport(out, root.resolve("restored"), false)
         assertEquals(names.size, count)
-        for (name in names) assertEquals("# $name\n", Files.readString(dest.resolve(name)))
+        val unpacked = unpackWithTar(out, root)
+        for (name in names) {
+            assertEquals("# $name\n", Files.readString(dest.resolve(name)))
+            assertEquals("# $name\n", Files.readString(unpacked.resolve(name)), "the system's tar reads $name")
+        }
+    }
+
+    /** A second reader: our own restore could share a mistake with the code that writes the archive. */
+    private fun unpackWithTar(export: Path, root: Path): Path {
+        val target = Files.createDirectory(root.resolve("unpacked"))
+        val payloads = Files.list(export).use { paths -> paths.filter { "_payload" in it.fileName.toString() }.toList() }
+        assertTrue(payloads.isNotEmpty())
+        for (payload in payloads) {
+            val body = Files.readString(payload).trim().substringAfter("\n\n")
+            val archive = Files.write(root.resolve("archive.tgz"), java.util.Base64.getMimeDecoder().decode(body))
+            val tar = ProcessBuilder("tar", "-xzf", archive.toString(), "-C", target.toString()).redirectErrorStream(true)
+            tar.environment()["LC_ALL"] = if ("Mac" in System.getProperty("os.name")) "en_US.UTF-8" else "C.UTF-8"
+            val process = tar.start()
+            val said = process.inputStream.bufferedReader().readText()
+            assertEquals(0, process.waitFor(), said)
+        }
+        return target
     }
 
     @Test
